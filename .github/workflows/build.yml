@@ -1,0 +1,86 @@
+# Tests and builds NetWarden for Windows and macOS. The macOS app is signed with Developer ID
+# (team N93HJMG7W4) and notarized when the signing secrets are set (see README, "CI"); without
+# them (forks, before setup) it is built unsigned as a compile check.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo build --release --workspace --bins
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netwarden-windows
+          path: |
+            target/release/netwarden.exe
+            target/release/netwarden-cli.exe
+
+  macos:
+    runs-on: macos-15
+    env:
+      SIGNED: ${{ secrets.MACOS_CERT_P12 != '' && github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: brew install xcodegen
+      - run: cargo test --workspace
+
+      - name: Build (unsigned)
+        if: env.SIGNED != 'true'
+        working-directory: macos
+        run: |
+          xcodegen generate --quiet
+          xcodebuild -quiet -project NetWarden.xcodeproj -scheme NetWarden -configuration Release \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+
+      - name: Import signing certificate
+        if: env.SIGNED == 'true'
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          kcpass="$(uuidgen)"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$kcpass" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc"
+          rm "$RUNNER_TEMP/cert.p12"
+          echo "$ASC_KEY_P8" > "$RUNNER_TEMP/asc_key.p8"
+
+      - name: Build, sign and notarize
+        if: env.SIGNED == 'true'
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/asc_key.p8
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: macos/release.sh
+
+      - uses: actions/upload-artifact@v4
+        if: env.SIGNED == 'true'
+        with:
+          name: netwarden-macos
+          path: macos/build/NetWarden.zip
+
+      - name: Remove signing material
+        if: always() && env.SIGNED == 'true'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/asc_key.p8"

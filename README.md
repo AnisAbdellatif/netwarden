@@ -72,6 +72,26 @@ Extension logs: `log show --info --last 5m --predicate 'subsystem == "me.anisabd
 
 If Windows denies access when Cargo tries to replace `netwarden.exe`, close any open NetWarden window and build again.
 
+## CI
+
+`.github/workflows/build.yml` runs the tests and builds on Windows and macOS for every push and pull request. Artifacts: `netwarden-windows` (`netwarden.exe`, `netwarden-cli.exe`) and, once signing is set up, `netwarden-macos` (`NetWarden.zip`, signed with Developer ID for team N93HJMG7W4 and notarized by `macos/release.sh`). Until then, and for pull requests, macOS is built unsigned as a compile check.
+
+One-time signing setup (account holder):
+
+1. Create a **Developer ID Application** certificate: Xcode → Settings → Accounts → Manage Certificates → + → Developer ID Application. Export it from Keychain Access as `DeveloperID.p12` with a password.
+2. Create an App Store Connect API key with the **Admin** role (App Store Connect → Users and Access → Integrations → Team Keys). Download `AuthKey_<id>.p8`; note the key ID and issuer ID. Admin is needed so CI can create the Developer ID provisioning profiles for the network-extension entitlements.
+3. Store them as repository secrets:
+
+```sh
+base64 -i DeveloperID.p12 | gh secret set MACOS_CERT_P12
+gh secret set MACOS_CERT_PASSWORD          # prompts for the .p12 password
+gh secret set ASC_KEY_P8 < AuthKey_XXXXXXXXXX.p8
+gh secret set ASC_KEY_ID --body XXXXXXXXXX
+gh secret set ASC_ISSUER_ID --body xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+```
+
+Then delete the local `.p12` and `.p8` copies (or keep them somewhere safe), and re-run the workflow.
+
 ## Layout
 
 | Path | Contents |
