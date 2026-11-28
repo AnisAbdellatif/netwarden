@@ -64,6 +64,9 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -k "$kcpass" "$kc" > /dev/null
           security list-keychains -d user -s "$kc"
           rm "$RUNNER_TEMP/cert.p12"
+          # The chain to Apple's root; codesign won't sign without it.
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/g2.cer"
+          security import "$RUNNER_TEMP/g2.cer" -k "$kc"
           echo "$ASC_KEY_P8" > "$RUNNER_TEMP/asc_key.p8"
 
       - name: Build, sign and notarize
