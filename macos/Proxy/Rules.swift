@@ -83,4 +83,24 @@ final class TokenBucket {
         tokens -= Double(n)
         return tokens >= 0 ? 0 : -tokens / rate
     }
+
+    /// Takes `n` bytes and runs `work` on `queue` once they are paid for. Waits in short steps
+    /// that follow rate changes, so a raised or removed limit releases waiting flows at once.
+    func pace(_ n: Int, on queue: DispatchQueue, _ work: @escaping () -> Void) {
+        let secs = take(n)
+        wait(secs, at: currentRate, on: queue, work)
+    }
+
+    private var currentRate: Double {
+        lock.lock(); defer { lock.unlock() }
+        return rate
+    }
+
+    private func wait(_ secs: TimeInterval, at r0: Double, on queue: DispatchQueue, _ work: @escaping () -> Void) {
+        let r = currentRate
+        let left = r > 0 ? secs * r0 / r : 0 // the same bytes owed, at the current rate
+        guard left > 0 else { return queue.async(execute: work) }
+        let step = min(left, 0.25)
+        queue.asyncAfter(deadline: .now() + step) { self.wait(left - step, at: r, on: queue, work) }
+    }
 }

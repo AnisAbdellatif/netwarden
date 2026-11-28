@@ -16,4 +16,17 @@ let bk = Rules.shared.buckets(for: "/usr/bin/curl")
 assert(bk.down.take(1000) > 0 && bk.up.take(1_000_000) == 0)
 Rules.shared.update("")
 assert(bk.down.take(1_000_000) == 0, "removed limit frees running flows")
+
+// pace: waiting flows follow rate changes within one 0.25 s step.
+func paced(_ n: Int, newRate: Double) -> TimeInterval {
+    let b = TokenBucket(), q = DispatchQueue(label: "t"), done = DispatchSemaphore(value: 0), start = Date()
+    b.setRate(1000)
+    b.pace(n, on: q) { done.signal() }
+    q.asyncAfter(deadline: .now() + 0.1) { b.setRate(newRate) }
+    _ = done.wait(timeout: .now() + 5)
+    return Date().timeIntervalSince(start)
+}
+assert(paced(10_000, newRate: 0) < 0.5, "removed limit releases a waiting flow")
+assert(paced(10_000, newRate: 100_000) < 0.5, "raised limit shortens the wait")
+assert(paced(1_250, newRate: 1000) > 0.9, "unchanged limit still waits")
 print("ok")

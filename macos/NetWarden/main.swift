@@ -84,8 +84,8 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
         try? (m.connection as? NETunnelProviderSession)?.sendProviderMessage(Data(policy.utf8))
     }
 
-    /// The rules go out every 5 s; the extension drops them and stops the proxy when they stop
-    /// (the app crashed or was killed). See `Provider.startWatchdog`.
+    /// The rules go out every 5 s; when they stop (the app crashed or was killed) the extension
+    /// drops them and keeps relaying without limits. See `Provider.startWatchdog`.
     private func startHeartbeat(_ m: NETransparentProxyManager) {
         heartbeat?.invalidate()
         heartbeat = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
