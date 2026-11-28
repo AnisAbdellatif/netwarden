@@ -36,6 +36,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - run: brew install xcodegen
+      - run: echo "NW_CARGO=$(command -v cargo)" >> "$GITHUB_ENV"
       - run: cargo test --workspace
 
       - name: Build (unsigned)

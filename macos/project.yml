@@ -26,7 +26,8 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           cd "$SRCROOT/.."
-          "$HOME/.cargo/bin/cargo" build --release --lib --message-format=json-render-diagnostics \
+          # NW_CARGO: cargo's path where rustup isn't in ~/.cargo (CI).
+          "${NW_CARGO:-$HOME/.cargo/bin/cargo}" build --release --lib --message-format=json-render-diagnostics \
             | /usr/bin/python3 -c 'import json,sys; [print(f) for l in sys.stdin for f in json.loads(l).get("filenames") or [] if f.endswith(".a")]' \
             | while read -r lib; do mkdir -p "$SRCROOT/build/rust" && cp "$lib" "$SRCROOT/build/rust/"; done
           test -f "$SRCROOT/build/rust/libnetwarden_app.a"
