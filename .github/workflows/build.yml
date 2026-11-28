@@ -109,3 +109,54 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/asc_key.p8"
+
+  # On a v* tag: publish the notarized macOS zip as a GitHub release and bump the Homebrew cask in
+  # AnisAbdellatif/homebrew-tap (needs the TAP_TOKEN secret: a PAT with contents:write on that repo).
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: netwarden-macos
+      - name: Publish release and update cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=${TAG#v}
+          zip="NetWarden-$version-macos.zip"
+          mv NetWarden.zip "$zip"
+          sha=$(sha256sum "$zip" | cut -d' ' -f1)
+          gh release create "$TAG" "$zip" --repo "$GITHUB_REPOSITORY" --title "NetWarden $version" --generate-notes --verify-tag
+          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/AnisAbdellatif/homebrew-tap.git" tap
+          cat > tap/Casks/netwarden.rb <<CASK
+          cask "netwarden" do
+            version "$version"
+            sha256 "$sha"
+
+            url "https://github.com/AnisAbdellatif/netwarden/releases/download/v#{version}/NetWarden-#{version}-macos.zip"
+            name "NetWarden"
+            desc "Per-app network monitor, firewall and bandwidth limiter"
+            homepage "https://github.com/AnisAbdellatif/netwarden"
+
+            depends_on macos: ">= :ventura"
+
+            app "NetWarden.app"
+
+            zap trash: [
+              "~/Library/Application Support/NetWarden",
+              "~/Library/Caches/me.anisabdellatif.netwarden",
+            ]
+          end
+          CASK
+          cd tap
+          git add Casks/netwarden.rb
+          git diff --cached --quiet && { echo "cask already at $version"; exit 0; }
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "netwarden $version"
+          git push
