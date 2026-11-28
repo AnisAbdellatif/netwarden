@@ -37,10 +37,7 @@ pub struct WindowsBackend {
 impl WindowsBackend {
     pub fn new(options: BackendOptions) -> Self {
         let elevated = unsafe { IsUserAnAdmin().as_bool() };
-        let config_dir = std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("NetWarden");
+        let config_dir = crate::config_dir();
         let etw = elevated.then(etw::EtwMonitor::start);
         let wfp = (elevated && !options.passive).then(wfp::WfpBlocker::open);
         WindowsBackend {

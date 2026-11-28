@@ -33,6 +33,34 @@ impl Dir {
             Dir::Both => "Both",
         }
     }
+    /// For speed limits, where the direction is the data's.
+    pub fn data_label(self) -> &'static str {
+        match self {
+            Dir::In => "Download",
+            Dir::Out => "Upload",
+            Dir::Both => "Download and upload",
+        }
+    }
+    /// For allow/block rules, where the direction is the connection's: "Out" covers every
+    /// connection the app opens (downloads included), "In" those others open to it.
+    pub fn connection_label(self) -> &'static str {
+        match self {
+            Dir::In => "incoming connections",
+            Dir::Out => "internet access",
+            Dir::Both => "all network access",
+        }
+    }
+}
+
+impl FwAction {
+    /// "Block internet access", "Allow incoming connections", …
+    pub fn rule_label(self, dir: Dir) -> String {
+        let verb = match self {
+            FwAction::Allow => "Allow",
+            FwAction::Deny => "Block",
+        };
+        format!("{verb} {}", dir.connection_label())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -53,8 +81,57 @@ impl FwAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RuleKind {
     /// Limit in bytes per second (1..=4294967295).
-    Limit { bytes_per_sec: u32 },
-    Firewall { action: FwAction },
+    Limit {
+        bytes_per_sec: u32,
+    },
+    Firewall {
+        action: FwAction,
+    },
+    /// Share of the line when it is full (see `priority`). Direction is always Both.
+    Priority {
+        level: Priority,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Priority {
+    Low,
+    #[default]
+    Normal,
+    High,
+    Critical,
+}
+
+impl Priority {
+    pub const ALL: [Priority; 4] = [Priority::Critical, Priority::High, Priority::Normal, Priority::Low];
+    pub fn label(self) -> &'static str {
+        match self {
+            Priority::Low => "Low",
+            Priority::Normal => "Normal",
+            Priority::High => "High",
+            Priority::Critical => "Critical",
+        }
+    }
+}
+
+/// How priority learns the line's capacity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CapacityMode {
+    /// Speeds the person enters (`PrioritySettings.down` / `up`).
+    Manual,
+    /// The highest total rate seen recently.
+    #[default]
+    Peak,
+    /// Backs off when the delay to the internet rises (a queue is building at the router).
+    Delay,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrioritySettings {
+    pub mode: CapacityMode,
+    /// Line speeds in bytes/s, for `Manual`.
+    pub down: u32,
+    pub up: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -81,10 +158,13 @@ impl Rule {
     pub fn is_fw(&self) -> bool {
         matches!(self.kind, RuleKind::Firewall { .. })
     }
+    pub fn is_priority(&self) -> bool {
+        matches!(self.kind, RuleKind::Priority { .. })
+    }
 }
 
 /// What the OS layer must enforce for one application.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AppPolicy {
     pub key: AppKey,
     pub path: String,
@@ -94,14 +174,16 @@ pub struct AppPolicy {
     pub deny_out: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Policy {
     pub apps: Vec<AppPolicy>,
 }
 
 impl Policy {
     pub fn has_limits(&self) -> bool {
-        self.apps.iter().any(|a| a.limit_in.is_some() || a.limit_out.is_some())
+        self.apps
+            .iter()
+            .any(|a| a.limit_in.is_some() || a.limit_out.is_some())
     }
     pub fn get(&self, key: &str) -> Option<&AppPolicy> {
         self.apps.iter().find(|a| a.key == key)
@@ -118,6 +200,8 @@ pub struct RuleSet {
     /// Toolbar "Limiter On": speed limits are enforced.
     #[serde(default = "yes")]
     pub limiter_on: bool,
+    #[serde(default)]
+    pub priority: PrioritySettings,
 }
 
 fn yes() -> bool {
@@ -127,7 +211,13 @@ fn yes() -> bool {
 impl Default for RuleSet {
     /// As in the original's toolbar: Limiter on, Blocker off.
     fn default() -> Self {
-        RuleSet { rules: Vec::new(), next_id: 0, blocker_on: false, limiter_on: true }
+        RuleSet {
+            rules: Vec::new(),
+            next_id: 0,
+            blocker_on: false,
+            limiter_on: true,
+            priority: PrioritySettings::default(),
+        }
     }
 }
 
@@ -139,6 +229,28 @@ fn now_unix() -> u64 {
 }
 
 impl RuleSet {
+    /// Reads a rules file; a missing file is the default rule set.
+    pub fn load(path: &std::path::Path) -> Result<RuleSet, String> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(RuleSet::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    /// Writes to `<path>.tmp` then renames, so a reader (the GUI, `run`) never sees half a file.
+    pub fn save(&self, path: &std::path::Path) -> Result<(), String> {
+        let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| err(&e))?;
+        }
+        let text = serde_json::to_string_pretty(self).map_err(|e| err(&e))?;
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        std::fs::write(&tmp, text).map_err(|e| err(&e))?;
+        std::fs::rename(&tmp, path).map_err(|e| err(&e))
+    }
+
     fn new_id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id
@@ -177,12 +289,14 @@ impl RuleSet {
     /// The limit rule the activity cell edits for (app, dir): the top-ranked limit rule that
     /// covers exactly this direction, or one covering both.
     pub fn limit_rule(&self, key: &str, dir: Dir) -> Option<&Rule> {
-        self.ranked(key).find(|r| r.is_limit() && r.dir == dir)
+        self.ranked(key)
+            .find(|r| r.is_limit() && r.dir == dir)
             .or_else(|| self.ranked(key).find(|r| r.is_limit() && r.dir.covers(dir)))
     }
 
     pub fn fw_rule(&self, key: &str, dir: Dir) -> Option<&Rule> {
-        self.ranked(key).find(|r| r.is_fw() && r.dir == dir)
+        self.ranked(key)
+            .find(|r| r.is_fw() && r.dir == dir)
             .or_else(|| self.ranked(key).find(|r| r.is_fw() && r.dir.covers(dir)))
     }
 
@@ -206,10 +320,34 @@ impl RuleSet {
             })
     }
 
+    pub fn priority_rule(&self, key: &str) -> Option<&Rule> {
+        self.ranked(key).find(|r| r.is_priority())
+    }
+
+    /// The priority in force; None = no rule (Normal).
+    pub fn effective_priority(&self, key: &str) -> Option<Priority> {
+        self.ranked(key).filter(|r| r.enabled).find_map(|r| match r.kind {
+            RuleKind::Priority { level } => Some(level),
+            _ => None,
+        })
+    }
+
+    /// Inline choice: set the app's priority; None removes its priority rules.
+    pub fn set_priority(&mut self, path: &str, name: &str, level: Option<Priority>) {
+        let key = app_key(path);
+        self.rules.retain(|r| !(r.key() == key && r.is_priority()));
+        if let Some(level) = level {
+            self.add(path, name, Dir::Both, RuleKind::Priority { level });
+        }
+    }
+
     /// Inline editor: set (or create) the limit for one direction and enable it.
     pub fn set_limit(&mut self, path: &str, name: &str, dir: Dir, bytes_per_sec: u32) {
         let key = app_key(path);
-        let found = self.rules.iter().position(|r| r.key() == key && r.is_limit() && r.dir == dir);
+        let found = self
+            .rules
+            .iter()
+            .position(|r| r.key() == key && r.is_limit() && r.dir == dir);
         match found {
             Some(i) => {
                 self.rules[i].kind = RuleKind::Limit { bytes_per_sec };
@@ -239,13 +377,18 @@ impl RuleSet {
     pub fn set_fw(&mut self, path: &str, name: &str, dir: Dir, action: Option<FwAction>) {
         let key = app_key(path);
         match action {
-            None => self.rules.retain(|r| !(r.key() == key && r.is_fw() && r.dir == dir)),
+            None => self
+                .rules
+                .retain(|r| !(r.key() == key && r.is_fw() && r.dir == dir)),
             Some(action) => {
                 // Asking for Deny means the person wants blocking: switch the Blocker on.
                 if action == FwAction::Deny {
                     self.blocker_on = true;
                 }
-                let found = self.rules.iter().position(|r| r.key() == key && r.is_fw() && r.dir == dir);
+                let found = self
+                    .rules
+                    .iter()
+                    .position(|r| r.key() == key && r.is_fw() && r.dir == dir);
                 match found {
                     Some(i) => {
                         self.rules[i].kind = RuleKind::Firewall { action };
@@ -270,10 +413,16 @@ impl RuleSet {
         let apps = keys
             .into_iter()
             .map(|(key, path)| AppPolicy {
-                limit_in: self.effective_limit(&key, Dir::In).filter(|_| self.limiter_on),
-                limit_out: self.effective_limit(&key, Dir::Out).filter(|_| self.limiter_on),
-                deny_in: self.blocker_on && self.effective_fw(&key, Dir::In) == Some(FwAction::Deny),
-                deny_out: self.blocker_on && self.effective_fw(&key, Dir::Out) == Some(FwAction::Deny),
+                limit_in: self
+                    .effective_limit(&key, Dir::In)
+                    .filter(|_| self.limiter_on),
+                limit_out: self
+                    .effective_limit(&key, Dir::Out)
+                    .filter(|_| self.limiter_on),
+                deny_in: self.blocker_on
+                    && self.effective_fw(&key, Dir::In) == Some(FwAction::Deny),
+                deny_out: self.blocker_on
+                    && self.effective_fw(&key, Dir::Out) == Some(FwAction::Deny),
                 key,
                 path,
             })
@@ -290,8 +439,22 @@ mod tests {
     #[test]
     fn higher_weight_changes_the_policy_for_overlapping_rules() {
         let mut rules = RuleSet::default();
-        let older = rules.add("app.exe", "App", Dir::Both, RuleKind::Limit { bytes_per_sec: 1000 });
-        rules.add("app.exe", "App", Dir::In, RuleKind::Limit { bytes_per_sec: 2000 });
+        let older = rules.add(
+            "app.exe",
+            "App",
+            Dir::Both,
+            RuleKind::Limit {
+                bytes_per_sec: 1000,
+            },
+        );
+        rules.add(
+            "app.exe",
+            "App",
+            Dir::In,
+            RuleKind::Limit {
+                bytes_per_sec: 2000,
+            },
+        );
         assert_eq!(rules.policy().apps[0].limit_in, Some(2000));
         rules.get_mut(older).unwrap().weight = 1;
         assert_eq!(rules.policy().apps[0].limit_in, Some(1000));
@@ -308,7 +471,30 @@ mod tests {
         rs.set_fw("C:\\A.exe", "A", Dir::Out, Some(FwAction::Deny));
         let p = rs.policy();
         assert!(p.apps[0].deny_out && !p.apps[0].deny_in);
-        rs.add("C:\\A.exe", "A", Dir::Both, RuleKind::Limit { bytes_per_sec: 5 });
+        rs.add(
+            "C:\\A.exe",
+            "A",
+            Dir::Both,
+            RuleKind::Limit { bytes_per_sec: 5 },
+        );
         assert_eq!(rs.effective_limit("c:\\a.exe", Dir::Out), Some(5));
+    }
+
+    #[test]
+    fn save_and_load_round_trip() {
+        let dir = std::env::temp_dir().join(format!("nw-rules-{}", std::process::id()));
+        let path = dir.join("rules.json");
+        assert_eq!(RuleSet::load(&path).unwrap().rules.len(), 0);
+        let mut rs = RuleSet::default();
+        rs.set_limit("/bin/a", "a", Dir::In, 1000);
+        rs.set_fw("/bin/a", "a", Dir::Out, Some(FwAction::Deny));
+        rs.save(&path).unwrap();
+        assert!(!dir.join("rules.json.tmp").exists());
+        let back = RuleSet::load(&path).unwrap();
+        assert_eq!(back.policy(), rs.policy());
+        assert!(back.blocker_on);
+        std::fs::write(&path, "{").unwrap();
+        assert!(RuleSet::load(&path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

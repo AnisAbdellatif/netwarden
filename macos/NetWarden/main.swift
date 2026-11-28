@@ -1,0 +1,286 @@
+// App bundle entry point: installs the network extension and turns its proxy (speed limits)
+// and content filter (blocking) on at the Rust app's request. Both then stay on, from boot;
+// rules apply only while the app runs and sends them. The app then hands the main thread to
+// it (winit runs the NSApplication loop, which also drains the main queue these callbacks use).
+import AppKit
+import NetworkExtension
+import SystemExtensions
+
+let extensionID = "me.anisabdellatif.netwarden.proxy"
+
+final class Extension: NSObject, OSSystemExtensionRequestDelegate {
+    static let shared = Extension()
+    private let lock = NSLock()
+    private var code: Int32 = 0
+    private var message = "not started"
+    private var filterCode: Int32 = 0
+    private var filterMessage = "not started"
+    private var manager: NETransparentProxyManager?
+    private var heartbeat: Timer?
+    private var policy = ""
+    private var stopping = 0
+
+    private func set(_ c: Int32, _ m: String) {
+        lock.lock(); code = c; message = m; lock.unlock()
+    }
+
+    private func setFilter(_ c: Int32, _ m: String) {
+        lock.lock(); filterCode = c; filterMessage = m; lock.unlock()
+    }
+
+    func snapshot(_ which: Int32) -> (Int32, String) {
+        lock.lock(); defer { lock.unlock() }
+        if which == 1 {
+            guard filterCode == 2 else { return (filterCode, filterMessage) }
+            return NEFilterManager.shared().isEnabled
+                ? (2, "running") : (3, "the filter was turned off (System Settings → Network → VPN & Filters)")
+        }
+        guard code == 2, let status = manager?.connection.status else { return (code, message) }
+        switch status {
+        case .connected: return (2, "running")
+        case .connecting, .reasserting: return (1, "starting the proxy")
+        default: return (3, "the proxy stopped (System Settings → Network → VPN & Filters)")
+        }
+    }
+
+    func activate() {
+        set(1, "installing the network extension")
+        setFilter(1, "installing the network extension")
+        let request = OSSystemExtensionRequest.activationRequest(forExtensionWithIdentifier: extensionID, queue: .main)
+        request.delegate = self
+        OSSystemExtensionManager.shared.submitRequest(request)
+    }
+
+    func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
+                 withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
+        .replace
+    }
+
+    func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+        let m = "allow NetWarden in System Settings → General → Login Items & Extensions → Network Extensions"
+        set(1, m)
+        setFilter(1, m)
+    }
+
+    func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
+        startProxy()
+        startFilter()
+    }
+
+    func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+        let m = "couldn't install the network extension: \(error.localizedDescription)"
+        set(3, m)
+        setFilter(3, m)
+    }
+
+    /// Called on the main queue. The extension reads the rules from the proxy's messages.
+    func setPolicy(_ text: String) {
+        policy = text
+        send()
+    }
+
+    private func send() {
+        guard let m = manager, m.connection.status == .connected else { return }
+        try? (m.connection as? NETunnelProviderSession)?.sendProviderMessage(Data(policy.utf8))
+    }
+
+    /// The rules go out every 5 s; the extension drops them and stops the proxy when they stop
+    /// (the app crashed or was killed). See `Provider.startWatchdog`.
+    private func startHeartbeat(_ m: NETransparentProxyManager) {
+        heartbeat?.invalidate()
+        heartbeat = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
+            switch m.connection.status {
+            // Also restarts the proxy after macOS replaced the extension with a new build.
+            case .disconnected, .invalid: try? m.connection.startVPNTunnel()
+            case .connected: self.send()
+            default: break
+            }
+        }
+    }
+
+    /// On quit: only the rules stop. The proxy and filter keep running (from boot, too), so
+    /// connections opened while NetWarden is closed stay under control once it runs again.
+    func stop() {
+        heartbeat?.invalidate()
+        policy = ""
+        guard let s = manager?.connection as? NETunnelProviderSession, s.status == .connected else { return }
+        stopping += 1
+        do {
+            try s.sendProviderMessage(Data("\n".utf8)) { _ in self.stopping -= 1 }
+        } catch {
+            stopping -= 1
+        }
+    }
+
+    /// `NetWarden --disable-extension`: switches the proxy and filter off in the saved settings
+    /// (the off switch now that quitting no longer stops them). The app turns them on again
+    /// at its next launch.
+    func disableAll() {
+        stopping += 2
+        NETransparentProxyManager.loadAllFromPreferences { managers, _ in
+            guard let m = managers?.first else { self.stopping -= 1; return }
+            m.isOnDemandEnabled = false
+            m.isEnabled = false
+            m.connection.stopVPNTunnel()
+            m.saveToPreferences { _ in self.stopping -= 1 }
+        }
+        let f = NEFilterManager.shared()
+        f.loadFromPreferences { _ in
+            f.isEnabled = false
+            f.saveToPreferences { _ in self.stopping -= 1 }
+        }
+    }
+
+    /// CLI mode: reads the system's proxy and filter state without activating anything, so
+    /// passive commands (`status`) can show whether the extension runs. Calls `done` on main.
+    func probe(_ done: @escaping () -> Void) {
+        NETransparentProxyManager.loadAllFromPreferences { managers, _ in
+            if let m = managers?.first {
+                self.lock.lock(); self.manager = m; self.lock.unlock()
+                self.set(2, "running")  // snapshot maps it to the live connection status
+            } else {
+                self.set(3, "not set up (open NetWarden once)")
+            }
+            let f = NEFilterManager.shared()
+            f.loadFromPreferences { _ in
+                f.isEnabled ? self.setFilter(2, "running") : self.setFilter(3, "off")
+                done()
+            }
+        }
+    }
+
+    func waitForStop(timeout: TimeInterval = 2) {
+        let deadline = Date() + timeout
+        while stopping > 0, Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date() + 0.05)
+        }
+    }
+
+    private func startFilter() {
+        setFilter(1, "configuring the filter")
+        let f = NEFilterManager.shared()
+        f.loadFromPreferences { error in
+            if let error { return self.setFilter(3, "couldn't read the filter settings: \(error.localizedDescription)") }
+            let config = NEFilterProviderConfiguration()
+            config.filterSockets = true
+            config.filterPackets = false
+            config.filterDataProviderBundleIdentifier = extensionID
+            f.providerConfiguration = config
+            f.localizedDescription = "NetWarden"
+            f.isEnabled = true
+            // The first time, macOS asks the person to allow content filtering.
+            f.saveToPreferences { error in
+                if let error { return self.setFilter(3, "couldn't turn the filter on: \(error.localizedDescription)") }
+                self.setFilter(2, "running")
+            }
+        }
+    }
+
+    private func startProxy(attempt: Int = 0) {
+        set(1, "configuring the proxy")
+        NETransparentProxyManager.loadAllFromPreferences { managers, error in
+            if let error { return self.set(3, "couldn't read the proxy settings: \(error.localizedDescription)") }
+            let m = managers?.first ?? NETransparentProxyManager()
+            let start = {
+                do {
+                    try m.connection.startVPNTunnel()
+                    self.lock.lock(); self.manager = m; self.lock.unlock()
+                    self.set(2, "running")
+                    self.startHeartbeat(m)
+                } catch {
+                    self.set(3, "couldn't start the proxy: \(error.localizedDescription)")
+                }
+            }
+            if m.isEnabled, m.isOnDemandEnabled, m.protocolConfiguration != nil { return start() }
+            // First run: macOS asks the person to allow the proxy configuration.
+            let proto = NETunnelProviderProtocol()
+            proto.providerBundleIdentifier = extensionID
+            proto.serverAddress = "NetWarden"
+            m.protocolConfiguration = proto
+            m.localizedDescription = "NetWarden"
+            m.isEnabled = true
+            // Start at boot and keep running, so every connection is relayed from its start.
+            m.onDemandRules = [NEOnDemandRuleConnect()]
+            m.isOnDemandEnabled = true
+            m.saveToPreferences { error in
+                if let error {
+                    // Fails with "IPC failed" while macOS is still swapping in a new extension build.
+                    if attempt < 3 { return DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.startProxy(attempt: attempt + 1) } }
+                    return self.set(3, "couldn't save the proxy settings: \(error.localizedDescription)")
+                }
+                // A saved configuration must be reloaded before it can start.
+                m.loadFromPreferences { _ in start() }
+            }
+        }
+    }
+}
+
+/// The icon of the innermost app bundle holding the executable, as straight (not
+/// premultiplied) RGBA. Plain executables get none, so the app shows its default icon.
+func appIcon(_ path: String, _ size: Int, _ out: UnsafeMutablePointer<UInt8>) -> Bool {
+    guard let r = path.range(of: ".app/Contents/MacOS/", options: .backwards) else { return false }
+    let icon = NSWorkspace.shared.icon(forFile: String(path[..<r.lowerBound]) + ".app")
+    guard let ctx = CGContext(data: out, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+                              space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+    var rect = CGRect(x: 0, y: 0, width: size, height: size)
+    guard let image = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return false }
+    ctx.clear(rect)
+    ctx.draw(image, in: rect)
+    for i in stride(from: 0, to: size * size * 4, by: 4) where out[i + 3] > 0 && out[i + 3] < 255 {
+        let a = UInt32(out[i + 3])
+        for c in 0..<3 { out[i + c] = UInt8(min(255, UInt32(out[i + c]) * 255 / a)) }
+    }
+    return true
+}
+
+/// The extension calls need the main queue; CLI mode calls the shim from a background thread.
+func onMain(_ f: @escaping () -> Void) {
+    Thread.isMainThread ? f() : DispatchQueue.main.async(execute: f)
+}
+
+let shim = NWShim(
+    activate: { onMain { Extension.shared.activate() } },
+    state: { which, msg, len in
+        let (code, text) = Extension.shared.snapshot(which)
+        if let msg, len > 0 {
+            _ = text.withCString { strncpy(msg, $0, len - 1) }
+            msg[len - 1] = 0
+        }
+        return code
+    },
+    stop: { onMain { Extension.shared.stop() } },
+    set_policy: { text in
+        let s = text.map { String(cString: $0) } ?? ""
+        DispatchQueue.main.async { Extension.shared.setPolicy(s) }
+    },
+    icon: { path, size, rgba in
+        guard let path, let rgba else { return 0 }
+        return appIcon(String(cString: path), Int(size), rgba) ? 1 : 0
+    }
+)
+if CommandLine.arguments.contains("--disable-extension") {
+    Extension.shared.disableAll()
+    Extension.shared.waitForStop(timeout: 10)
+    exit(0)
+}
+// CLI mode: `NetWarden <command>` or `NetWarden --json|--config-dir … <command>`.
+if let first = CommandLine.arguments.dropFirst().first,
+   !first.hasPrefix("-") || first == "--json" || first.hasPrefix("--config-dir") {
+    var cliCode: Int32 = 0
+    Extension.shared.probe {
+        Thread {
+            cliCode = netwarden_cli(shim, CommandLine.argc, CommandLine.unsafeArgv)
+            // Queued after any stop() the CLI posted, so the rules are dropped before we exit.
+            DispatchQueue.main.async { CFRunLoopStop(CFRunLoopGetMain()) }
+        }.start()
+    }
+    // Not dispatchMain(): the heartbeat Timer needs the main run loop. The port keeps it alive.
+    RunLoop.main.add(Port(), forMode: .default)
+    CFRunLoopRun()
+    Extension.shared.waitForStop()
+    exit(cliCode)
+}
+let code = netwarden_main(shim)
+Extension.shared.waitForStop()
+exit(code)

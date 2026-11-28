@@ -3,8 +3,28 @@
 
 #[cfg(windows)]
 mod windows;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::{set_mac_shim, MacShim};
 
 use netcore::NetBackend;
+use std::path::PathBuf;
+
+/// Where rules and settings live: `NETWARDEN_CONFIG_DIR` if set, else the per-OS location.
+pub fn config_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("NETWARDEN_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        return d.into();
+    }
+    let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("NetWarden")
+    } else if cfg!(target_os = "macos") {
+        home().join("Library/Application Support/NetWarden")
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config")).join("netwarden")
+    }
+}
 
 /// The backend for the running operating system.
 pub fn create_backend(options: BackendOptions) -> Box<dyn NetBackend> {
@@ -12,7 +32,11 @@ pub fn create_backend(options: BackendOptions) -> Box<dyn NetBackend> {
     {
         Box::new(windows::WindowsBackend::new(options))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(macos::MacBackend::new(options))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = options;
         Box::new(netcore::NullBackend { reason: format!("{} isn't supported yet", std::env::consts::OS) })

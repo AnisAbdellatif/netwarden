@@ -7,7 +7,7 @@ use crate::rules::{app_key, AppKey, Dir, FwAction, RuleSet};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How often the backend is polled. Once a second.
 pub const TICK: Duration = Duration::from_millis(1000);
@@ -25,6 +25,8 @@ pub struct AppStats {
     /// Bytes per second, the original's ~8-second moving average (see meter.rs).
     pub rate_in: f64,
     pub rate_out: f64,
+    /// Faster-moving rates (about 2 s) for the priority controller.
+    ctl_rate: [f64; 2],
     meter_in: RateMeter,
     meter_out: RateMeter,
     /// Since the app was first seen (kept across runs).
@@ -56,6 +58,7 @@ impl AppStats {
             pids: Vec::new(),
             rate_in: 0.0,
             rate_out: 0.0,
+            ctl_rate: [0.0; 2],
             meter_in: RateMeter::default(),
             meter_out: RateMeter::default(),
             total_in: 0,
@@ -110,6 +113,8 @@ pub struct Engine {
     pub total_history: History,
     total_meter: (RateMeter, RateMeter),
     pub total_rate: (f64, f64),
+    /// What crosses the network adapters, when the backend reports it (else the apps' sum).
+    line_meter: (RateMeter, RateMeter),
     /// Internet in/out, local network in/out.
     zone_meters: [RateMeter; 4],
     /// Traffic to and from the Internet (everything not on the local network).
@@ -123,13 +128,27 @@ pub struct Engine {
     last_tick: Option<Instant>,
     last_save: Instant,
     config_dir: PathBuf,
+    /// Modification time of rules.json as we last wrote or read it.
+    rules_mtime: Option<SystemTime>,
+    /// Rules changed here and not yet written. Only then is rules.json written, so a save
+    /// never overwrites an edit another process (the CLI) made since our last read.
+    rules_dirty: bool,
+    /// How many times rules.json was reloaded after an outside edit.
+    pub reloads: u32,
     read_only: bool,
     pub last_error: Option<String>,
+    priority: crate::priority::Controller,
+    /// Caps priority puts on lower-priority apps right now.
+    pub priority_caps: crate::priority::Caps,
 }
 
 impl Engine {
     pub fn new(backend: Box<dyn NetBackend>, read_only: bool) -> Self {
-        let config_dir = backend.config_dir();
+        let dir = backend.config_dir();
+        Self::with_config_dir(backend, read_only, dir)
+    }
+
+    pub fn with_config_dir(backend: Box<dyn NetBackend>, read_only: bool, config_dir: PathBuf) -> Self {
         let status = backend.status();
         let mut e = Engine {
             backend,
@@ -138,6 +157,7 @@ impl Engine {
             total_history: History::default(),
             total_meter: Default::default(),
             total_rate: (0.0, 0.0),
+            line_meter: Default::default(),
             zone_meters: Default::default(),
             internet_rate: (0.0, 0.0),
             local_rate: (0.0, 0.0),
@@ -147,8 +167,13 @@ impl Engine {
             last_tick: None,
             last_save: Instant::now(),
             config_dir,
+            rules_mtime: None,
+            rules_dirty: false,
+            reloads: 0,
             read_only,
             last_error: None,
+            priority: Default::default(),
+            priority_caps: Default::default(),
         };
         e.load();
         e.apply_policy();
@@ -185,16 +210,18 @@ impl Engine {
     fn rules_file(&self) -> PathBuf {
         self.config_dir.join("rules.json")
     }
+    fn rules_file_mtime(&self) -> Option<SystemTime> {
+        std::fs::metadata(self.rules_file()).and_then(|m| m.modified()).ok()
+    }
     fn totals_file(&self) -> PathBuf {
         self.config_dir.join("totals.json")
     }
 
     fn load(&mut self) {
-        if let Ok(text) = std::fs::read_to_string(self.rules_file()) {
-            match serde_json::from_str::<RuleSet>(&text) {
-                Ok(r) => self.rules = r,
-                Err(e) => self.last_error = Some(format!("Couldn't read saved rules: {e}")),
-            }
+        self.rules_mtime = self.rules_file_mtime();
+        match RuleSet::load(&self.rules_file()) {
+            Ok(r) => self.rules = r,
+            Err(e) => self.last_error = Some(format!("Couldn't read saved rules: {e}")),
         }
         if let Ok(text) = std::fs::read_to_string(self.totals_file()) {
             if let Ok(saved) = serde_json::from_str::<SavedTotals>(&text) {
@@ -215,9 +242,13 @@ impl Engine {
             return;
         }
         let _ = std::fs::create_dir_all(&self.config_dir);
-        if let Ok(text) = serde_json::to_string_pretty(&self.rules) {
-            if let Err(e) = std::fs::write(self.rules_file(), text) {
-                self.last_error = Some(format!("Couldn't save rules: {e}"));
+        if self.rules_dirty {
+            match self.rules.save(&self.rules_file()) {
+                Ok(()) => {
+                    self.rules_mtime = self.rules_file_mtime();
+                    self.rules_dirty = false;
+                }
+                Err(e) => self.last_error = Some(format!("Couldn't save rules: {e}")),
             }
         }
         let saved = SavedTotals {
@@ -244,13 +275,15 @@ impl Engine {
 
     /// Pushes the current rules to the OS and saves them.
     pub fn apply_policy(&mut self) {
-        let policy = self.rules.policy();
+        let mut policy = self.rules.policy();
+        crate::priority::merge(&mut policy, &self.priority_caps, |k| self.path_name(k).0);
         self.backend.apply_policy(&policy);
         self.status = self.backend.status();
     }
 
     /// Call after editing `rules`.
     pub fn rules_changed(&mut self) {
+        self.rules_dirty = true;
         self.apply_policy();
         self.save();
     }
@@ -309,6 +342,7 @@ impl Engine {
             None => TICK.as_secs_f64(),
         };
         self.last_tick = Some(now);
+        self.reload_rules_if_edited();
         let poll = self.backend.poll();
         let local = poll.local;
         let adapters = poll.adapters;
@@ -376,6 +410,9 @@ impl Engine {
             a.meter_out.add(dout, dt);
             a.rate_in = a.meter_in.rate();
             a.rate_out = a.meter_out.rate();
+            for (r, d) in a.ctl_rate.iter_mut().zip([din, dout]) {
+                *r = 0.5 * *r + 0.5 * d as f64 / dt;
+            }
             if a.running || !a.history.buckets.is_empty() {
                 a.history.add(clock, din, dout);
             }
@@ -401,6 +438,9 @@ impl Engine {
         // Without per-app counting, the computer's totals come from the network adapters.
         let per_app = self.status.monitor.is_ok();
         self.totals_measured = per_app || adapters.is_some();
+        let line = adapters.unwrap_or((all_in, all_out));
+        self.line_meter.0.add(line.0, dt);
+        self.line_meter.1.add(line.1, dt);
         let (comp_in, comp_out) = match adapters {
             Some(a) if !per_app => a,
             _ => (all_in, all_out),
@@ -417,6 +457,7 @@ impl Engine {
         self.internet_rate = (self.zone_meters[0].rate(), self.zone_meters[1].rate());
         self.local_rate = (self.zone_meters[2].rate(), self.zone_meters[3].rate());
         self.total_history.add(clock, comp_in, comp_out);
+        self.update_priority(dt);
 
         if self.last_save.elapsed() >= SAVE_EVERY {
             self.save();
@@ -424,8 +465,148 @@ impl Engine {
         true
     }
 
+    /// Picks up edits made to rules.json by another process (the CLI). On a parse error the
+    /// old rules stay and `last_error` says why.
+    fn reload_rules_if_edited(&mut self) {
+        let mtime = self.rules_file_mtime();
+        if mtime.is_none() || mtime == self.rules_mtime {
+            return;
+        }
+        self.rules_mtime = mtime;
+        match RuleSet::load(&self.rules_file()) {
+            Ok(r) => {
+                self.rules = r;
+                self.reloads += 1;
+                self.apply_policy();
+            }
+            Err(e) => self.last_error = Some(format!("Couldn't read saved rules: {e}")),
+        }
+    }
+
+    pub fn set_priority(&mut self, key: &str, level: Option<crate::rules::Priority>) {
+        let (path, name) = self.path_name(key);
+        self.rules.set_priority(&path, &name, level);
+        self.rules_changed();
+    }
+
+    /// Recomputes the priority caps and pushes them when they moved enough.
+    fn update_priority(&mut self, dt: f64) {
+        use crate::priority::{allocate, differs, Caps};
+        let on = self.rules.limiter_on && !self.read_only && self.rules.rules.iter().any(|r| r.enabled && r.is_priority());
+        let cap = self.priority.capacity(&self.rules.priority, [self.line_meter.0.rate(), self.line_meter.1.rate()], dt, on);
+        let mut caps = Caps::new();
+        if on {
+            for d in 0..2 {
+                let apps: Vec<_> = self
+                    .apps
+                    .values()
+                    .map(|a| {
+                        let level = self.rules.effective_priority(&a.key).unwrap_or_default();
+                        (a.key.clone(), level, a.ctl_rate[d])
+                    })
+                    .collect();
+                for (key, v) in allocate(&apps, cap[d]) {
+                    let e = caps.entry(key).or_default();
+                    if d == 0 { e.0 = Some(v) } else { e.1 = Some(v) }
+                }
+            }
+        }
+        if differs(&self.priority_caps, &caps) {
+            self.priority_caps = caps;
+            self.apply_policy();
+        }
+    }
+
     pub fn shutdown(&mut self) {
         self.save();
         self.backend.shutdown();
+    }
+}
+
+/// Exclusive claim on enforcing rules, held for the life of the process (the OS drops it on exit).
+pub struct EnforcerLock(#[allow(dead_code)] std::fs::File);
+
+impl EnforcerLock {
+    pub fn acquire(dir: &std::path::Path) -> Result<EnforcerLock, String> {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = dir.join("enforcer.lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        match file.try_lock() {
+            Ok(()) => Ok(EnforcerLock(file)),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                Err("NetWarden is already enforcing rules (the app or another netwarden run)".into())
+            }
+            Err(std::fs::TryLockError::Error(e)) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::NullBackend;
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("nw-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn engine(dir: &PathBuf) -> Engine {
+        Engine::with_config_dir(Box::new(NullBackend { reason: "test".into() }), true, dir.clone())
+    }
+
+    #[test]
+    fn reloads_rules_edited_outside() {
+        let dir = temp("reload");
+        let path = dir.join("rules.json");
+        let mut e = engine(&dir);
+        let mut rs = RuleSet::default();
+        rs.set_limit("/bin/a", "a", Dir::In, 1000);
+        rs.save(&path).unwrap();
+        e.tick();
+        assert_eq!((e.rules.rules.len(), e.reloads), (1, 1));
+        // Our own write is not an outside edit.
+        e.read_only = false;
+        e.set_limit("/bin/b", Dir::Out, 5);
+        // Past TICK; a broken file keeps the old rules and reports the error.
+        std::thread::sleep(TICK + Duration::from_millis(100));
+        e.tick();
+        assert_eq!((e.rules.rules.len(), e.reloads), (2, 1));
+        std::fs::write(&path, "{").unwrap();
+        std::thread::sleep(TICK + Duration::from_millis(100));
+        e.tick();
+        assert_eq!((e.rules.rules.len(), e.reloads), (2, 1));
+        assert!(e.last_error.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn periodic_save_keeps_outside_edits() {
+        let dir = temp("keep");
+        let path = dir.join("rules.json");
+        let mut e = engine(&dir);
+        e.read_only = false;
+        let mut rs = RuleSet::default();
+        rs.set_limit("/bin/a", "a", Dir::In, 1000);
+        rs.save(&path).unwrap(); // written after the engine's last read, before its save
+        e.save();
+        assert_eq!(RuleSet::load(&path).unwrap().rules.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn enforcer_lock_is_exclusive() {
+        let dir = temp("lock");
+        let first = EnforcerLock::acquire(&dir).unwrap();
+        assert!(EnforcerLock::acquire(&dir).is_err());
+        drop(first);
+        assert!(EnforcerLock::acquire(&dir).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

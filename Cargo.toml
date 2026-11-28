@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/netcore", "crates/netplatform"]
+members = ["crates/netcore", "crates/netplatform", "crates/netcli"]
 resolver = "2"
 
 [package]
@@ -9,6 +9,11 @@ edition = "2021"
 description = "Per-app network monitor, firewall and bandwidth limiter"
 license = "MIT"
 
+[lib]
+name = "netwarden_app"
+# staticlib: linked into the macOS app bundle by Xcode (macos/project.yml).
+crate-type = ["rlib", "staticlib"]
+
 [[bin]]
 name = "netwarden"
 path = "src/main.rs"
@@ -16,11 +21,16 @@ path = "src/main.rs"
 [dependencies]
 netcore = { path = "crates/netcore" }
 netplatform = { path = "crates/netplatform" }
+netcli = { path = "crates/netcli" }
 eframe = { version = "0.32", default-features = false, features = ["default_fonts", "glow"] }
 egui_extras = "0.32"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# eframe doesn't re-export winit; same version eframe already uses.
+winit = { version = "0.30", default-features = false }
 
 [profile.release]
 opt-level = 3

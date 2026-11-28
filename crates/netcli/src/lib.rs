@@ -1,0 +1,727 @@
+//! `netwarden-cli`: rules, policy, monitoring and headless enforcement without the window.
+//! See docs/CLI.md.
+
+use clap::{Parser, Subcommand, ValueEnum};
+use netcore::engine::{EnforcerLock, CLOSED};
+use netcore::rules::{app_key, CapacityMode, Dir, FwAction, Priority, RuleKind, RuleSet};
+use netcore::units::{format_rate, parse_rate};
+use netcore::{BackendStatus, Engine, FeatureState};
+use netplatform::{create_backend, BackendOptions};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[derive(Parser)]
+#[command(name = "netwarden-cli", version, about = "Per-app network monitor, firewall and limiter")]
+struct Cli {
+    /// Where rules.json / totals.json live (default: the app's; env NETWARDEN_CONFIG_DIR)
+    #[arg(long, global = true, value_name = "DIR")]
+    config_dir: Option<PathBuf>,
+    /// Machine output: one JSON document (monitor and run: one object per line)
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// List and edit rules
+    Rules {
+        #[command(subcommand)]
+        cmd: RulesCmd,
+    },
+    /// Turn the blocker or the limiter on or off
+    Switch { which: Which, state: OnOff },
+    /// Priority settings
+    Priority {
+        #[command(subcommand)]
+        cmd: PrioCmd,
+    },
+    /// What the OS layer would enforce (without priority caps)
+    Policy,
+    /// What the backend can do on this machine
+    Status,
+    /// Apps with their current rates (polls twice, one second apart)
+    Apps {
+        /// Include apps without recent activity
+        #[arg(long)]
+        all: bool,
+    },
+    /// Print the active apps every tick (no enforcement)
+    Monitor {
+        /// Seconds between prints
+        #[arg(long, default_value_t = 1.0)]
+        interval: f64,
+        /// Stop after N prints
+        #[arg(long)]
+        count: Option<u32>,
+        /// Only this app (name or path)
+        #[arg(long)]
+        app: Option<String>,
+    },
+    /// Enforce the rules headless until Ctrl-C
+    Run {
+        /// Stop after this many seconds
+        #[arg(long)]
+        duration: Option<f64>,
+    },
+}
+
+#[derive(Subcommand)]
+enum RulesCmd {
+    List,
+    Add {
+        #[command(subcommand)]
+        what: AddCmd,
+    },
+    /// Remove rules by id
+    Rm {
+        #[arg(required = true)]
+        ids: Vec<u64>,
+    },
+    Enable { id: u64 },
+    Disable { id: u64 },
+    Weight { id: u64, n: i32 },
+    /// Remove all rules, or all of one app
+    Clear { app: Option<String> },
+}
+
+#[derive(Subcommand)]
+enum AddCmd {
+    /// Speed limit, e.g. 500KB/s or 10Mbit
+    Limit {
+        app: String,
+        dir: LimitDir,
+        #[arg(allow_hyphen_values = true)]
+        rate: String,
+    },
+    /// Block connections (out = internet access, in = incoming)
+    Block { app: String, dir: ConnDir },
+    Allow { app: String, dir: ConnDir },
+    Priority { app: String, level: Level },
+}
+
+#[derive(Subcommand)]
+enum PrioCmd {
+    Show,
+    Mode {
+        mode: Mode,
+        #[arg(long, allow_hyphen_values = true)]
+        down: Option<String>,
+        #[arg(long, allow_hyphen_values = true)]
+        up: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Which {
+    Blocker,
+    Limiter,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum OnOff {
+    On,
+    Off,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum LimitDir {
+    Down,
+    Up,
+    Both,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum ConnDir {
+    In,
+    Out,
+    Both,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum Level {
+    Low,
+    Normal,
+    High,
+    Critical,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum Mode {
+    Peak,
+    Manual,
+    Delay,
+}
+
+impl From<LimitDir> for Dir {
+    fn from(d: LimitDir) -> Dir {
+        match d {
+            LimitDir::Down => Dir::In,
+            LimitDir::Up => Dir::Out,
+            LimitDir::Both => Dir::Both,
+        }
+    }
+}
+impl From<ConnDir> for Dir {
+    fn from(d: ConnDir) -> Dir {
+        match d {
+            ConnDir::In => Dir::In,
+            ConnDir::Out => Dir::Out,
+            ConnDir::Both => Dir::Both,
+        }
+    }
+}
+impl From<Level> for Priority {
+    fn from(l: Level) -> Priority {
+        match l {
+            Level::Low => Priority::Low,
+            Level::Normal => Priority::Normal,
+            Level::High => Priority::High,
+            Level::Critical => Priority::Critical,
+        }
+    }
+}
+impl From<Mode> for CapacityMode {
+    fn from(m: Mode) -> CapacityMode {
+        match m {
+            Mode::Peak => CapacityMode::Peak,
+            Mode::Manual => CapacityMode::Manual,
+            Mode::Delay => CapacityMode::Delay,
+        }
+    }
+}
+
+/// Runs the CLI with `args` (including the program name) and returns the exit code.
+pub fn main(args: Vec<String>) -> i32 {
+    let cli = match Cli::try_parse_from(args) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = e.print();
+            return e.exit_code();
+        }
+    };
+    let ctx = Ctx { dir: cli.config_dir.unwrap_or_else(netplatform::config_dir), json: cli.json };
+    match ctx.dispatch(cli.cmd) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("error: {e}");
+            1
+        }
+    }
+}
+
+struct Ctx {
+    dir: PathBuf,
+    json: bool,
+}
+
+impl Ctx {
+    fn rules_path(&self) -> PathBuf {
+        self.dir.join("rules.json")
+    }
+
+    /// Loads the rules, applies `f` and saves atomically. Nothing is written when `f` fails.
+    fn edit<T>(&self, f: impl FnOnce(&mut RuleSet) -> Result<T, String>) -> Result<T, String> {
+        let mut rs = RuleSet::load(&self.rules_path())?;
+        let v = f(&mut rs)?;
+        rs.save(&self.rules_path())?;
+        Ok(v)
+    }
+
+    fn say(&self, text: impl std::fmt::Display, value: Value) {
+        if self.json {
+            println!("{value}");
+        } else {
+            println!("{text}");
+        }
+    }
+
+    fn done(&self, text: impl std::fmt::Display) {
+        self.say(text, json!({ "ok": true }));
+    }
+
+    fn dispatch(&self, cmd: Cmd) -> Result<(), String> {
+        match cmd {
+            Cmd::Rules { cmd } => self.rules(cmd),
+            Cmd::Switch { which, state } => {
+                let on = matches!(state, OnOff::On);
+                self.edit(|rs| {
+                    match which {
+                        Which::Blocker => rs.blocker_on = on,
+                        Which::Limiter => rs.limiter_on = on,
+                    }
+                    Ok(())
+                })?;
+                self.done(format!("{} {}", if matches!(which, Which::Blocker) { "blocker" } else { "limiter" }, if on { "on" } else { "off" }));
+                Ok(())
+            }
+            Cmd::Priority { cmd } => self.priority(cmd),
+            Cmd::Policy => self.policy(),
+            Cmd::Status => self.status(),
+            Cmd::Apps { all } => self.apps(all),
+            Cmd::Monitor { interval, count, app } => self.monitor(interval, count, app),
+            Cmd::Run { duration } => self.run(duration),
+        }
+    }
+
+    fn rules(&self, cmd: RulesCmd) -> Result<(), String> {
+        match cmd {
+            RulesCmd::List => {
+                let rs = RuleSet::load(&self.rules_path())?;
+                if self.json {
+                    let rules: Vec<Value> = rs.rules.iter().map(rule_json).collect();
+                    println!("{}", json!({ "blocker_on": rs.blocker_on, "limiter_on": rs.limiter_on, "rules": rules }));
+                } else if rs.rules.is_empty() {
+                    println!("No rules.");
+                } else {
+                    let mut rows = vec![row(["ID", "TYPE", "APPLIES TO", "APP", "VALUE", "STATE", "WEIGHT", "PATH"])];
+                    for r in &rs.rules {
+                        let (ty, applies, value) = describe(&r.kind, r.dir);
+                        rows.push(vec![
+                            r.id.to_string(),
+                            ty.into(),
+                            applies,
+                            r.app_name.clone(),
+                            value,
+                            if r.enabled { "on" } else { "off" }.into(),
+                            r.weight.to_string(),
+                            r.app_path.clone(),
+                        ]);
+                    }
+                    println!("{}", table(&rows));
+                }
+            }
+            RulesCmd::Add { what } => {
+                let id = self.edit(|rs| match what {
+                    AddCmd::Limit { app, dir, rate } => {
+                        let bps = parse_rate(&rate).map_err(|e| format!("bad rate \"{rate}\": {e}"))?;
+                        let (path, name) = resolve_app(&app, rs)?;
+                        let dir = Dir::from(dir);
+                        rs.set_limit(&path, &name, dir, bps);
+                        Ok(find_id(rs, &path, dir, netcore::Rule::is_limit))
+                    }
+                    AddCmd::Block { app, dir } => fw(rs, &app, dir.into(), FwAction::Deny),
+                    AddCmd::Allow { app, dir } => fw(rs, &app, dir.into(), FwAction::Allow),
+                    AddCmd::Priority { app, level } => {
+                        let (path, name) = resolve_app(&app, rs)?;
+                        rs.set_priority(&path, &name, Some(level.into()));
+                        Ok(find_id(rs, &path, Dir::Both, netcore::Rule::is_priority))
+                    }
+                })?;
+                self.say(id, json!({ "id": id }));
+            }
+            RulesCmd::Rm { ids } => {
+                self.edit(|rs| {
+                    for id in &ids {
+                        rs.get_mut(*id).ok_or(format!("no rule with id {id}"))?;
+                    }
+                    ids.iter().for_each(|id| rs.remove(*id));
+                    Ok(())
+                })?;
+                self.done(format!("removed {} rule(s)", ids.len()));
+            }
+            RulesCmd::Enable { id } => self.set_enabled(id, true)?,
+            RulesCmd::Disable { id } => self.set_enabled(id, false)?,
+            RulesCmd::Weight { id, n } => {
+                self.edit(|rs| {
+                    rs.get_mut(id).ok_or(format!("no rule with id {id}"))?.weight = n;
+                    Ok(())
+                })?;
+                self.done(format!("rule {id} weight {n}"));
+            }
+            RulesCmd::Clear { app } => {
+                let n = self.edit(|rs| {
+                    let before = rs.rules.len();
+                    match app {
+                        Some(app) => {
+                            let key = app_key(&resolve_app(&app, rs)?.0);
+                            rs.rules.retain(|r| r.key() != key);
+                        }
+                        None => rs.rules.clear(),
+                    }
+                    Ok(before - rs.rules.len())
+                })?;
+                self.say(format!("removed {n} rule(s)"), json!({ "ok": true, "removed": n }));
+            }
+        }
+        Ok(())
+    }
+
+    fn set_enabled(&self, id: u64, on: bool) -> Result<(), String> {
+        self.edit(|rs| {
+            rs.get_mut(id).ok_or(format!("no rule with id {id}"))?.enabled = on;
+            Ok(())
+        })?;
+        self.done(format!("rule {id} {}", if on { "on" } else { "off" }));
+        Ok(())
+    }
+
+    fn priority(&self, cmd: PrioCmd) -> Result<(), String> {
+        let p = match cmd {
+            PrioCmd::Show => RuleSet::load(&self.rules_path())?.priority,
+            PrioCmd::Mode { mode, down, up } => self.edit(|rs| {
+                let speed = |t: &Option<String>| t.as_deref().map(|t| parse_rate(t).map_err(|e| format!("bad rate \"{t}\": {e}"))).transpose();
+                let (down, up) = (speed(&down)?, speed(&up)?);
+                let mut p = rs.priority;
+                p.mode = mode.into();
+                p.down = down.unwrap_or(p.down);
+                p.up = up.unwrap_or(p.up);
+                if p.mode == CapacityMode::Manual && (p.down == 0 || p.up == 0) {
+                    return Err("manual mode needs --down and --up".into());
+                }
+                rs.priority = p;
+                Ok(p)
+            })?,
+        };
+        let mode = format!("{:?}", p.mode).to_lowercase();
+        let text = format!("mode {mode}\ndown {}\nup {}", speed_text(p.down), speed_text(p.up));
+        self.say(text, json!({ "mode": mode, "down": p.down, "up": p.up }));
+        Ok(())
+    }
+
+    fn policy(&self) -> Result<(), String> {
+        let policy = RuleSet::load(&self.rules_path())?.policy();
+        if self.json {
+            println!("{}", serde_json::to_string(&policy).map_err(|e| e.to_string())?);
+        } else if policy.apps.is_empty() {
+            println!("Nothing to enforce.");
+        } else {
+            let mut rows = vec![row(["APP", "LIMIT DOWN", "LIMIT UP", "BLOCK IN", "BLOCK OUT"])];
+            for a in &policy.apps {
+                let lim = |l: Option<u32>| l.map_or(String::new(), |l| format_rate(l as f64, false));
+                let yn = |b: bool| if b { "yes" } else { "" }.to_string();
+                rows.push(vec![a.path.clone(), lim(a.limit_in), lim(a.limit_out), yn(a.deny_in), yn(a.deny_out)]);
+            }
+            println!("{}", table(&rows));
+        }
+        Ok(())
+    }
+
+    fn status(&self) -> Result<(), String> {
+        let st = create_backend(BackendOptions { passive: true }).status();
+        let cfg = self.dir.display().to_string();
+        if self.json {
+            println!(
+                "{}",
+                json!({
+                    "platform": st.platform, "elevated": st.elevated, "config_dir": cfg,
+                    "monitor": feature_json(&st.monitor), "firewall": feature_json(&st.firewall),
+                    "limiter": feature_json(&st.limiter), "limiter_hint": st.limiter_hint,
+                })
+            );
+        } else {
+            println!("{}", status_text(&st));
+            println!("config dir  {cfg}");
+        }
+        Ok(())
+    }
+
+    /// A passive engine on the chosen config dir, ticked once so the first poll is in.
+    fn watch_engine(&self) -> Engine {
+        let mut e = Engine::with_config_dir(create_backend(BackendOptions { passive: true }), true, self.dir.clone());
+        e.tick();
+        e
+    }
+
+    fn apps(&self, all: bool) -> Result<(), String> {
+        let mut e = self.watch_engine();
+        std::thread::sleep(netcore::engine::TICK + Duration::from_millis(100));
+        e.tick();
+        let rows = app_rows(&e, all, None);
+        if self.json {
+            println!("{}", json!({ "apps": rows.iter().map(AppRow::json).collect::<Vec<_>>() }));
+        } else {
+            println!("{}", rows_text(&rows));
+        }
+        Ok(())
+    }
+
+    fn monitor(&self, interval: f64, count: Option<u32>, app: Option<String>) -> Result<(), String> {
+        let mut e = self.watch_engine();
+        let every = Duration::from_secs_f64(interval.max(0.1));
+        // The first print waits a full interval, so rates are measured.
+        let mut next = Instant::now() + every;
+        for n in 0.. {
+            if count.is_some_and(|c| n >= c) {
+                break;
+            }
+            while Instant::now() < next {
+                std::thread::sleep(Duration::from_millis(50));
+                e.tick();
+            }
+            next = Instant::now() + every;
+            self.print_snapshot(&e, app.as_deref(), false);
+        }
+        Ok(())
+    }
+
+    fn print_snapshot(&self, e: &Engine, only: Option<&str>, caps: bool) {
+        let rows = app_rows(e, false, only);
+        let caps: Vec<_> = if caps { e.priority_caps.iter().collect() } else { Vec::new() };
+        if self.json {
+            let caps: Vec<Value> = caps.iter().map(|(k, c)| json!({ "key": k, "down": c.0, "up": c.1 })).collect();
+            let v = json!({
+                "total_down": e.total_rate.0, "total_up": e.total_rate.1,
+                "apps": rows.iter().map(AppRow::json).collect::<Vec<_>>(), "priority_caps": caps,
+            });
+            println!("{v}");
+            return;
+        }
+        println!("total  down {}  up {}", rate_text(e.total_rate.0), rate_text(e.total_rate.1));
+        println!("{}", rows_text(&rows));
+        for (k, c) in caps {
+            let cap = |c: Option<u32>| c.map_or("-".into(), |c| format_rate(c as f64, false));
+            println!("priority cap {k}: down {} up {}", cap(c.0), cap(c.1));
+        }
+        println!();
+    }
+
+    fn event(&self, name: &str, text: impl std::fmt::Display, mut v: Value) {
+        v["event"] = name.into();
+        self.say(text, v);
+    }
+
+    fn run(&self, duration: Option<f64>) -> Result<(), String> {
+        let _lock = EnforcerLock::acquire(&self.dir)?;
+        let backend = create_backend(BackendOptions { passive: false });
+        if cfg!(windows) && !backend.status().elevated {
+            return Err("run from an administrator terminal".into());
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst)).map_err(|e| e.to_string())?;
+        let mut e = Engine::with_config_dir(backend, false, self.dir.clone());
+        let status = |e: &Engine| status_text(e.status());
+        let (mut last_status, mut last_reloads, mut last_error) = (status(&e), e.reloads, e.last_error.clone());
+        self.event("started", format!("enforcing rules from {}\n{last_status}", self.dir.display()), json!({ "config_dir": self.dir }));
+        let deadline = duration.map(|d| Instant::now() + Duration::from_secs_f64(d));
+        let mut next_print = Instant::now() + Duration::from_secs(10);
+        while !stop.load(Ordering::SeqCst) && deadline.is_none_or(|d| Instant::now() < d) {
+            e.tick();
+            let mut print = Instant::now() >= next_print;
+            if e.reloads != last_reloads {
+                last_reloads = e.reloads;
+                self.event("rules_reloaded", format!("rules reloaded ({} rules)", e.rules.rules.len()), json!({ "rules": e.rules.rules.len() }));
+                print = true;
+            }
+            if status(&e) != last_status {
+                last_status = status(&e);
+                self.event("status", format!("status changed\n{last_status}"), json!({}));
+            }
+            if e.last_error != last_error {
+                last_error = e.last_error.clone();
+                if let Some(msg) = &last_error {
+                    self.event("error", format!("error: {msg}"), json!({ "message": msg }));
+                }
+            }
+            if print {
+                next_print = Instant::now() + Duration::from_secs(10);
+                self.print_snapshot(&e, None, true);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        e.shutdown();
+        self.event("stopped", "stopped; rules dropped", json!({}));
+        Ok(())
+    }
+}
+
+fn fw(rs: &mut RuleSet, app: &str, dir: Dir, action: FwAction) -> Result<u64, String> {
+    let (path, name) = resolve_app(app, rs)?;
+    rs.set_fw(&path, &name, dir, Some(action));
+    Ok(find_id(rs, &path, dir, netcore::Rule::is_fw))
+}
+
+fn find_id(rs: &RuleSet, path: &str, dir: Dir, kind: fn(&netcore::Rule) -> bool) -> u64 {
+    let key = app_key(path);
+    rs.rules.iter().find(|r| r.key() == key && r.dir == dir && kind(r)).map_or(0, |r| r.id)
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// An app argument to (path, name): a path as is, else a rule's app name, else a running process.
+fn resolve_app(app: &str, rs: &RuleSet) -> Result<(String, String), String> {
+    if app.contains(['/', '\\']) {
+        return Ok((app.to_string(), file_name(app).to_string()));
+    }
+    let want = app.to_lowercase();
+    let mut found: BTreeMap<String, String> = BTreeMap::new();
+    for r in rs.rules.iter().filter(|r| r.app_name.to_lowercase() == want) {
+        found.insert(app_key(&r.app_path), r.app_path.clone());
+    }
+    let mut names: BTreeMap<String, String> = found.iter().map(|(k, p)| (k.clone(), file_name(p).to_string())).collect();
+    if found.is_empty() {
+        let procs = create_backend(BackendOptions { passive: true }).poll().processes;
+        let all: Vec<(String, String)> = procs
+            .iter()
+            .map(|p| (p.name.trim_end_matches(".exe").trim_end_matches(".EXE").to_string(), p.path.clone().unwrap_or_else(|| p.name.clone())))
+            .collect();
+        for exact in [true, false] {
+            for (name, path) in &all {
+                let n = name.to_lowercase();
+                if if exact { n == want } else { n.contains(&want) } {
+                    found.insert(app_key(path), path.clone());
+                    names.insert(app_key(path), name.clone());
+                }
+            }
+            if !found.is_empty() {
+                break;
+            }
+        }
+    }
+    match found.len() {
+        0 => Err(format!("no app named \"{app}\" in the rules or running; give its full path")),
+        1 => {
+            let (k, path) = found.into_iter().next().unwrap();
+            Ok((path, names.remove(&k).unwrap_or_default()))
+        }
+        _ => {
+            let list: Vec<String> = found.iter().map(|(k, p)| format!("  {} ({p})", names[k])).collect();
+            Err(format!("\"{app}\" is ambiguous, give the full path of one of:\n{}", list.join("\n")))
+        }
+    }
+}
+
+fn describe(kind: &RuleKind, dir: Dir) -> (&'static str, String, String) {
+    match kind {
+        RuleKind::Limit { bytes_per_sec } => ("Speed limit", dir.data_label().into(), format_rate(*bytes_per_sec as f64, false)),
+        RuleKind::Firewall { action } => (if *action == FwAction::Deny { "Block" } else { "Allow" }, action.rule_label(dir), String::new()),
+        RuleKind::Priority { level } => ("Priority", dir.data_label().into(), level.label().into()),
+    }
+}
+
+fn rule_json(r: &netcore::Rule) -> Value {
+    let (kind, level, limit) = match r.kind {
+        RuleKind::Limit { bytes_per_sec } => ("limit", None, Some(bytes_per_sec)),
+        RuleKind::Firewall { action: FwAction::Deny } => ("block", None, None),
+        RuleKind::Firewall { action: FwAction::Allow } => ("allow", None, None),
+        RuleKind::Priority { level } => ("priority", Some(level.label().to_lowercase()), None),
+    };
+    json!({
+        "id": r.id, "type": kind, "dir": r.dir.label().to_lowercase(), "applies_to": describe(&r.kind, r.dir).1,
+        "app_name": r.app_name, "path": r.app_path, "bytes_per_sec": limit, "priority": level,
+        "enabled": r.enabled, "weight": r.weight,
+    })
+}
+
+struct AppRow {
+    key: String,
+    name: String,
+    path: String,
+    down: f64,
+    up: f64,
+    conns: usize,
+    rules: Vec<String>,
+}
+
+impl AppRow {
+    fn json(&self) -> Value {
+        json!({ "key": self.key, "name": self.name, "path": self.path, "down": self.down, "up": self.up, "connections": self.conns, "rules": self.rules })
+    }
+}
+
+/// Apps by total rate, busiest first. `only` is a name or path.
+fn app_rows(e: &Engine, all: bool, only: Option<&str>) -> Vec<AppRow> {
+    let mut rows: Vec<AppRow> = e
+        .apps
+        .values()
+        .filter(|a| (all || a.is_active()) && only.is_none_or(|o| a.key == app_key(o) || a.name.eq_ignore_ascii_case(o)))
+        .map(|a| {
+            let mut rules = Vec::new();
+            for (dir, label) in [(Dir::In, "down"), (Dir::Out, "up")] {
+                if let Some(l) = e.rules.effective_limit(&a.key, dir) {
+                    rules.push(format!("limit {label} {}", format_rate(l as f64, false)));
+                }
+            }
+            for (dir, label) in [(Dir::In, "in"), (Dir::Out, "out")] {
+                if let Some(f) = e.rules.effective_fw(&a.key, dir) {
+                    rules.push(format!("{} {label}", f.label().to_lowercase()));
+                }
+            }
+            if let Some(p) = e.rules.effective_priority(&a.key) {
+                rules.push(format!("priority {}", p.label().to_lowercase()));
+            }
+            AppRow {
+                key: a.key.clone(),
+                name: a.name.clone(),
+                path: a.path.clone(),
+                down: a.rate_in,
+                up: a.rate_out,
+                conns: a.connections.iter().filter(|c| c.state != CLOSED).count(),
+                rules,
+            }
+        })
+        .collect();
+    rows.sort_by(|a, b| (b.down + b.up).total_cmp(&(a.down + a.up)));
+    rows
+}
+
+fn rows_text(rows: &[AppRow]) -> String {
+    if rows.is_empty() {
+        return "No active apps.".into();
+    }
+    let mut t = vec![row(["APP", "DOWN", "UP", "CONNS", "RULES", "PATH"])];
+    for r in rows {
+        t.push(vec![r.name.clone(), rate_text(r.down), rate_text(r.up), r.conns.to_string(), r.rules.join(", "), r.path.clone()]);
+    }
+    table(&t)
+}
+
+fn rate_text(bps: f64) -> String {
+    let t = format_rate(bps, false);
+    if t.is_empty() { "0".into() } else { t }
+}
+
+fn speed_text(bps: u32) -> String {
+    if bps == 0 { "not set".into() } else { format_rate(bps as f64, false) }
+}
+
+fn feature_json(f: &FeatureState) -> Value {
+    match f {
+        FeatureState::Active => json!({ "state": "active" }),
+        FeatureState::Idle => json!({ "state": "idle" }),
+        FeatureState::NeedsAdmin => json!({ "state": "needs_admin" }),
+        FeatureState::Unavailable(r) => json!({ "state": "unavailable", "reason": r }),
+    }
+}
+
+fn feature_text(f: &FeatureState) -> String {
+    match f {
+        FeatureState::Active => "active".into(),
+        FeatureState::Idle => "idle".into(),
+        FeatureState::NeedsAdmin => "needs administrator rights".into(),
+        FeatureState::Unavailable(r) => format!("unavailable ({r})"),
+    }
+}
+
+fn status_text(st: &BackendStatus) -> String {
+    let mut t = format!(
+        "platform    {}\nelevated    {}\nmonitor     {}\nfirewall    {}\nlimiter     {}",
+        st.platform,
+        st.elevated,
+        feature_text(&st.monitor),
+        feature_text(&st.firewall),
+        feature_text(&st.limiter)
+    );
+    if let Some(h) = &st.limiter_hint {
+        t += &format!("\nhint        {h}");
+    }
+    t
+}
+
+fn row<const N: usize>(cells: [&str; N]) -> Vec<String> {
+    cells.iter().map(|c| c.to_string()).collect()
+}
+
+/// Left-aligned columns, two spaces apart.
+fn table(rows: &[Vec<String>]) -> String {
+    let cols = rows[0].len();
+    let widths: Vec<usize> = (0..cols).map(|c| rows.iter().map(|r| r[c].chars().count()).max().unwrap_or(0)).collect();
+    let lines: Vec<String> = rows
+        .iter()
+        .map(|r| r.iter().zip(&widths).map(|(c, w)| format!("{c:<w$}")).collect::<Vec<_>>().join("  ").trim_end().to_string())
+        .collect();
+    lines.join("\n")
+}

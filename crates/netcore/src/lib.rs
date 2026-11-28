@@ -4,6 +4,7 @@
 pub mod backend;
 pub mod engine;
 pub mod meter;
+pub mod priority;
 pub mod rules;
 pub mod shaper;
 pub mod units;
@@ -11,5 +12,5 @@ pub mod zones;
 
 pub use backend::{AppIcon, BackendStatus, ConnInfo, FeatureState, NetBackend, NullBackend, PollResult, ProcInfo, Proto, TrafficSample};
 pub use engine::{AppStats, Engine};
-pub use rules::{app_key, AppKey, AppPolicy, Dir, FwAction, Policy, Rule, RuleKind, RuleSet};
+pub use rules::{app_key, AppKey, AppPolicy, Dir, CapacityMode, FwAction, Policy, Priority, PrioritySettings, Rule, RuleKind, RuleSet};
 pub use units::ByteUnit;

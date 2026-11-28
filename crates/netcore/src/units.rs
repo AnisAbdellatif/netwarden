@@ -21,8 +21,18 @@ pub enum ByteUnit {
 }
 
 impl ByteUnit {
-    pub const BYTES: [ByteUnit; 4] = [ByteUnit::Byte, ByteUnit::Kilobyte, ByteUnit::Megabyte, ByteUnit::Gigabyte];
-    pub const BITS: [ByteUnit; 4] = [ByteUnit::Bit, ByteUnit::Kbit, ByteUnit::Mbit, ByteUnit::Gbit];
+    pub const BYTES: [ByteUnit; 4] = [
+        ByteUnit::Byte,
+        ByteUnit::Kilobyte,
+        ByteUnit::Megabyte,
+        ByteUnit::Gigabyte,
+    ];
+    pub const BITS: [ByteUnit; 4] = [
+        ByteUnit::Bit,
+        ByteUnit::Kbit,
+        ByteUnit::Mbit,
+        ByteUnit::Gbit,
+    ];
     pub const ALL: [ByteUnit; 8] = [
         ByteUnit::Byte,
         ByteUnit::Kilobyte,
@@ -63,7 +73,10 @@ impl ByteUnit {
     }
 
     pub fn is_bits(self) -> bool {
-        matches!(self, ByteUnit::Bit | ByteUnit::Kbit | ByteUnit::Mbit | ByteUnit::Gbit)
+        matches!(
+            self,
+            ByteUnit::Bit | ByteUnit::Kbit | ByteUnit::Mbit | ByteUnit::Gbit
+        )
     }
 
     /// The same family (bytes or bits) as `self`.
@@ -88,7 +101,11 @@ pub fn from_unit(value: f64, unit: ByteUnit) -> f64 {
 
 /// The largest unit of the family in which `bytes` is at least 1.
 pub fn auto_unit(bytes: f64, bits: bool) -> ByteUnit {
-    let family = if bits { ByteUnit::BITS } else { ByteUnit::BYTES };
+    let family = if bits {
+        ByteUnit::BITS
+    } else {
+        ByteUnit::BYTES
+    };
     let mut chosen = family[0];
     for u in family {
         if bytes.abs() >= u.bytes() {
@@ -144,7 +161,11 @@ impl std::fmt::Display for LimitError {
         match self {
             LimitError::NotANumber => write!(f, "Type a number"),
             LimitError::Invalid => write!(f, "Invalid value"),
-            LimitError::TooLarge => write!(f, "The limit can't be more than {}/s", format_bytes(MAX_LIMIT_BPS, false)),
+            LimitError::TooLarge => write!(
+                f,
+                "The limit can't be more than {}/s",
+                format_bytes(MAX_LIMIT_BPS, false)
+            ),
         }
     }
 }
@@ -164,17 +185,69 @@ pub fn parse_limit(text: &str, unit: ByteUnit) -> Result<u32, LimitError> {
     Ok(bytes.round().max(1.0) as u32)
 }
 
+/// Parses a rate like `500KB/s`, `10Mbit` or `1.5MB`: a number and an optional unit
+/// (case-insensitive, `/s` optional, bytes when missing), bounds as [`parse_limit`].
+pub fn parse_rate(text: &str) -> Result<u32, LimitError> {
+    let t = text.trim();
+    let t = t
+        .strip_suffix("/s")
+        .or_else(|| t.strip_suffix("/S"))
+        .unwrap_or(t);
+    let split = t
+        .find(|c: char| !(c.is_ascii_digit() || "+-.,".contains(c)))
+        .unwrap_or(t.len());
+    let (num, unit) = t.split_at(split);
+    let unit = match unit.trim().to_ascii_lowercase().as_str() {
+        "" | "b" => ByteUnit::Byte,
+        "kb" => ByteUnit::Kilobyte,
+        "mb" => ByteUnit::Megabyte,
+        "gb" => ByteUnit::Gigabyte,
+        "bit" => ByteUnit::Bit,
+        "kbit" => ByteUnit::Kbit,
+        "mbit" => ByteUnit::Mbit,
+        "gbit" => ByteUnit::Gbit,
+        _ => return Err(LimitError::Invalid),
+    };
+    parse_limit(num, unit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_rate_units() {
+        assert_eq!(parse_rate("500"), Ok(500));
+        assert_eq!(parse_rate("500B/s"), Ok(500));
+        assert_eq!(parse_rate("500KB/s"), Ok(512_000));
+        assert_eq!(parse_rate("1.5MB"), Ok(1_572_864));
+        assert_eq!(parse_rate("1gb"), Ok(1 << 30));
+        assert_eq!(parse_rate("8bit"), Ok(1));
+        assert_eq!(parse_rate("10kbit"), Ok(1280));
+        assert_eq!(parse_rate("10Mbit/s"), Ok(1_310_720));
+        assert_eq!(parse_rate(" 1 Gbit "), Ok(134_217_728));
+        assert_eq!(parse_rate(""), Err(LimitError::NotANumber));
+        assert_eq!(parse_rate("KB"), Err(LimitError::NotANumber));
+        assert_eq!(parse_rate("fast"), Err(LimitError::Invalid));
+        assert_eq!(parse_rate("5furlongs"), Err(LimitError::Invalid));
+        assert_eq!(parse_rate("0KB"), Err(LimitError::Invalid));
+        assert_eq!(parse_rate("-5KB"), Err(LimitError::Invalid));
+        assert_eq!(parse_rate("5GB"), Err(LimitError::TooLarge));
+    }
 
     #[test]
     fn units_use_1024() {
         assert_eq!(ByteUnit::Kilobyte.bytes(), 1024.0);
         assert_eq!(ByteUnit::Kbit.bytes(), 128.0);
         assert_eq!(parse_limit("100", ByteUnit::Kilobyte), Ok(102_400));
-        assert_eq!(parse_limit("0", ByteUnit::Kilobyte), Err(LimitError::Invalid));
-        assert_eq!(parse_limit("5", ByteUnit::Gigabyte), Err(LimitError::TooLarge));
+        assert_eq!(
+            parse_limit("0", ByteUnit::Kilobyte),
+            Err(LimitError::Invalid)
+        );
+        assert_eq!(
+            parse_limit("5", ByteUnit::Gigabyte),
+            Err(LimitError::TooLarge)
+        );
         assert_eq!(limit_in_unit(102_400, ByteUnit::Kilobyte), "100");
         assert_eq!(auto_unit(2048.0, false), ByteUnit::Kilobyte);
     }

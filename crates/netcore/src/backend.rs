@@ -58,7 +58,8 @@ pub struct PollResult {
     /// Of all bytes in `traffic`, those to or from the local network: (in, out).
     pub local: (u64, u64),
     /// Whole-computer bytes since the previous poll from the network adapters, when the OS
-    /// gives them; used for the computer row when per-app counting isn't available.
+    /// gives them; used for the computer row when per-app counting isn't available, and as the
+    /// line's load for priority's measured peak.
     pub adapters: Option<(u64, u64)>,
 }
 

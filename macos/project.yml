@@ -1,0 +1,80 @@
+# XcodeGen spec for the macOS app bundle: `xcodegen generate` (run by build.sh).
+# NetWarden.app = Swift main + the Rust app (static lib) + the proxy system extension.
+name: NetWarden
+options:
+  deploymentTarget:
+    macOS: "13.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: N93HJMG7W4
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_HARDENED_RUNTIME: YES
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    SWIFT_VERSION: "5.0"
+    # Network extension entitlement values: development signing takes "app-proxy-provider",
+    # Developer ID needs "app-proxy-provider-systemextension" (release.sh sets the suffix).
+    NE_ENTITLEMENT_SUFFIX: ""
+targets:
+  NetWarden:
+    type: application
+    platform: macOS
+    sources: [NetWarden]
+    scheme: {}
+    preBuildScripts:
+      - name: Build Rust
+        basedOnDependencyAnalysis: false
+        script: |
+          cd "$SRCROOT/.."
+          "$HOME/.cargo/bin/cargo" build --release --lib --message-format=json-render-diagnostics \
+            | /usr/bin/python3 -c 'import json,sys; [print(f) for l in sys.stdin for f in json.loads(l).get("filenames") or [] if f.endswith(".a")]' \
+            | while read -r lib; do mkdir -p "$SRCROOT/build/rust" && cp "$lib" "$SRCROOT/build/rust/"; done
+          test -f "$SRCROOT/build/rust/libnetwarden_app.a"
+    dependencies:
+      - target: NetWardenProxy
+      - framework: build/rust/libnetwarden_app.a
+        embed: false
+    info:
+      path: NetWarden/Info.plist
+      properties:
+        CFBundleDisplayName: NetWarden
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHighResolutionCapable: true
+        # App Nap would delay the heartbeat pings and the proxy would stop itself.
+        NSAppSleepDisabled: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.anisabdellatif.netwarden
+        PRODUCT_NAME: NetWarden
+        CODE_SIGN_ENTITLEMENTS: NetWarden/NetWarden.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: NetWarden/Shim.h
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/rust
+        # From `cargo rustc --lib -- --print native-static-libs`.
+        OTHER_LDFLAGS: -framework AppKit -framework ApplicationServices -framework CoreGraphics -framework CoreVideo -framework Carbon -framework OpenGL -lobjc -liconv
+
+  NetWardenProxy:
+    type: system-extension
+    platform: macOS
+    sources: [Proxy]
+    info:
+      path: Proxy/Info.plist
+      properties:
+        CFBundlePackageType: SYSX
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        NSSystemExtensionUsageDescription: Lets NetWarden block apps and limit their speed.
+        NetworkExtension:
+          NEMachServiceName: $(TeamIdentifierPrefix)me.anisabdellatif.netwarden.proxy
+          NEProviderClasses:
+            com.apple.networkextension.app-proxy: $(PRODUCT_MODULE_NAME).Provider
+            com.apple.networkextension.filter-data: $(PRODUCT_MODULE_NAME).Filter
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.anisabdellatif.netwarden.proxy
+        # A system extension's bundle name must be its bundle identifier.
+        PRODUCT_NAME: me.anisabdellatif.netwarden.proxy
+        PRODUCT_MODULE_NAME: NetWardenProxy
+        CODE_SIGN_ENTITLEMENTS: Proxy/Proxy.entitlements

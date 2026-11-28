@@ -2,9 +2,11 @@
 //! download/upload rates and a rule-status strip; connections under each app.
 
 use super::{rate_or_zero, theme, Action, NetWardenApp, SortCol, Visibility};
-use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke};
+use eframe::egui::{
+    self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke,
+};
 use egui_extras::{Column, TableBuilder};
-use netcore::{units, AppKey, ConnInfo, Dir, FwAction, RuleKind};
+use netcore::{units, AppKey, ConnInfo, Dir, FwAction, Priority, RuleKind};
 
 const ROW_H: f32 = 30.0;
 const INDENT: f32 = 22.0;
@@ -22,13 +24,22 @@ struct Row {
     limit_out: Option<(u32, bool)>,
     fw_in: Option<(FwAction, bool)>,
     fw_out: Option<(FwAction, bool)>,
+    priority: Option<Priority>,
     conns: Vec<ConnInfo>,
 }
 
 impl Row {
     fn enabled_rule_count(&self) -> usize {
-        [self.limit_in, self.limit_out].into_iter().flatten().filter(|&(_, enabled)| enabled).count()
-            + [self.fw_in, self.fw_out].into_iter().flatten().filter(|&(_, enabled)| enabled).count()
+        [self.limit_in, self.limit_out]
+            .into_iter()
+            .flatten()
+            .filter(|&(_, enabled)| enabled)
+            .count()
+            + [self.fw_in, self.fw_out]
+                .into_iter()
+                .flatten()
+                .filter(|&(_, enabled)| enabled)
+                .count()
     }
 }
 
@@ -51,11 +62,19 @@ fn rows(app: &NetWardenApp) -> Vec<Row> {
         .apps
         .values()
         .filter(|a| match app.visibility {
-            Visibility::All => a.is_active() || a.total_in + a.total_out > 0 || e.rules.rules.iter().any(|r| r.key() == a.key),
+            Visibility::All => {
+                a.is_active()
+                    || a.total_in + a.total_out > 0
+                    || e.rules.rules.iter().any(|r| r.key() == a.key)
+            }
             Visibility::Online => a.is_active(),
             Visibility::Offline => !a.is_active(),
         })
-        .filter(|a| filter.is_empty() || a.name.to_lowercase().contains(&filter) || a.path.to_lowercase().contains(&filter))
+        .filter(|a| {
+            filter.is_empty()
+                || a.name.to_lowercase().contains(&filter)
+                || a.path.to_lowercase().contains(&filter)
+        })
         .map(|a| Row {
             key: a.key.clone(),
             name: a.name.clone(),
@@ -69,13 +88,16 @@ fn rows(app: &NetWardenApp) -> Vec<Row> {
             limit_out: lim(&a.key, Dir::Out),
             fw_in: fw(&a.key, Dir::In),
             fw_out: fw(&a.key, Dir::Out),
+            priority: e.rules.effective_priority(&a.key),
             conns: a.connections.clone(),
         })
         .collect();
     v.sort_by(|a, b| {
         let o = match app.sort {
             SortCol::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-            SortCol::Status => a.online.cmp(&b.online)
+            SortCol::Status => a
+                .online
+                .cmp(&b.online)
                 .then_with(|| (a.rate_in + a.rate_out).total_cmp(&(b.rate_in + b.rate_out))),
             SortCol::RuleStatus => a.enabled_rule_count().cmp(&b.enabled_rule_count()),
             SortCol::RateIn => a.rate_in.total_cmp(&b.rate_in),
@@ -90,7 +112,12 @@ fn rows(app: &NetWardenApp) -> Vec<Row> {
     v
 }
 
-pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>, ctx: &egui::Context) {
+pub fn show(
+    app: &mut NetWardenApp,
+    ui: &mut egui::Ui,
+    actions: &mut Vec<Action>,
+    ctx: &egui::Context,
+) {
     ui.add_space(4.0);
     filter_row(app, ui);
     ui.add_space(6.0);
@@ -102,10 +129,20 @@ fn filter_row(app: &mut NetWardenApp, ui: &mut egui::Ui) {
         // Keep the original filter strip height after removing the Rate and sort controls.
         ui.set_min_height(28.0);
         ui.spacing_mut().item_spacing.x = 4.0;
-        for (v, l) in [(Visibility::All, "All"), (Visibility::Online, "Online"), (Visibility::Offline, "Offline")] {
+        for (v, l) in [
+            (Visibility::All, "All"),
+            (Visibility::Online, "Online"),
+            (Visibility::Offline, "Offline"),
+        ] {
             let sel = app.visibility == v;
             let text = RichText::new(l).color(if sel { Color32::WHITE } else { theme::TEXT });
-            let b = egui::Button::new(text).fill(if sel { theme::SELECT } else { Color32::TRANSPARENT }).stroke(Stroke::NONE);
+            let b = egui::Button::new(text)
+                .fill(if sel {
+                    theme::SELECT
+                } else {
+                    Color32::TRANSPARENT
+                })
+                .stroke(Stroke::NONE);
             if ui.add(b).clicked() {
                 app.visibility = v;
             }
@@ -128,7 +165,10 @@ fn filter_row(app: &mut NetWardenApp, ui: &mut egui::Ui) {
                 app.sort = SortCol::Status;
                 app.sort_desc = true;
             }
-            if theme::mark(ui, theme::Mark::Collapse, theme::TEXT, 22.0).on_hover_text("Collapse all").clicked() {
+            if theme::mark(ui, theme::Mark::Collapse, theme::TEXT, 22.0)
+                .on_hover_text("Collapse all")
+                .clicked()
+            {
                 app.expanded.clear();
             }
         });
@@ -144,15 +184,23 @@ fn header(ui: &mut egui::Ui, title: &str, descending: Option<bool>) {
             let y = label.rect.center().y;
             let dy = if descending { 2.0 } else { -2.0 };
             ui.painter().add(egui::Shape::line(
-                vec![pos2(x - 3.0, y - dy), pos2(x, y + dy), pos2(x + 3.0, y - dy)],
+                vec![
+                    pos2(x - 3.0, y - dy),
+                    pos2(x, y + dy),
+                    pos2(x + 3.0, y - dy),
+                ],
                 Stroke::new(1.25_f32, theme::TEXT),
             ));
         }
-
     });
 }
 
-fn table(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>, ctx: &egui::Context) {
+fn table(
+    app: &mut NetWardenApp,
+    ui: &mut egui::Ui,
+    actions: &mut Vec<Action>,
+    ctx: &egui::Context,
+) {
     let rows = rows(app);
     let bits = app.bits;
     let more = app.more_columns;
@@ -168,7 +216,10 @@ fn table(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>, c
 
     // Icons for the visible rows, a few per frame.
     let mut budget = super::ICONS_PER_FRAME;
-    let icons: Vec<Option<egui::TextureHandle>> = rows.iter().map(|r| app.icon(ctx, &r.key, &mut budget)).collect();
+    let icons: Vec<Option<egui::TextureHandle>> = rows
+        .iter()
+        .map(|r| app.icon(ctx, &r.key, &mut budget))
+        .collect();
     if budget == 0 {
         ctx.request_repaint();
     }
@@ -186,7 +237,9 @@ fn table(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>, c
         .column(Column::initial(106.0).at_least(80.0))
         .column(Column::exact(176.0));
     if more {
-        tb = tb.columns(Column::initial(86.0).at_least(60.0), 2).column(Column::initial(56.0).at_least(40.0));
+        tb = tb
+            .columns(Column::initial(86.0).at_least(60.0), 2)
+            .column(Column::initial(56.0).at_least(40.0));
     }
     // Every row has `ncols` cells; the last is the blank remainder.
     let ncols = if more { 8 } else { 5 };
@@ -223,14 +276,18 @@ fn table(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>, c
                 row.set_selected(root_selected);
                 row.col(|ui| {
                     dot(ui, any_online);
-                    let c = if root_selected { Color32::WHITE } else { theme::TEXT };
+                    let c = if root_selected {
+                        Color32::WHITE
+                    } else {
+                        theme::TEXT
+                    };
                     theme::mark(ui, theme::Mark::Expand(true), c, 12.0);
                     ui.label(RichText::new("🖥").size(16.0).color(c));
                     ui.label(RichText::new(&host).color(c));
                 });
                 row.col(|ui| value_cell(ui, tin, value(tin), monitor_on, root_selected));
                 row.col(|ui| value_cell(ui, tout, value(tout), monitor_on, root_selected));
-                row.col(|ui| status_pill(ui, None, None, None, None, false, "computer", actions));
+                row.col(|ui| status_pill(ui, None, None, None, None, None, "", false, "computer", actions));
                 for _ in 4..ncols {
                     row.col(|_| {});
                 }
@@ -264,7 +321,9 @@ fn table(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>, c
                         Some((i, o)) => {
                             row.col(|ui| value_cell(ui, i, value(i), monitor_on, false));
                             row.col(|ui| value_cell(ui, o, value(o), monitor_on, false));
-                            row.col(|ui| status_pill(ui, None, None, None, None, false, "computer", actions));
+                            row.col(|ui| {
+                                status_pill(ui, None, None, None, None, None, "", false, "computer", actions)
+                            });
                         }
                         _ => {
                             for _ in 0..3 {
@@ -275,7 +334,9 @@ fn table(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>, c
                     for _ in 4..ncols {
                         row.col(|_| {});
                     }
-                    if name == "Filters" && row.response().on_hover_text("Open Filter List").clicked() {
+                    if name == "Filters"
+                        && row.response().on_hover_text("Open Filter List").clicked()
+                    {
                         actions.push(Action::OpenFilters);
                     }
                 });
@@ -294,29 +355,53 @@ fn table(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>, c
                         let arrow_color = if is_sel { Color32::WHITE } else { theme::TEXT };
                         if r.conns.is_empty() {
                             ui.add_space(12.0 + ui.spacing().item_spacing.x);
-                        } else if theme::mark(ui, theme::Mark::Expand(is_open), arrow_color, 12.0).clicked() {
+                        } else if theme::mark(ui, theme::Mark::Expand(is_open), arrow_color, 12.0)
+                            .clicked()
+                        {
                             actions.push(Action::ToggleExpand(r.key.clone()));
                         }
                         app_icon(ui, icon.as_ref(), &r.name);
-                        let t = RichText::new(&r.name).color(if r.online || is_sel { theme::TEXT } else { theme::DIM });
-                        ui.add(egui::Label::new(t).truncate()).on_hover_text(&r.path);
+                        let t = RichText::new(&r.name).color(if r.online || is_sel {
+                            theme::TEXT
+                        } else {
+                            theme::DIM
+                        });
+                        ui.add(egui::Label::new(t).truncate())
+                            .on_hover_text(&r.path);
                     });
                     row.col(|ui| value_cell(ui, vin, value(vin), monitor_on, is_sel));
                     row.col(|ui| value_cell(ui, vout, value(vout), monitor_on, is_sel));
                     row.col(|ui| {
                         hovered = ui.rect_contains_pointer(ui.max_rect().expand2(vec2(600.0, 0.0)));
-                        status_pill(ui, r.limit_in, r.limit_out, r.fw_in, r.fw_out, hovered, &r.key, actions);
+                        status_pill(
+                            ui,
+                            r.limit_in,
+                            r.limit_out,
+                            r.fw_in,
+                            r.fw_out,
+                            r.priority,
+                            &super::priority_tip(app, &r.key),
+                            hovered,
+                            &r.key,
+                            actions,
+                        );
                     });
                     if more {
                         row.col(|ui| {
-                            ui.label(RichText::new(bytes_or_blank(r.total_in, bits)).color(theme::DIM));
+                            ui.label(
+                                RichText::new(bytes_or_blank(r.total_in, bits)).color(theme::DIM),
+                            );
                         });
                         row.col(|ui| {
-                            ui.label(RichText::new(bytes_or_blank(r.total_out, bits)).color(theme::DIM));
+                            ui.label(
+                                RichText::new(bytes_or_blank(r.total_out, bits)).color(theme::DIM),
+                            );
                         });
                         row.col(|ui| {
                             if !r.conns.is_empty() {
-                                ui.label(RichText::new(r.conns.len().to_string()).color(theme::DIM));
+                                ui.label(
+                                    RichText::new(r.conns.len().to_string()).color(theme::DIM),
+                                );
                             }
                         });
                     }
@@ -334,10 +419,18 @@ fn table(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>, c
                         body.row(24.0, |mut row| {
                             row.col(|ui| {
                                 ui.add_space(INDENT * 2.0 + 10.0);
-                                let remote = c.remote.map(|r| r.to_string()).unwrap_or_else(|| "listening".into());
+                                let remote = c
+                                    .remote
+                                    .map(|r| r.to_string())
+                                    .unwrap_or_else(|| "listening".into());
                                 let closed = c.state == netcore::engine::CLOSED;
-                                let t = format!("{} :{} → {}", c.proto.label(), c.local.port(), remote);
-                                ui.label(RichText::new(t).size(13.0).color(if closed { Color32::from_gray(100) } else { theme::DIM }));
+                                let t =
+                                    format!("{} :{} → {}", c.proto.label(), c.local.port(), remote);
+                                ui.label(RichText::new(t).size(13.0).color(if closed {
+                                    Color32::from_gray(100)
+                                } else {
+                                    theme::DIM
+                                }));
                             });
                             row.col(|ui| {
                                 ui.label(RichText::new(&c.state).size(12.5).color(theme::DIM));
@@ -352,12 +445,12 @@ fn table(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>, c
         });
 }
 
-
 /// Green dot at the row's left edge for apps online now.
 fn dot(ui: &mut egui::Ui, on: bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
     if on {
-        ui.painter().circle_filled(rect.center(), 3.5, theme::ONLINE);
+        ui.painter()
+            .circle_filled(rect.center(), 3.5, theme::ONLINE);
     }
 }
 
@@ -371,8 +464,18 @@ fn app_icon(ui: &mut egui::Ui, icon: Option<&egui::TextureHandle>, name: &str) {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             let c = theme::app_color(name);
             ui.painter().rect_filled(rect.shrink(1.0), 3.0, c);
-            let letter = name.chars().next().map(|c| c.to_ascii_uppercase()).unwrap_or('?');
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, letter, FontId::proportional(12.0), Color32::WHITE);
+            let letter = name
+                .chars()
+                .next()
+                .map(|c| c.to_ascii_uppercase())
+                .unwrap_or('?');
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                letter,
+                FontId::proportional(12.0),
+                Color32::WHITE,
+            );
         }
     }
 }
@@ -383,10 +486,20 @@ fn value_cell(ui: &mut egui::Ui, v: f64, text: String, measured: bool, selected:
     let rect = ui.max_rect();
     let busy = measured && v >= 0.5;
     if busy && !selected {
-        ui.painter().rect_filled(Rect::from_min_max(rect.min - vec2(4.0, 2.0), rect.max + vec2(4.0, 2.0)), 0.0, theme::CELL);
+        ui.painter().rect_filled(
+            Rect::from_min_max(rect.min - vec2(4.0, 2.0), rect.max + vec2(4.0, 2.0)),
+            0.0,
+            theme::CELL,
+        );
     }
     let text = if measured { text } else { "—".into() };
-    let color = if selected { Color32::WHITE } else if busy { theme::TEXT } else { theme::DIM };
+    let color = if selected {
+        Color32::WHITE
+    } else if busy {
+        theme::TEXT
+    } else {
+        theme::DIM
+    };
     ui.label(RichText::new(text).color(color));
 }
 
@@ -400,6 +513,8 @@ fn status_pill(
     limit_out: Option<(u32, bool)>,
     fw_in: Option<(FwAction, bool)>,
     fw_out: Option<(FwAction, bool)>,
+    priority: Option<Priority>,
+    priority_tip: &str,
     hovered: bool,
     key: &str,
     actions: &mut Vec<Action>,
@@ -413,17 +528,53 @@ fn status_pill(
         let c = pos2(rect.left() + step * (i as f32 + 0.5), rect.center().y);
         let r = Rect::from_center_size(c, vec2(18.0, 18.0));
         let id = ui.id().with(("slot", key, i));
-        let resp = if is_app { ui.interact(r, id, Sense::click()) } else { ui.interact(r, id, Sense::hover()) };
+        let resp = if is_app {
+            ui.interact(r, id, Sense::click())
+        } else {
+            ui.interact(r, id, Sense::hover())
+        };
         let show_all = hovered && is_app;
         let p = ui.painter();
         match i {
+            0 if is_app => {
+                if priority.is_some() || show_all {
+                    let fill = match priority {
+                        Some(Priority::Critical) => theme::DENY,
+                        Some(Priority::High) => theme::ACCENT,
+                        Some(_) => Color32::from_gray(120),
+                        None => Color32::from_gray(90),
+                    };
+                    p.rect_filled(r.shrink(1.0), 2.0, fill);
+                    let letter = priority.map_or("N", |l| &l.label()[..1]);
+                    p.text(c, Align2::CENTER_CENTER, letter, FontId::proportional(10.0), Color32::WHITE);
+                } else {
+                    p.circle_filled(c, 1.6, Color32::from_gray(110));
+                }
+                if resp.on_hover_text(priority_tip).clicked() {
+                    actions.push(Action::SetPriority(key.to_string(), super::next_priority(priority)));
+                }
+            }
             1 | 2 => {
-                let (lim, dir) = if i == 1 { (limit_in, Dir::In) } else { (limit_out, Dir::Out) };
+                let (lim, dir) = if i == 1 {
+                    (limit_in, Dir::In)
+                } else {
+                    (limit_out, Dir::Out)
+                };
                 let on = lim.is_some_and(|l| l.1);
                 if on || show_all {
-                    let fill = if on { theme::ACCENT } else { Color32::from_gray(90) };
+                    let fill = if on {
+                        theme::ACCENT
+                    } else {
+                        Color32::from_gray(90)
+                    };
                     p.rect_filled(r.shrink(1.0), 2.0, fill);
-                    p.text(c, Align2::CENTER_CENTER, if i == 1 { "⏷" } else { "⏶" }, FontId::proportional(12.0), Color32::WHITE);
+                    p.text(
+                        c,
+                        Align2::CENTER_CENTER,
+                        if i == 1 { "⏷" } else { "⏶" },
+                        FontId::proportional(12.0),
+                        Color32::WHITE,
+                    );
                 } else {
                     p.circle_filled(c, 1.6, Color32::from_gray(110));
                 }
@@ -441,20 +592,42 @@ fn status_pill(
                 }
             }
             3 | 4 => {
-                let (fw, dir) = if i == 3 { (fw_in, Dir::In) } else { (fw_out, Dir::Out) };
+                let (fw, dir) = if i == 3 {
+                    (fw_in, Dir::In)
+                } else {
+                    (fw_out, Dir::Out)
+                };
                 let state = fw.filter(|f| f.1).map(|f| f.0);
                 match state {
                     Some(FwAction::Deny) => {
                         p.circle_filled(c, 8.0, theme::DENY);
-                        p.text(c, Align2::CENTER_CENTER, "✖", FontId::proportional(10.0), Color32::WHITE);
+                        p.text(
+                            c,
+                            Align2::CENTER_CENTER,
+                            "✖",
+                            FontId::proportional(10.0),
+                            Color32::WHITE,
+                        );
                     }
                     Some(FwAction::Allow) => {
                         p.circle_filled(c, 8.0, theme::IN);
-                        p.text(c, Align2::CENTER_CENTER, "✔", FontId::proportional(10.0), Color32::WHITE);
+                        p.text(
+                            c,
+                            Align2::CENTER_CENTER,
+                            "✔",
+                            FontId::proportional(10.0),
+                            Color32::WHITE,
+                        );
                     }
                     None if show_all => {
                         p.circle_filled(c, 8.0, Color32::from_gray(90));
-                        p.text(c, Align2::CENTER_CENTER, "✔", FontId::proportional(10.0), Color32::WHITE);
+                        p.text(
+                            c,
+                            Align2::CENTER_CENTER,
+                            "✔",
+                            FontId::proportional(10.0),
+                            Color32::WHITE,
+                        );
                     }
                     None => {
                         p.circle_filled(c, 1.6, Color32::from_gray(110));
@@ -466,9 +639,13 @@ fn status_pill(
                     Some(FwAction::Allow) => None,
                 };
                 let tip = format!(
-                    "Blocker {}: {} — click to change",
-                    if i == 3 { "in" } else { "out" },
-                    state.map(|s| s.label()).unwrap_or("not set")
+                    "{}: {} — click to change",
+     dir.connection_label(),
+     match state {
+      Some(FwAction::Deny) => "blocked",
+      Some(FwAction::Allow) => "allowed",
+      None => "not set",
+     }
                 );
                 if resp.on_hover_text(tip).clicked() {
                     actions.push(Action::SetFw(key.to_string(), dir, next));

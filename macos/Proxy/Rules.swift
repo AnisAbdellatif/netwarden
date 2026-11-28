@@ -1,0 +1,86 @@
+// Per-app rules from the NetWarden app, shared by the proxy (speed limits) and the filter
+// (blocking), which run in this one extension process.
+import Darwin
+import Foundation
+
+struct AppRule {
+    var denyIn = false, denyOut = false
+    /// Bytes per second; 0 = no limit.
+    var limitIn = 0.0, limitOut = 0.0
+}
+
+final class Rules {
+    static let shared = Rules()
+    private let lock = NSLock()
+    private var rules: [String: AppRule] = [:]
+    private var buckets: [String: (down: TokenBucket, up: TokenBucket)] = [:]
+
+    /// Lines of "deny_in\tdeny_out\tlimit_in\tlimit_out\tkey" (key = lowercased executable
+    /// path), from `policy_text` in crates/netplatform/src/macos/mod.rs. Empty = no rules.
+    func update(_ text: String) {
+        var new: [String: AppRule] = [:]
+        for line in text.split(separator: "\n") {
+            let f = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false)
+            guard f.count == 5 else { continue }
+            new[String(f[4])] = AppRule(denyIn: f[0] == "1", denyOut: f[1] == "1",
+                                        limitIn: Double(f[2]) ?? 0, limitOut: Double(f[3]) ?? 0)
+        }
+        lock.lock(); defer { lock.unlock() }
+        rules = new
+        // Flows already being relayed keep their bucket; a removed limit makes it unlimited.
+        for (key, b) in buckets {
+            b.down.setRate(new[key]?.limitIn ?? 0)
+            b.up.setRate(new[key]?.limitOut ?? 0)
+        }
+    }
+
+    /// The rule for the process behind an audit token, if its app has one.
+    func rule(for token: Data?) -> (key: String, rule: AppRule)? {
+        lock.lock(); let empty = rules.isEmpty; lock.unlock()
+        guard !empty, let key = Self.key(token) else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        return rules[key].map { (key, $0) }
+    }
+
+    /// The app's shared download and upload buckets: all its flows draw from the same limit.
+    func buckets(for key: String) -> (down: TokenBucket, up: TokenBucket) {
+        lock.lock(); defer { lock.unlock() }
+        if let b = buckets[key] { return b }
+        let b = (down: TokenBucket(), up: TokenBucket())
+        b.down.setRate(rules[key]?.limitIn ?? 0)
+        b.up.setRate(rules[key]?.limitOut ?? 0)
+        buckets[key] = b
+        return b
+    }
+
+    /// Same key as `app_key` on the Rust side: the lowercased executable path.
+    static func key(_ token: Data?) -> String? {
+        guard let token, token.count == MemoryLayout<audit_token_t>.size else { return nil }
+        let pid = pid_t(bitPattern: token.withUnsafeBytes { $0.load(as: audit_token_t.self) }.val.5)
+        var buf = [CChar](repeating: 0, count: 4096) // PROC_PIDPATHINFO_MAXSIZE
+        guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { return nil }
+        return String(cString: buf).lowercased()
+    }
+}
+
+/// Paces bytes to a rate. Callers take what they pass on and wait the returned time; going
+/// into debt makes later callers (other flows of the same app) wait for it too.
+final class TokenBucket {
+    private let lock = NSLock()
+    private var rate = 0.0, tokens = 0.0
+    private var last = Date()
+
+    func setRate(_ r: Double) {
+        lock.lock(); rate = r; lock.unlock()
+    }
+
+    /// Seconds to wait before passing `n` bytes on; 0 when unlimited.
+    func take(_ n: Int, now: Date = Date()) -> TimeInterval {
+        lock.lock(); defer { lock.unlock() }
+        guard rate > 0 else { tokens = 0; last = now; return 0 }
+        tokens = min(rate * 0.25, tokens + now.timeIntervalSince(last) * rate) // 0.25 s burst
+        last = now
+        tokens -= Double(n)
+        return tokens >= 0 ? 0 : -tokens / rate
+    }
+}

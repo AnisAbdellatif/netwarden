@@ -41,7 +41,15 @@ impl ChartStream {
 
 impl Default for UiSettings {
     fn default() -> Self {
-        UiSettings { zoom: 1.0, bits: false, with_chart: true, more_columns: false, chart_buckets: 300, chart_stream: ChartStream::Both, chart_shared_axis: false }
+        UiSettings {
+            zoom: 1.0,
+            bits: false,
+            with_chart: true,
+            more_columns: false,
+            chart_buckets: 300,
+            chart_stream: ChartStream::Both,
+            chart_shared_axis: false,
+        }
     }
 }
 
@@ -51,7 +59,10 @@ fn file(dir: &Path) -> PathBuf {
 
 impl UiSettings {
     pub fn load(dir: &Path) -> Self {
-        std::fs::read_to_string(file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        std::fs::read_to_string(file(dir))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self, dir: &Path) {
@@ -62,6 +73,16 @@ impl UiSettings {
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         std::fs::create_dir_all(dir)?;
         std::fs::write(file(dir), text)
+    }
+}
+
+/// Screen pixels per point that zoom 100% means: one pixel on Windows (its display scaling is
+/// offered as a separate choice), the display's own scale on macOS (2 on Retina).
+pub(crate) fn unit_scale(native: f32) -> f32 {
+    if cfg!(target_os = "macos") {
+        native
+    } else {
+        1.0
     }
 }
 
@@ -78,7 +99,10 @@ pub(crate) fn load_window_size(dir: &Path) -> Option<[f32; 2]> {
 pub(crate) fn save_window_size(dir: &Path, size: [f32; 2]) {
     let Some(size) = valid_size(size) else { return };
     if std::fs::create_dir_all(dir).is_ok() {
-        let _ = std::fs::write(dir.join("window-size.json"), format!("[{},{}]", size[0], size[1]));
+        let _ = std::fs::write(
+            dir.join("window-size.json"),
+            format!("[{},{}]", size[0], size[1]),
+        );
     }
 }
 
@@ -95,7 +119,10 @@ mod tests {
 
     #[test]
     fn older_preferences_keep_their_values_and_get_new_defaults() {
-        let settings: UiSettings = serde_json::from_str(r#"{"zoom":1.25,"bits":true,"with_chart":false,"rate_bits":false}"#).unwrap();
+        let settings: UiSettings = serde_json::from_str(
+            r#"{"zoom":1.25,"bits":true,"with_chart":false,"rate_bits":false}"#,
+        )
+        .unwrap();
         assert_eq!(settings.zoom, 1.25);
         assert!(settings.bits);
         assert!(!settings.with_chart);
