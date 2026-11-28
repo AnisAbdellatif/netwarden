@@ -1,0 +1,26 @@
+[workspace]
+members = ["crates/netcore", "crates/netplatform"]
+resolver = "2"
+
+[package]
+name = "netwarden"
+version = "0.1.0"
+edition = "2021"
+description = "Per-app network monitor, firewall and bandwidth limiter"
+license = "MIT"
+
+[[bin]]
+name = "netwarden"
+path = "src/main.rs"
+
+[dependencies]
+netcore = { path = "crates/netcore" }
+netplatform = { path = "crates/netplatform" }
+eframe = { version = "0.32", default-features = false, features = ["default_fonts", "glow"] }
+egui_extras = "0.32"
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3

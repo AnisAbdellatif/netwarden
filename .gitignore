@@ -1,0 +1,6 @@
+/target
+/shots/
+/.tokenade/
+# Private research notes, not published
+/MECHANICS.md
+/mechanics.json
