@@ -27,10 +27,16 @@ targets:
         script: |
           cd "$SRCROOT/.."
           # NW_CARGO: cargo's path where rustup isn't in ~/.cargo (CI).
-          "${NW_CARGO:-$HOME/.cargo/bin/cargo}" build --release --lib --message-format=json-render-diagnostics \
-            | /usr/bin/python3 -c 'import json,sys; [print(f) for l in sys.stdin for f in json.loads(l).get("filenames") or [] if f.endswith(".a")]' \
-            | while read -r lib; do mkdir -p "$SRCROOT/build/rust" && cp "$lib" "$SRCROOT/build/rust/"; done
-          test -f "$SRCROOT/build/rust/libnetwarden_app.a"
+          # One library per Xcode arch (Release archives are universal), merged with lipo.
+          libs=""
+          for arch in $ARCHS; do
+            triple="$(echo "$arch" | sed 's/^arm64$/aarch64/')-apple-darwin"
+            # Path from cargo itself: target-dir may be set in ~/.cargo/config.toml.
+            libs="$libs $("${NW_CARGO:-$HOME/.cargo/bin/cargo}" build --release --lib --target "$triple" --message-format=json-render-diagnostics \
+              | /usr/bin/python3 -c 'import json,sys; [print(f) for l in sys.stdin for f in json.loads(l).get("filenames") or [] if f.endswith("libnetwarden_app.a")]')"
+          done
+          mkdir -p "$SRCROOT/build/rust"
+          lipo -create $libs -output "$SRCROOT/build/rust/libnetwarden_app.a"
     dependencies:
       - target: NetWardenProxy
       - framework: build/rust/libnetwarden_app.a

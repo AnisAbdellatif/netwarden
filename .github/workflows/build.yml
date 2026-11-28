@@ -37,6 +37,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: brew install xcodegen
       - run: echo "NW_CARGO=$(command -v cargo)" >> "$GITHUB_ENV"
+      - run: rustup target add x86_64-apple-darwin
       - run: cargo test --workspace
 
       - name: Build (unsigned)

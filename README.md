@@ -79,7 +79,7 @@ If Windows denies access when Cargo tries to replace `netwarden.exe`, close any 
 One-time signing setup (account holder):
 
 1. Create a **Developer ID Application** certificate: Xcode → Settings → Accounts → Manage Certificates → + → Developer ID Application. Export it from Keychain Access as `DeveloperID.p12` with a password.
-2. Create an App Store Connect API key with the **Admin** role (App Store Connect → Users and Access → Integrations → Team Keys). Download `AuthKey_<id>.p8`; note the key ID and issuer ID. Admin is needed so CI can create the Developer ID provisioning profiles for the network-extension entitlements.
+2. Create an App Store Connect API key with the **Admin** role (App Store Connect → Users and Access → Integrations → Team Keys). Download `AuthKey_<id>.p8`; note the key ID and issuer ID. It notarizes in CI; `macos/asc.py profiles` also uses it to create the Developer ID provisioning profiles committed in `macos/profiles/` (needed again only when the certificate changes).
 3. Store them as repository secrets:
 
 ```sh
