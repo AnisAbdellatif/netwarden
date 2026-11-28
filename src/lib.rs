@@ -52,6 +52,14 @@ pub fn run() -> eframe::Result<()> {
         // On Windows the window draws its own title bar, in the original's light style.
         .with_decorations(!cfg!(windows))
         .with_resizable(true);
+    // macOS takes the bundle's icon; setting one here would replace it in the Dock.
+    #[cfg(not(target_os = "macos"))]
+    {
+        let png: &[u8] = if cfg!(windows) { include_bytes!("../assets/icon.png") } else { include_bytes!("../assets/icon-linux.png") };
+        if let Ok(icon) = eframe::icon_data::from_png_bytes(png) {
+            viewport = viewport.with_icon(icon);
+        }
+    }
     if screenshot.is_some() {
         // Never steal focus from the person during an automated picture.
         viewport = viewport.with_active(false);

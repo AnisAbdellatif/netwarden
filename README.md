@@ -115,6 +115,7 @@ Then delete the local `.p12` and `.p8` copies (or keep them somewhere safe), and
 | `crates/netcore` | Platform-independent logic: rules, rate meters, traffic history, the speed-limit scheduler, units, and the `NetBackend` trait. |
 | `crates/netplatform` | OS code behind `NetBackend`. Windows: ETW monitoring, WFP blocking, WinDivert limiting, IP Helper connection tables, process icons and names. macOS: `nettop` monitoring, network interfaces, app icons and names through the Swift shim. Linux: sock_diag monitoring, nftables + NFQUEUE blocking and UDP counting, tc/ifb limiting, app icons and names from `.desktop` files, polkit relaunch. Other systems get a stub backend. |
 | `src` | The egui desktop interface. |
+| `assets` | Logo sources (`icon*.svg`) and the rendered icons; `scripts/icons.sh` regenerates the PNG, ICO and `macos/NetWarden/AppIcon.icns`. |
 | `macos` | The macOS app bundle: Swift entry point (`NetWarden/`), the network extension with the speed-limit proxy and blocking filter (`Proxy/`), XcodeGen spec and build scripts. |
 
 ## License

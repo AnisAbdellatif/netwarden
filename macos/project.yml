@@ -48,6 +48,7 @@ targets:
       path: NetWarden/Info.plist
       properties:
         CFBundleDisplayName: NetWarden
+        CFBundleIconFile: AppIcon
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
