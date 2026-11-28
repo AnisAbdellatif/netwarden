@@ -38,7 +38,14 @@ Settings, rules, totals and the window size are kept in `%APPDATA%\NetWarden` on
 
 ## Command line
 
-`netwarden-cli` edits rules and enforces them without the window, with the same rules file and backends as the app (full reference: [docs/CLI.md](docs/CLI.md)). Windows: `netwarden-cli.exe` next to `netwarden.exe`. macOS: copy `macos/netwarden-cli` onto your PATH (it runs `/Applications/NetWarden.app/Contents/MacOS/NetWarden`, which holds the extension rights).
+`netwarden-cli` edits rules and enforces them without the window, with the same rules file and backends as the app (full reference: [docs/CLI.md](docs/CLI.md)). Windows: `netwarden-cli.exe` next to `netwarden.exe`. macOS: the app ships a `netwarden-cli` command; put it on your PATH once:
+
+```sh
+sudo mkdir -p /usr/local/bin
+sudo ln -sf /Applications/NetWarden.app/Contents/Resources/netwarden-cli /usr/local/bin/netwarden-cli
+```
+
+It runs the app's own binary, which holds the extension rights.
 
 ```
 netwarden-cli status

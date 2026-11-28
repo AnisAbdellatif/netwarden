@@ -103,7 +103,7 @@ $ netwarden-cli --json policy
 
 - `src/lib.rs`: `#[no_mangle] extern "C" fn netwarden_cli(shim: MacShim, argc: i32, argv: *const *const c_char) -> i32` → `set_mac_shim(shim); netcli::main(args)`.
 - `Shim.h`: declare it. `main.swift`: if `CommandLine.arguments.count > 1` and the first argument doesn't start with `-`, run CLI mode: call `netwarden_cli` on a background `Thread` (the extension calls need the main queue), main thread `dispatchMain()`; when it returns, on the main queue `Extension.shared.waitForStop()` then `exit(code)`. Commands that don't create a non-passive backend must not activate the extension (passive backends already skip `activate`).
-- A wrapper so `netwarden-cli` works from a terminal with the same syntax as on Windows (a symlink may break bundle lookup): `macos/netwarden-cli` shell script `exec /Applications/NetWarden.app/Contents/MacOS/NetWarden "$@"`; README says to copy it onto the PATH.
+- A wrapper so `netwarden-cli` works from a terminal with the same syntax as on Windows (a symlink may break bundle lookup): `macos/netwarden-cli`, shipped as `NetWarden.app/Contents/Resources/netwarden-cli`; it execs `../MacOS/NetWarden "$@"` relative to its resolved path. README: symlink it into `/usr/local/bin`.
 
 ## 6. Acceptance
 

@@ -1,4 +1,7 @@
 #!/bin/sh
-# NetWarden command line (docs/CLI.md): copy onto your PATH. Runs the app bundle binary, which
-# holds the network-extension rights.
-exec /Applications/NetWarden.app/Contents/MacOS/NetWarden "$@"
+# NetWarden command line (docs/CLI.md). Shipped in NetWarden.app/Contents/Resources; link it onto
+# your PATH. Runs the app's own binary, which holds the network-extension rights (a symlink to the
+# binary itself would break its bundle lookup).
+app="$(dirname "$(readlink -f "$0")")/../MacOS/NetWarden"
+[ -x "$app" ] || app=/Applications/NetWarden.app/Contents/MacOS/NetWarden
+exec "$app" "$@"

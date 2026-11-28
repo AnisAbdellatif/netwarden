@@ -19,7 +19,10 @@ targets:
   NetWarden:
     type: application
     platform: macOS
-    sources: [NetWarden]
+    sources:
+      - NetWarden
+      - path: netwarden-cli
+        buildPhase: resources
     scheme: {}
     preBuildScripts:
       - name: Build Rust

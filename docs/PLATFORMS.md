@@ -74,7 +74,7 @@ Acceptance: High app at 10 Mbit/s and Normal app on a 12 Mbit/s entered line: Hi
 | Executable | `cargo build --release` → `netwarden.exe` | Rust static lib (`netwarden_app`, `staticlib`) linked into a Swift app (`macos/NetWarden/main.swift` → `netwarden_main(MacShim)`), XcodeGen + `macos/build.sh` |
 | OS components | WinDivert DLL + signed driver next to the exe | System extension `me.anisabdellatif.netwarden.proxy` (proxy + filter, one process) inside the bundle; app must be in `/Applications` |
 | Signing | — | Development: automatic signing, entitlements `app-proxy-provider`, `content-filter-provider`, `system-extension.install`. Distribution: `macos/release.sh` (Developer ID, `-systemextension` entitlement values, notarize, staple) |
-| CLI (`netwarden-cli`, [CLI.md](CLI.md)) | Cargo bin `netwarden-cli.exe`, same backend as the app | `macos/netwarden-cli` wrapper → bundle binary `NetWarden <command>` → `netwarden_cli(MacShim, argc, argv)`; the cargo bin monitors only (no shim) |
+| CLI (`netwarden-cli`, [CLI.md](CLI.md)) | Cargo bin `netwarden-cli.exe`, same backend as the app | `netwarden-cli` wrapper (in `Contents/Resources`) → bundle binary `NetWarden <command>` → `netwarden_cli(MacShim, argc, argv)`; the cargo bin monitors only (no shim) |
 | Upgrades | Replace the exe | `CFBundleVersion` must change for macOS to replace the running extension (`build.sh` stamps a timestamp) |
 
 ## 7. UI switches (`src/`)
