@@ -11,13 +11,14 @@ final class Provider: NETransparentProxyProvider {
     private var lastMessage = Date()
     private var watchdog: DispatchSourceTimer?
 
-    /// The app sends its rules every 5 s and an empty set on quit. When the messages stop
-    /// (crash or force quit) the rules are dropped too. Relaying goes on either way, so flows
+    /// The app sends its rules every 5 s (`netcore::backend::HEARTBEAT`) and an empty set on
+    /// quit. When the messages stop for 30 s (`LEASE`: crash, force quit or hang) the rules are
+    /// dropped too; the next message brings them back. Relaying goes on either way, so flows
     /// opened while NetWarden is closed can still be limited once it runs again.
     private func startWatchdog() {
         lastMessage = Date()
         let t = DispatchSource.makeTimerSource(queue: .main)
-        t.schedule(deadline: .now() + 10, repeating: 10)
+        t.schedule(deadline: .now() + 5, repeating: 5)
         t.setEventHandler { [weak self] in
             guard let self, Date().timeIntervalSince(self.lastMessage) > 30 else { return }
             Rules.shared.update("")

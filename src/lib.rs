@@ -16,15 +16,28 @@ pub fn run() -> eframe::Result<()> {
 
     // Only one process enforces rules; another one (the app, `netwarden-cli run`) holds the lock
     // -> watch only. Held for the life of the process.
-    let lock = screenshot.is_none().then(|| netcore::engine::EnforcerLock::acquire(&netplatform::config_dir()));
+    // A relaunch as administrator/root waits for the process it replaces to let go of the lock.
+    let relaunched = std::env::var_os("NETWARDEN_RELAUNCHED").is_some();
+    let acquire = || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let l = netcore::engine::EnforcerLock::acquire(&netplatform::config_dir());
+            if l.is_ok() || !relaunched || std::time::Instant::now() >= deadline {
+                return l;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let lock = screenshot.is_none().then(acquire);
     let watch_only = matches!(lock, Some(Err(_)));
     let lock_notice = lock.as_ref().and_then(|l| l.as_ref().err().cloned());
     // Captures keep a predictable size and never overwrite the saved window size.
     let mut backend = netplatform::create_backend(netplatform::BackendOptions {
         passive: screenshot.is_some() || watch_only,
     });
-    // Always run as administrator: relaunch through UAC. If it is declined, carry on in limited mode.
-    if screenshot.is_none() && !watch_only && !backend.status().elevated && backend.request_elevation().is_ok() {
+    // Always run as administrator: relaunch through UAC (Windows) or polkit (Linux). If it is declined, carry on in limited mode.
+    // Not again after a relaunch (declined, or an elevation that didn't take): no loops.
+    if screenshot.is_none() && !watch_only && !relaunched && !backend.status().elevated && backend.request_elevation().is_ok() {
         return Ok(());
     }
     let saved_size = if screenshot.is_none() {

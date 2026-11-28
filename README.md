@@ -1,14 +1,14 @@
 # NetWarden
 
-A per-app network monitor, firewall and bandwidth limiter for Windows and macOS, written in Rust with [egui](https://github.com/emilk/egui).
+A per-app network monitor, firewall and bandwidth limiter for Windows, macOS and Linux, written in Rust with [egui](https://github.com/emilk/egui).
 
 NetWarden lists every app with network connections and shows its download and upload rates, usage totals and a live traffic chart. It can block apps and limit their speed.
 
 ## Features
 
 - **Activity:** per-app rates, totals and connections, with Internet and local-network traffic counted separately.
-- **Blocker:** allow or deny an app's incoming or outgoing connections, using the Windows Filtering Platform (Windows) or a network content filter (macOS).
-- **Limiter:** per-app download and upload speed limits, using the WinDivert packet driver (Windows) or a transparent proxy (macOS).
+- **Blocker:** allow or deny an app's incoming or outgoing connections, using the Windows Filtering Platform (Windows), a network content filter (macOS) or nftables (Linux).
+- **Limiter:** per-app download and upload speed limits, using the WinDivert packet driver (Windows), a transparent proxy (macOS) or the kernel's traffic control (Linux).
 - **Traffic chart:** the last 2, 10 or 20 minutes, kept across restarts.
 - **Status page:** shows whether monitoring, blocking and limiting are available on this computer.
 
@@ -28,13 +28,20 @@ NetWarden lists every app with network connections and shows its download and up
 - It relays all TCP and UDP traffic, which conflicts with other apps that do the same, such as AdGuard in network-extension mode: turn one of them off.
 - Limits and blocks cover connections opened after the extension started. UDP (QUIC) is paced by holding packets back, so it is less smooth than TCP. A blocked app can still resolve names, but its connections fail.
 
+### Linux
+
+- A recent kernel (5.x or later) with nftables, and the `nft`, `tc` and `ip` tools (packages `nftables` and `iproute2`). No drivers or other components.
+- Root for blocking, limiting and seeing every program's traffic. NetWarden asks for it through polkit (the desktop's password dialog, `pkexec`) when it starts; without polkit, start it with `sudo`. If you decline, it runs in limited mode: it counts only your own programs, and UDP traffic (QUIC) and other users' programs show as one **Other traffic** row.
+- As root, rules apply to connections that are already open too. They stop 30 seconds after NetWarden stops responding, and are removed when it exits.
+- App icons and names come from the desktop's menu entries (`.desktop` files); apps with SVG-only icons show none.
+
 ## Usage
 
 - **Block an app:** open Rule List, pick an app, choose **Deny**, select **Both**, and add the rule. Make sure **Blocker** is on in the toolbar. The rule applies to Windows' connection authorization; it may not close connections that are already open.
 - **Limit an app:** in Rule List, pick **Speed limit**, a direction and a rate. Make sure **Limiter** is on. The limiter covers non-loopback TCP and UDP traffic that NetWarden can match to the app. See Status if the driver cannot start.
 - **Undo a rule:** uncheck or delete it in Rule List. Rules are saved for the next launch, but they are not enforced while NetWarden is closed. A rule can be saved even if Windows cannot apply it; check Rule List and Status for warnings.
 
-Settings, rules, totals and the window size are kept in `%APPDATA%\NetWarden` on Windows and `~/Library/Application Support/NetWarden` on macOS.
+Settings, rules, totals and the window size are kept in `%APPDATA%\NetWarden` on Windows, `~/Library/Application Support/NetWarden` on macOS and `~/.config/netwarden` on Linux (the polkit relaunch keeps using yours).
 
 ## Command line
 
@@ -45,7 +52,7 @@ sudo mkdir -p /usr/local/bin
 sudo ln -sf /Applications/NetWarden.app/Contents/Resources/netwarden-cli /usr/local/bin/netwarden-cli
 ```
 
-It runs the app's own binary, which holds the extension rights.
+It runs the app's own binary, which holds the extension rights. Linux: `netwarden-cli` next to `netwarden`; `run` needs `sudo` (add `--config-dir ~/.config/netwarden` to use your own rules rather than root's).
 
 ```
 netwarden-cli status
@@ -67,6 +74,8 @@ cargo test --workspace
 
 `cargo run -- --screenshot out.png` starts without asking for admin rights, captures the window to a PNG and exits. In this mode no rules are applied and no counters are saved. Set `NETWARDEN_SHOT_OPTIONS=<0-10>` to capture the Options dialog on that page.
 
+On Linux, `scripts/linux-e2e.sh` checks blocking, limits, UDP counting and the 30-second timeout for real, inside a network namespace, without root: `cargo build -p netcli && unshare -Urn --fork bash scripts/linux-e2e.sh`.
+
 On macOS, `cargo run` monitors traffic but cannot block or limit: those need the app bundle and its extension. With Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and an Apple developer account (set the team in `macos/project.yml`):
 
 ```sh
@@ -81,7 +90,7 @@ If Windows denies access when Cargo tries to replace `netwarden.exe`, close any 
 
 ## CI
 
-`.github/workflows/build.yml` runs the tests and builds on Windows and macOS for every push and pull request. Artifacts: `netwarden-windows` (`netwarden.exe`, `netwarden-cli.exe`) and, once signing is set up, `netwarden-macos` (`NetWarden.zip`, signed with Developer ID for team N93HJMG7W4 and notarized by `macos/release.sh`). Until then, and for pull requests, macOS is built unsigned as a compile check.
+`.github/workflows/build.yml` runs the tests and builds on Windows, macOS and Linux for every push and pull request; the Linux job also runs `scripts/linux-e2e.sh` as root. Artifacts: `netwarden-windows` (`netwarden.exe`, `netwarden-cli.exe`), `netwarden-linux` (`netwarden`, `netwarden-cli`) and, once signing is set up, `netwarden-macos` (`NetWarden.zip`, signed with Developer ID for team N93HJMG7W4 and notarized by `macos/release.sh`). Until then, and for pull requests, macOS is built unsigned as a compile check.
 
 One-time signing setup (account holder):
 
@@ -104,7 +113,7 @@ Then delete the local `.p12` and `.p8` copies (or keep them somewhere safe), and
 | Path | Contents |
 |---|---|
 | `crates/netcore` | Platform-independent logic: rules, rate meters, traffic history, the speed-limit scheduler, units, and the `NetBackend` trait. |
-| `crates/netplatform` | OS code behind `NetBackend`. Windows: ETW monitoring, WFP blocking, WinDivert limiting, IP Helper connection tables, process icons and names. macOS: `nettop` monitoring, network interfaces, app icons and names through the Swift shim. Other systems get a stub backend. |
+| `crates/netplatform` | OS code behind `NetBackend`. Windows: ETW monitoring, WFP blocking, WinDivert limiting, IP Helper connection tables, process icons and names. macOS: `nettop` monitoring, network interfaces, app icons and names through the Swift shim. Linux: sock_diag monitoring, nftables + NFQUEUE blocking and UDP counting, tc/ifb limiting, app icons and names from `.desktop` files, polkit relaunch. Other systems get a stub backend. |
 | `src` | The egui desktop interface. |
 | `macos` | The macOS app bundle: Swift entry point (`NetWarden/`), the network extension with the speed-limit proxy and blocking filter (`Proxy/`), XcodeGen spec and build scripts. |
 

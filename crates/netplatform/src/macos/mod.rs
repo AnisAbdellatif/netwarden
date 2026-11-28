@@ -328,6 +328,15 @@ impl NetBackend for MacBackend {
         }
     }
 
+    /// The extension drops the rules one lease after the last message, so resending them is
+    /// the heartbeat (`Provider.startWatchdog`).
+    fn heartbeat(&mut self) {
+        if let (Some(shim), false) = (SHIM.get(), self.options.passive) {
+            let text = CString::new(policy_text(&self.policy)).unwrap_or_default();
+            (shim.set_policy)(text.as_ptr());
+        }
+    }
+
     fn request_elevation(&mut self) -> Result<(), String> {
         Err("macOS doesn't need administrator rights".into())
     }

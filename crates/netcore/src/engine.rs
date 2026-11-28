@@ -126,6 +126,7 @@ pub struct Engine {
     pub session_total: (u64, u64),
     status: BackendStatus,
     last_tick: Option<Instant>,
+    last_heartbeat: Option<Instant>,
     last_save: Instant,
     config_dir: PathBuf,
     /// Modification time of rules.json as we last wrote or read it.
@@ -165,6 +166,7 @@ impl Engine {
             session_total: (0, 0),
             status,
             last_tick: None,
+            last_heartbeat: None,
             last_save: Instant::now(),
             config_dir,
             rules_mtime: None,
@@ -343,6 +345,10 @@ impl Engine {
         };
         self.last_tick = Some(now);
         self.reload_rules_if_edited();
+        if !self.read_only && self.last_heartbeat.is_none_or(|t| now.duration_since(t) >= crate::backend::HEARTBEAT) {
+            self.backend.heartbeat();
+            self.last_heartbeat = Some(now);
+        }
         let poll = self.backend.poll();
         let local = poll.local;
         let adapters = poll.adapters;
@@ -598,6 +604,34 @@ mod tests {
         e.save();
         assert_eq!(RuleSet::load(&path).unwrap().rules.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn heartbeats_only_when_enforcing_and_every_heartbeat_period() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::Arc;
+        struct Beats(Arc<AtomicU32>, NullBackend);
+        impl NetBackend for Beats {
+            fn status(&self) -> crate::BackendStatus { self.1.status() }
+            fn poll(&mut self) -> crate::PollResult { Default::default() }
+            fn apply_policy(&mut self, _: &crate::Policy) {}
+            fn request_elevation(&mut self) -> Result<(), String> { Ok(()) }
+            fn config_dir(&self) -> PathBuf { self.1.config_dir() }
+            fn heartbeat(&mut self) { self.0.fetch_add(1, Ordering::SeqCst); }
+        }
+        let run = |read_only| {
+            let dir = temp(&format!("beat-{read_only}"));
+            let n = Arc::new(AtomicU32::new(0));
+            let b = Beats(n.clone(), NullBackend { reason: "test".into() });
+            let mut e = Engine::with_config_dir(Box::new(b), read_only, dir.clone());
+            e.tick();
+            std::thread::sleep(TICK + Duration::from_millis(100));
+            e.tick(); // a tick later, still within HEARTBEAT
+            let _ = std::fs::remove_dir_all(&dir);
+            n.load(Ordering::SeqCst)
+        };
+        assert_eq!(run(true), 0);
+        assert_eq!(run(false), 1);
     }
 
     #[test]

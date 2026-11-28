@@ -1,4 +1,5 @@
-# Tests and builds NetWarden for Windows and macOS. The macOS app is signed with Developer ID
+# Tests and builds NetWarden for Windows, macOS and Linux. The Linux job also runs the acceptance
+# test (scripts/linux-e2e.sh: real blocking, limits, UDP counting, lease) in a network namespace. The macOS app is signed with Developer ID
 # (team N93HJMG7W4) and notarized when the signing secrets are set (see README, "CI"); without
 # them (forks, before setup) it is built unsigned as a compile check.
 name: Build
@@ -27,6 +28,25 @@ jobs:
           path: |
             target/release/netwarden.exe
             target/release/netwarden-cli.exe
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nftables bc
+      - run: cargo test --workspace
+      - name: Acceptance test
+        run: |
+          cargo build -p netcli
+          sudo unshare -n --fork bash scripts/linux-e2e.sh
+      - run: cargo build --release --workspace --bins
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netwarden-linux
+          path: |
+            target/release/netwarden
+            target/release/netwarden-cli
 
   macos:
     runs-on: macos-15

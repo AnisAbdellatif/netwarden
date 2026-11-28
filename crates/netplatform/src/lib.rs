@@ -5,6 +5,8 @@
 mod windows;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 pub use macos::{set_mac_shim, MacShim};
 
@@ -36,7 +38,11 @@ pub fn create_backend(options: BackendOptions) -> Box<dyn NetBackend> {
     {
         Box::new(macos::MacBackend::new(options))
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        Box::new(linux::LinuxBackend::new(options))
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = options;
         Box::new(netcore::NullBackend { reason: format!("{} isn't supported yet", std::env::consts::OS) })

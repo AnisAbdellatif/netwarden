@@ -13,7 +13,9 @@ use crate::BackendOptions;
 use netcore::{app_key, BackendStatus, FeatureState, NetBackend, Policy, PollResult, ProcInfo, TrafficSample};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
 use windows::Win32::UI::Shell::{IsUserAnAdmin, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -22,16 +24,44 @@ pub struct WindowsBackend {
     options: BackendOptions,
     elevated: bool,
     etw: Option<etw::EtwMonitor>,
-    wfp: Option<wfp::WfpBlocker>,
+    wfp: Arc<Mutex<Option<wfp::WfpBlocker>>>,
     wd_api: Option<Arc<divert::WdApi>>,
     wd_error: Option<String>,
-    limiter: Option<divert::Limiter>,
+    limiter: Arc<Mutex<Option<divert::Limiter>>>,
     limiter_error: Option<String>,
     fw_errors: Vec<String>,
     policy: Policy,
     paths: procs::PathCache,
     config_dir: PathBuf,
     last_adapters: Option<(u64, u64)>,
+    lease: Arc<Lease>,
+}
+
+/// The rules' lease (`netcore::backend::LEASE`): a watchdog thread drops the firewall filters
+/// and the limiter when heartbeats stop (the engine hangs); the next heartbeat restores them.
+/// A crash needs no watchdog: the dynamic WFP session and the WinDivert handles close with the
+/// process.
+struct Lease {
+    /// Last heartbeat, and whether the rules lapsed since.
+    state: Mutex<(Instant, bool)>,
+    stop: AtomicBool,
+}
+
+fn watchdog(lease: Arc<Lease>, wfp: Arc<Mutex<Option<wfp::WfpBlocker>>>, limiter: Arc<Mutex<Option<divert::Limiter>>>) {
+    while !lease.stop.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_secs(1));
+        let mut st = lease.state.lock().unwrap();
+        if st.1 || st.0.elapsed() < netcore::backend::LEASE {
+            continue;
+        }
+        st.1 = true;
+        if let Some(w) = wfp.lock().unwrap().as_mut() {
+            w.sync(&[]);
+        }
+        if let Some(l) = limiter.lock().unwrap().take() {
+            l.stop();
+        }
+    }
 }
 
 impl WindowsBackend {
@@ -39,7 +69,14 @@ impl WindowsBackend {
         let elevated = unsafe { IsUserAnAdmin().as_bool() };
         let config_dir = crate::config_dir();
         let etw = elevated.then(etw::EtwMonitor::start);
-        let wfp = (elevated && !options.passive).then(wfp::WfpBlocker::open);
+        let enforcing = elevated && !options.passive;
+        let wfp = Arc::new(Mutex::new(enforcing.then(wfp::WfpBlocker::open)));
+        let limiter = Arc::new(Mutex::new(None));
+        let lease = Arc::new(Lease { state: Mutex::new((Instant::now(), false)), stop: AtomicBool::new(false) });
+        if enforcing {
+            let (l, w, d) = (lease.clone(), wfp.clone(), limiter.clone());
+            std::thread::spawn(move || watchdog(l, w, d));
+        }
         WindowsBackend {
             options,
             elevated,
@@ -47,18 +84,19 @@ impl WindowsBackend {
             wfp,
             wd_api: None,
             wd_error: None,
-            limiter: None,
+            limiter,
             limiter_error: None,
             fw_errors: Vec::new(),
             policy: Policy::default(),
             paths: procs::PathCache::default(),
             config_dir,
             last_adapters: None,
+            lease,
         }
     }
 
     fn ensure_limiter(&mut self) {
-        if self.limiter.is_some() {
+        if self.limiter.lock().unwrap().is_some() {
             return;
         }
         if self.wd_api.is_none() {
@@ -76,7 +114,7 @@ impl WindowsBackend {
         let api = self.wd_api.clone().unwrap();
         match divert::Limiter::start(api) {
             Ok(l) => {
-                self.limiter = Some(l);
+                *self.limiter.lock().unwrap() = Some(l);
                 self.limiter_error = None;
             }
             Err(e) => self.limiter_error = Some(e),
@@ -98,7 +136,8 @@ impl NetBackend for WindowsBackend {
             )),
             None => FeatureState::NeedsAdmin,
         };
-        let firewall = match &self.wfp {
+        let wfp = self.wfp.lock().unwrap();
+        let firewall = match &*wfp {
             Some(w) if w.is_open() => {
                 if !self.fw_errors.is_empty() {
                     FeatureState::Unavailable(self.fw_errors.join("; "))
@@ -112,7 +151,8 @@ impl NetBackend for WindowsBackend {
             None if !self.elevated => FeatureState::NeedsAdmin,
             None => FeatureState::Unavailable("watch-only mode".into()),
         };
-        let limiter = if self.limiter.is_some() {
+        let current = self.limiter.lock().unwrap();
+        let limiter = if current.is_some() {
             FeatureState::Active
         } else if let Some(e) = &self.wd_error {
             FeatureState::Unavailable(e.clone())
@@ -126,7 +166,7 @@ impl NetBackend for WindowsBackend {
             FeatureState::Idle
         };
         let hint = match &self.wd_api {
-            Some(api) => Some(match &self.limiter {
+            Some(api) => Some(match &*current {
                 Some(l) => {
                     let (delayed, dropped) = l.stats();
                     format!("Using {} — {} packets slowed, {} dropped", api.path.display(), delayed, dropped)
@@ -173,7 +213,7 @@ impl NetBackend for WindowsBackend {
             processes.push(ProcInfo { pid, name, path });
         }
         self.paths.retain(&names);
-        if let Some(l) = &self.limiter {
+        if let Some(l) = &*self.limiter.lock().unwrap() {
             l.update(pid_app, &connections);
         }
         let traffic = traffic_map
@@ -196,7 +236,7 @@ impl NetBackend for WindowsBackend {
         if self.options.passive || !self.elevated {
             return;
         }
-        if let Some(w) = &mut self.wfp {
+        if let Some(w) = self.wfp.lock().unwrap().as_mut() {
             let mut wanted = Vec::new();
             for a in &policy.apps {
                 if a.deny_in {
@@ -210,11 +250,23 @@ impl NetBackend for WindowsBackend {
         }
         if policy.has_limits() {
             self.ensure_limiter();
-            if let Some(l) = &self.limiter {
+            if let Some(l) = &*self.limiter.lock().unwrap() {
                 l.set_policy(policy);
             }
-        } else if let Some(l) = self.limiter.take() {
+        } else if let Some(l) = self.limiter.lock().unwrap().take() {
             l.stop();
+        }
+    }
+
+    fn heartbeat(&mut self) {
+        let lapsed = {
+            let mut st = self.lease.state.lock().unwrap();
+            st.0 = Instant::now();
+            std::mem::take(&mut st.1)
+        };
+        if lapsed {
+            let p = self.policy.clone();
+            self.apply_policy(&p);
         }
     }
 
@@ -258,12 +310,13 @@ impl NetBackend for WindowsBackend {
     }
 
     fn shutdown(&mut self) {
-        if let Some(l) = self.limiter.take() {
+        self.lease.stop.store(true, Ordering::Release);
+        if let Some(l) = self.limiter.lock().unwrap().take() {
             l.stop();
         }
         if let Some(mut e) = self.etw.take() {
             e.stop();
         }
-        self.wfp = None;
+        *self.wfp.lock().unwrap() = None;
     }
 }

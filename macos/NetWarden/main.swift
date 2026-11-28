@@ -84,15 +84,16 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
         try? (m.connection as? NETunnelProviderSession)?.sendProviderMessage(Data(policy.utf8))
     }
 
-    /// The rules go out every 5 s; when they stop (the app crashed or was killed) the extension
-    /// drops them and keeps relaying without limits. See `Provider.startWatchdog`.
+    /// Restarts the proxy when it stopped. The rules' heartbeat comes from the Rust engine
+    /// (`NetBackend::heartbeat`, every 5 s through `set_policy`); when it stops (the engine
+    /// crashed, hung or was killed) the extension drops the rules and keeps relaying without
+    /// limits. See `Provider.startWatchdog`.
     private func startHeartbeat(_ m: NETransparentProxyManager) {
         heartbeat?.invalidate()
         heartbeat = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
             switch m.connection.status {
             // Also restarts the proxy after macOS replaced the extension with a new build.
             case .disconnected, .invalid: try? m.connection.startVPNTunnel()
-            case .connected: self.send()
             default: break
             }
         }

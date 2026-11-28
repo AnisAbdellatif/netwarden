@@ -484,8 +484,8 @@ impl Ctx {
     fn run(&self, duration: Option<f64>) -> Result<(), String> {
         let _lock = EnforcerLock::acquire(&self.dir)?;
         let backend = create_backend(BackendOptions { passive: false });
-        if cfg!(windows) && !backend.status().elevated {
-            return Err("run from an administrator terminal".into());
+        if cfg!(any(windows, target_os = "linux")) && !backend.status().elevated {
+            return Err(if cfg!(windows) { "run from an administrator terminal" } else { "run as root (sudo)" }.into());
         }
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();

@@ -17,7 +17,7 @@ netwarden (app)     depends on netcli; on macOS exports `netwarden_cli` for the 
 
 No egui in `netcli`. New dependencies allowed: `clap` (derive), `ctrlc` (feature `termination`). Everything else from the workspace (serde_json is already used by netcore).
 
-**Cross-platform by design**: one command name and syntax everywhere, `netwarden-cli`. All CLI code is OS-independent and talks only to `netcore` + `netplatform::create_backend`; OS differences stay in the backends (and on macOS in the bundle shim). Paths are accepted in the OS's form (`/` or `\`). Tests must pass on every OS (no hard-coded `/usr/bin/...` that only exists on Unix in assertions about the file system; paths are just strings to the rules). Unsupported systems (Linux for now) get `NullBackend`: rule editing and `policy` work, backend commands report "unavailable".
+**Cross-platform by design**: one command name and syntax everywhere, `netwarden-cli`. All CLI code is OS-independent and talks only to `netcore` + `netplatform::create_backend`; OS differences stay in the backends (and on macOS in the bundle shim). Paths are accepted in the OS's form (`/` or `\`). Tests must pass on every OS (no hard-coded `/usr/bin/...` that only exists on Unix in assertions about the file system; paths are just strings to the rules). Unsupported systems get `NullBackend`: rule editing and `policy` work, backend commands report "unavailable".
 
 Shipping: Windows `netwarden-cli.exe` next to `netwarden.exe`; macOS a `netwarden-cli` wrapper script that runs the bundle binary (§5); others the cargo binary.
 
@@ -28,6 +28,7 @@ Where enforcement works:
 | `netwarden-cli` (cargo bin), Windows | yes (admin) | yes (admin) |
 | `netwarden-cli` (cargo bin), macOS | yes | no: status shows the limiter/firewall unavailable (no Swift shim). Fine for logic tests |
 | macOS bundle binary `NetWarden.app/Contents/MacOS/NetWarden <command>` | yes | yes, through the extension |
+| `netwarden-cli` (cargo bin), Linux | yes (own processes; all as root) | yes (root) |
 
 ## 1. Command line
 
@@ -68,7 +69,7 @@ netwarden-cli [--config-dir DIR] [--json] <command>
 | `status` | `BackendStatus` (platform, elevated, monitor/firewall/limiter states, limiter hint) and the config dir. Passive backend. Exit 0 even when features are unavailable |
 | `apps [--all]` | Polls twice, 1 s apart (passive). Per app: name, path, download/s, upload/s, connections, effective rules. Active apps only unless `--all`. Sorted by total rate |
 | `monitor [--interval SECS] [--count N] [--app <app>]` | Passive engine (`Engine::new(backend, read_only = true)`); prints the active apps each tick (human: a refreshing table is NOT needed, plain blocks separated by a blank line are fine). `--count` stops after N ticks |
-| `run [--duration SECS]` | **Headless enforcement.** Takes the enforcer lock (§3), non-passive backend, `Engine::new(backend, false)`, ticks until Ctrl-C/SIGTERM or `--duration`. Prints a line every 10 s (and each time rules change on disk): active apps with rates, priority caps, status changes. On exit: `engine.shutdown()` (saves; backend drops the rules). Windows: if not elevated, error "run from an administrator terminal" (never relaunches through UAC) |
+| `run [--duration SECS]` | **Headless enforcement.** Takes the enforcer lock (§3), non-passive backend, `Engine::new(backend, false)`, ticks until Ctrl-C/SIGTERM or `--duration`. Prints a line every 10 s (and each time rules change on disk): active apps with rates, priority caps, status changes. On exit: `engine.shutdown()` (saves; backend drops the rules). Windows: if not elevated, error "run from an administrator terminal" (never relaunches through UAC); Linux: "run as root (sudo)" |
 
 ## 2. Output
 

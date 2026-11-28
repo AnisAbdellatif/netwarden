@@ -7,6 +7,13 @@
 use crate::rules::Policy;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::time::Duration;
+
+/// Rules are a lease. The engine renews them with [`NetBackend::heartbeat`] every
+/// [`HEARTBEAT`]; a backend that enforces rules drops them when [`LEASE`] passes without one
+/// (NetWarden crashed, was killed or hangs) and restores them when heartbeats come back.
+pub const HEARTBEAT: Duration = Duration::from_secs(5);
+pub const LEASE: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Proto {
@@ -109,6 +116,8 @@ pub trait NetBackend: Send {
     fn poll(&mut self) -> PollResult;
     /// Make the OS enforce this policy (called whenever the rules change).
     fn apply_policy(&mut self, policy: &Policy);
+    /// Renews the rules' lease (see [`LEASE`]); called every [`HEARTBEAT`] by enforcing engines.
+    fn heartbeat(&mut self) {}
     /// Restart with administrator rights. On success the caller should close.
     fn request_elevation(&mut self) -> Result<(), String>;
     /// Where settings and statistics are kept.

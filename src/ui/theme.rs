@@ -15,13 +15,9 @@ pub const PANEL: Color32 = Color32::from_rgb(0x22, 0x22, 0x22);
 pub const PANEL2: Color32 = Color32::from_rgb(0x2d, 0x2d, 0x2d);
 /// Background of a busy rate cell.
 pub const CELL: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
-/// The Rule Status pill.
-pub const PILL: Color32 = Color32::from_rgb(0x27, 0x27, 0x27);
 pub const CELL_HI: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
 /// Column separators and frames.
 pub const LINE: Color32 = Color32::from_rgb(0x4e, 0x4e, 0x4e);
-/// Border between the left and right panes.
-pub const PANE_BORDER: Color32 = Color32::from_rgb(0x32, 0x32, 0x32);
 pub const TEXT: Color32 = Color32::from_rgb(0xf9, 0xf9, 0xf9);
 pub const DIM: Color32 = Color32::from_rgb(0xa2, 0xa2, 0xa2);
 /// The lime of the computer name, the active tab and the filter icons.
