@@ -119,10 +119,9 @@ impl Enforcer {
             let mut params = 128u32.to_be_bytes().to_vec(); // copy the headers only
             params.push(2); // NFQNL_COPY_PACKET
             a.extend(nl::attr(NFQA_CFG_PARAMS, &params));
-            a.extend(nl::attr(
-                NFQA_CFG_FLAGS,
-                &NFQA_CFG_F_FAIL_OPEN.to_be_bytes(),
-            ));
+            // Fail closed: a full queue drops new connections (TCP retries) instead of passing them
+            // unchecked, or flooding new flows would let a blocked app through.
+            a.extend(nl::attr(NFQA_CFG_FLAGS, &0u32.to_be_bytes()));
             a.extend(nl::attr(NFQA_CFG_MASK, &NFQA_CFG_F_FAIL_OPEN.to_be_bytes()));
             sock.request(
                 &queue_msg(NFQNL_MSG_CONFIG, libc::NLM_F_ACK as u16, q, &a),
