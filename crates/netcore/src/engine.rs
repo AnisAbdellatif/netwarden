@@ -243,7 +243,7 @@ impl Engine {
         if self.read_only {
             return;
         }
-        let _ = std::fs::create_dir_all(&self.config_dir);
+        let _ = crate::fsuser::as_user(&self.config_dir, || std::fs::create_dir_all(&self.config_dir));
         if self.rules_dirty {
             match self.rules.save(&self.rules_file()) {
                 Ok(()) => {
@@ -270,7 +270,7 @@ impl Engine {
             history: self.total_history.clone(),
         };
         if let Ok(text) = serde_json::to_string(&saved) {
-            let _ = std::fs::write(self.totals_file(), text);
+            let _ = crate::fsuser::as_user(&self.config_dir, || std::fs::write(self.totals_file(), text));
         }
         self.last_save = Instant::now();
     }
@@ -534,14 +534,12 @@ pub struct EnforcerLock(#[allow(dead_code)] std::fs::File);
 
 impl EnforcerLock {
     pub fn acquire(dir: &std::path::Path) -> Result<EnforcerLock, String> {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        crate::fsuser::as_user(dir, || std::fs::create_dir_all(dir)).map_err(|e| format!("{}: {e}", dir.display()))?;
         let path = dir.join("enforcer.lock");
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let file = crate::fsuser::as_user(dir, || {
+            std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&path)
+        })
+        .map_err(|e| format!("{}: {e}", path.display()))?;
         match file.try_lock() {
             Ok(()) => Ok(EnforcerLock(file)),
             Err(std::fs::TryLockError::WouldBlock) => {

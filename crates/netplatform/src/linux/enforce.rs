@@ -109,7 +109,8 @@ impl Enforcer {
     pub fn new() -> Result<Enforcer, String> {
         // Lets verdicts set conntrack marks; usually loaded already.
         let _ = run("modprobe", &["-q", "nf_conntrack_netlink"], None);
-        let sock = nl::Socket::open(libc::NETLINK_NETFILTER).map_err(|e| format!("netfilter socket: {e}"))?;
+        let sock = nl::Socket::open(libc::NETLINK_NETFILTER)
+            .map_err(|e| format!("netfilter socket: {e}"))?;
         sock.set_opt(libc::SOL_SOCKET, libc::SO_RCVBUFFORCE, 4 << 20);
         sock.set_opt(libc::SOL_NETLINK, libc::NETLINK_NO_ENOBUFS, 1);
         sock.set_timeout(Duration::from_millis(300));
@@ -118,21 +119,38 @@ impl Enforcer {
             let mut params = 128u32.to_be_bytes().to_vec(); // copy the headers only
             params.push(2); // NFQNL_COPY_PACKET
             a.extend(nl::attr(NFQA_CFG_PARAMS, &params));
-            a.extend(nl::attr(NFQA_CFG_FLAGS, &NFQA_CFG_F_FAIL_OPEN.to_be_bytes()));
+            a.extend(nl::attr(
+                NFQA_CFG_FLAGS,
+                &NFQA_CFG_F_FAIL_OPEN.to_be_bytes(),
+            ));
             a.extend(nl::attr(NFQA_CFG_MASK, &NFQA_CFG_F_FAIL_OPEN.to_be_bytes()));
-            sock.request(&queue_msg(NFQNL_MSG_CONFIG, libc::NLM_F_ACK as u16, q, &a), |_| {})
-                .map_err(|e| format!("couldn't bind netfilter queue {q}: {e}"))?;
+            sock.request(
+                &queue_msg(NFQNL_MSG_CONFIG, libc::NLM_F_ACK as u16, q, &a),
+                |_| {},
+            )
+            .map_err(|e| format!("couldn't bind netfilter queue {q}: {e}"))?;
         }
         // A start after a crash finds the old generation's marks; start somewhere else.
-        let gen = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as u8);
-        let shared = Arc::new(Mutex::new(Decisions { gen, ..Default::default() }));
+        let gen = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() as u8);
+        let shared = Arc::new(Mutex::new(Decisions {
+            gen,
+            ..Default::default()
+        }));
         let stop = Arc::new(AtomicBool::new(false));
         let (s, st) = (shared.clone(), stop.clone());
         let thread = std::thread::Builder::new()
             .name("netwarden-nfqueue".into())
             .spawn(move || serve(sock, s, st))
             .map_err(|e| e.to_string())?;
-        Ok(Enforcer { shared, stop, thread: Some(thread), installed: false, counts: HashMap::new() })
+        Ok(Enforcer {
+            shared,
+            stop,
+            thread: Some(thread),
+            installed: false,
+            counts: HashMap::new(),
+        })
     }
 
     /// Takes the new rules; returns the speed limits for the shaper.
@@ -158,7 +176,10 @@ impl Enforcer {
             d.deny = deny;
             let script = if self.installed {
                 d.gen = d.gen.wrapping_add(1);
-                format!("flush set inet netwarden gen\nadd element inet netwarden gen {{ {:#x} }}\n", (d.gen as u32) << 16)
+                format!(
+                    "flush set inet netwarden gen\nadd element inet netwarden gen {{ {:#x} }}\n",
+                    (d.gen as u32) << 16
+                )
             } else {
                 table(d.gen)
             };
@@ -175,7 +196,8 @@ impl Enforcer {
         if !self.installed {
             return None;
         }
-        let now = parse_counts(&run("nft", &["-j", "list", "table", "inet", "netwarden"], None).ok()?)?;
+        let now =
+            parse_counts(&run("nft", &["-j", "list", "table", "inet", "netwarden"], None).ok()?)?;
         let mut per_id: HashMap<u16, (u64, u64)> = HashMap::new();
         for (&(out, id), &n) in &now {
             let old = self.counts.get(&(out, id)).copied().unwrap_or(0);
@@ -189,7 +211,11 @@ impl Enforcer {
         let apps = per_id
             .into_iter()
             .filter(|&(id, b)| b != (0, 0) && id >= FIRST)
-            .filter_map(|(id, (i, o))| d.seen.get((id - FIRST) as usize).map(|(k, pid)| (k.clone(), *pid, i, o)))
+            .filter_map(|(id, (i, o))| {
+                d.seen
+                    .get((id - FIRST) as usize)
+                    .map(|(k, pid)| (k.clone(), *pid, i, o))
+            })
             .collect();
         Some(Udp { apps, local })
     }
@@ -199,7 +225,10 @@ impl Enforcer {
         if !self.installed {
             return;
         }
-        let script = format!("flush set inet netwarden alive\nadd element inet netwarden alive {{ {} }}\n", alive());
+        let script = format!(
+            "flush set inet netwarden alive\nadd element inet netwarden alive {{ {} }}\n",
+            alive()
+        );
         let _ = run("nft", &["-f", "-"], Some(&script));
     }
 }
@@ -215,7 +244,8 @@ impl Drop for Enforcer {
 }
 
 /// Local destinations (`netcore::zones`), for the UDP counters' local share.
-const LOCAL4: &str = "10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255";
+const LOCAL4: &str =
+    "10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255";
 const LOCAL6: &str = "fc00::/7, fe80::/10, ff00::/8";
 
 /// The nftables table for generation `gen`; replaces any earlier one in one transaction.
@@ -296,7 +326,10 @@ fn parse_counts(json: &str) -> Option<HashMap<(bool, u16), u64>> {
                 _ => continue,
             };
             for e in s["elem"].as_array().into_iter().flatten() {
-                if let (Some(id), Some(b)) = (e["elem"]["val"].as_u64(), e["elem"]["counter"]["bytes"].as_u64()) {
+                if let (Some(id), Some(b)) = (
+                    e["elem"]["val"].as_u64(),
+                    e["elem"]["counter"]["bytes"].as_u64(),
+                ) {
                     out.insert((dir, id as u16), b);
                 }
             }
@@ -341,12 +374,33 @@ fn parse_ip(b: &[u8]) -> Option<(Proto, SocketAddr, SocketAddr)> {
     let (proto, src, dst, l4) = match b.first()? >> 4 {
         4 => {
             let ihl = (b[0] & 0xf) as usize * 4;
-            let ip = |at: usize| -> Option<IpAddr> { Some(Ipv4Addr::from(<[u8; 4]>::try_from(b.get(at..at + 4)?).ok()?).into()) };
+            let ip = |at: usize| -> Option<IpAddr> {
+                Some(Ipv4Addr::from(<[u8; 4]>::try_from(b.get(at..at + 4)?).ok()?).into())
+            };
             (*b.get(9)?, ip(12)?, ip(16)?, ihl)
         }
         6 => {
-            let ip = |at: usize| -> Option<IpAddr> { Some(Ipv6Addr::from(<[u8; 16]>::try_from(b.get(at..at + 16)?).ok()?).into()) };
-            (*b.get(6)?, ip(8)?, ip(24)?, 40) // shortcut: no IPv6 extension headers; such packets pass unclassified
+            let ip = |at: usize| -> Option<IpAddr> {
+                Some(Ipv6Addr::from(<[u8; 16]>::try_from(b.get(at..at + 16)?).ok()?).into())
+            };
+            // Walk the extension headers to the transport header, or a denied app could hide
+            // behind e.g. a destination-options header and pass unclassified.
+            let (mut next, mut at) = (*b.get(6)?, 40);
+            loop {
+                match next {
+                    0 | 43 | 60 => {
+                        (next, at) = (*b.get(at)?, at + (*b.get(at + 1)? as usize + 1) * 8)
+                    }
+                    51 => (next, at) = (*b.get(at)?, at + (*b.get(at + 1)? as usize + 2) * 4),
+                    // Fragment: only the first one carries the ports.
+                    44 if u16::from_be_bytes([*b.get(at + 2)?, *b.get(at + 3)?]) & 0xfff8 == 0 => {
+                        (next, at) = (*b.get(at)?, at + 8)
+                    }
+                    44 => return None,
+                    _ => break,
+                }
+            }
+            (next, ip(8)?, ip(24)?, at)
         }
         _ => return None,
     };
@@ -356,14 +410,21 @@ fn parse_ip(b: &[u8]) -> Option<(Proto, SocketAddr, SocketAddr)> {
         _ => return None,
     };
     let port = |at: usize| Some(u16::from_be_bytes([*b.get(at)?, *b.get(at + 1)?]));
-    Some((proto, SocketAddr::new(src, port(l4)?), SocketAddr::new(dst, port(l4 + 2)?)))
+    Some((
+        proto,
+        SocketAddr::new(src, port(l4)?),
+        SocketAddr::new(dst, port(l4 + 2)?),
+    ))
 }
 
 fn verdict_msg(queue: u16, id: u32, verdict: u32, mark: u32) -> Vec<u8> {
     let mut hdr = verdict.to_be_bytes().to_vec();
     hdr.extend(id.to_be_bytes());
     let mut a = nl::attr(NFQA_VERDICT_HDR, &hdr);
-    a.extend(nl::attr(NFQA_CT | NLA_F_NESTED, &nl::attr(CTA_MARK, &mark.to_be_bytes())));
+    a.extend(nl::attr(
+        NFQA_CT | NLA_F_NESTED,
+        &nl::attr(CTA_MARK, &mark.to_be_bytes()),
+    ));
     queue_msg(NFQNL_MSG_VERDICT, 0, queue, &a)
 }
 
@@ -374,15 +435,23 @@ fn serve(sock: nl::Socket, shared: Arc<Mutex<Decisions>>, stop: Arc<AtomicBool>)
     let mut repeats: HashMap<(Proto, SocketAddr, SocketAddr), u32> = HashMap::new();
     let mut buf = vec![0u8; 256 * 1024];
     while !stop.load(Ordering::SeqCst) {
-        let Ok(msgs) = sock.recv(&mut buf) else { continue }; // timeout: check `stop`
+        let Ok(msgs) = sock.recv(&mut buf) else {
+            continue;
+        }; // timeout: check `stop`
         for (ty, p) in nl::messages(msgs) {
             if ty != NFNL_SUBSYS_QUEUE << 8 | NFQNL_MSG_PACKET {
                 continue;
             }
-            let Some((queue, id, hook, packet)) = parse_queued(p) else { continue };
+            let Some((queue, id, hook, packet)) = parse_queued(p) else {
+                continue;
+            };
             let tuple = parse_ip(packet);
             let key = tuple.and_then(|(proto, src, dst)| {
-                let (local, remote) = if hook == NF_INET_LOCAL_IN { (dst, src) } else { (src, dst) };
+                let (local, remote) = if hook == NF_INET_LOCAL_IN {
+                    (dst, src)
+                } else {
+                    (src, dst)
+                };
                 let socks = diag::sockets_of(diag.as_ref()?, proto).ok()?;
                 let inode = diag::find(&socks, proto, local, remote)?.inode;
                 if !owners.contains_key(&inode) {
@@ -403,7 +472,9 @@ fn serve(sock: nl::Socket, shared: Arc<Mutex<Decisions>>, stop: Arc<AtomicBool>)
                 let mut d = shared.lock().unwrap();
                 let class = match key {
                     Some((k, pid)) => match d.deny.get(&k) {
-                        Some(&(i, o)) if (queue == QUEUE_OUT && o) || (queue == QUEUE_IN && i) => DENY,
+                        Some(&(i, o)) if (queue == QUEUE_OUT && o) || (queue == QUEUE_IN && i) => {
+                            DENY
+                        }
                         _ => d.id(&k, Some(pid)),
                     },
                     None => FREE,
@@ -422,7 +493,11 @@ fn serve(sock: nl::Socket, shared: Arc<Mutex<Decisions>>, stop: Arc<AtomicBool>)
                     }
                     let n = repeats.entry(t).or_default();
                     *n += 1;
-                    if *n <= 3 { NF_REPEAT } else { NF_DROP }
+                    if *n <= 3 {
+                        NF_REPEAT
+                    } else {
+                        NF_DROP
+                    }
                 }
                 None => NF_DROP,
             };
@@ -437,15 +512,42 @@ mod tests {
 
     #[test]
     fn parses_packets() {
-        let mut v4 = vec![0x45, 0, 0, 40, 0, 0, 0, 0, 64, 6, 0, 0, 10, 0, 0, 1, 1, 1, 1, 1];
+        let mut v4 = vec![
+            0x45, 0, 0, 40, 0, 0, 0, 0, 64, 6, 0, 0, 10, 0, 0, 1, 1, 1, 1, 1,
+        ];
         v4.extend([0x30, 0x39, 0, 80]);
-        assert_eq!(parse_ip(&v4), Some((Proto::Tcp, "10.0.0.1:12345".parse().unwrap(), "1.1.1.1:80".parse().unwrap())));
+        assert_eq!(
+            parse_ip(&v4),
+            Some((
+                Proto::Tcp,
+                "10.0.0.1:12345".parse().unwrap(),
+                "1.1.1.1:80".parse().unwrap()
+            ))
+        );
         let mut v6 = vec![0x60, 0, 0, 0, 0, 8, 17, 64];
         v6.extend(Ipv6Addr::LOCALHOST.octets());
         v6.extend("2001:db8::1".parse::<Ipv6Addr>().unwrap().octets());
         v6.extend([0, 53, 0x30, 0x39]);
-        assert_eq!(parse_ip(&v6), Some((Proto::Udp, "[::1]:53".parse().unwrap(), "[2001:db8::1]:12345".parse().unwrap())));
+        assert_eq!(
+            parse_ip(&v6),
+            Some((
+                Proto::Udp,
+                "[::1]:53".parse().unwrap(),
+                "[2001:db8::1]:12345".parse().unwrap()
+            ))
+        );
         assert_eq!(parse_ip(&v4[..22]), None);
+        // Destination options (60) then a first fragment (44) before UDP: still classified.
+        let mut ext = v6[..40].to_vec();
+        ext[6] = 60;
+        ext.extend([44, 0, 1, 4, 0, 0, 0, 0]);
+        ext.extend([17, 0, 0, 0, 0, 0, 0, 1]);
+        ext.extend([0, 53, 0x30, 0x39]);
+        assert_eq!(parse_ip(&ext), parse_ip(&v6));
+        // A later fragment has no ports.
+        let mut later = ext.clone();
+        later[50] = 0x05;
+        assert_eq!(parse_ip(&later), None);
     }
 
     #[test]
@@ -456,7 +558,10 @@ mod tests {
         a.extend(nl::attr(NFQA_PAYLOAD, &[0x45, 1, 2]));
         let m = queue_msg(NFQNL_MSG_PACKET, 0, QUEUE_IN, &a);
         let (_, p) = nl::messages(&m).next().unwrap();
-        assert_eq!(parse_queued(p), Some((QUEUE_IN, 7, NF_INET_LOCAL_IN, &[0x45, 1, 2][..])));
+        assert_eq!(
+            parse_queued(p),
+            Some((QUEUE_IN, 7, NF_INET_LOCAL_IN, &[0x45, 1, 2][..]))
+        );
     }
 
     #[test]
@@ -475,19 +580,40 @@ mod tests {
     fn parses_counters() {
         let j = r#"{"nftables": [{"metainfo": {}}, {"set": {"name": "udp_out", "elem": [{"elem": {"val": 5, "counter": {"packets": 2, "bytes": 300}}}]}},
             {"set": {"name": "alive", "elem": [6]}}, {"counter": {"name": "udp_local_in", "packets": 1, "bytes": 40}}]}"#;
-        assert_eq!(parse_counts(j), Some(HashMap::from([((true, 5), 300), ((false, 0), 40)])));
+        assert_eq!(
+            parse_counts(j),
+            Some(HashMap::from([((true, 5), 300), ((false, 0), 40)]))
+        );
     }
 
     #[test]
     fn ids_stay_stable_across_rule_changes() {
         // No queue needed for the id bookkeeping; skip binding by building the struct.
-        let mut e = Enforcer { shared: Default::default(), stop: Arc::new(AtomicBool::new(true)), thread: None, installed: true, counts: HashMap::new() };
+        let mut e = Enforcer {
+            shared: Default::default(),
+            stop: Arc::new(AtomicBool::new(true)),
+            thread: None,
+            installed: true,
+            counts: HashMap::new(),
+        };
         let seen = e.shared.lock().unwrap().id(&"/b".into(), Some(42)); // the queue saw /b first
-        let app = |key: &str, limit_in| netcore::AppPolicy { key: key.into(), path: key.into(), limit_in, limit_out: None, deny_in: false, deny_out: false };
-        let p = |r| Policy { apps: vec![app("/a", Some(r)), app("/b", Some(9))] };
+        let app = |key: &str, limit_in| netcore::AppPolicy {
+            key: key.into(),
+            path: key.into(),
+            limit_in,
+            limit_out: None,
+            deny_in: false,
+            deny_out: false,
+        };
+        let p = |r| Policy {
+            apps: vec![app("/a", Some(r)), app("/b", Some(9))],
+        };
         // No blocking changed: no new generation (so no nft call), just the limits.
         let limits = e.set_policy(&p(500)).unwrap();
-        assert_eq!((seen, limits[&2], limits[&3]), (2, (Some(9), None), (Some(500), None)));
+        assert_eq!(
+            (seen, limits[&2], limits[&3]),
+            (2, (Some(9), None), (Some(500), None))
+        );
         assert_eq!(e.set_policy(&p(700)).unwrap()[&3], (Some(700), None));
         assert_eq!(e.shared.lock().unwrap().seen[0], ("/b".into(), 42));
         std::mem::forget(e); // Drop would run nft

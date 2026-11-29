@@ -118,6 +118,10 @@ Then delete the local `.p12` and `.p8` copies (or keep them somewhere safe), and
 | `assets` | Logo sources (`icon*.svg`) and the rendered icons; `scripts/icons.sh` regenerates the PNG, ICO and `macos/NetWarden/AppIcon.icns`. |
 | `macos` | The macOS app bundle: Swift entry point (`NetWarden/`), the network extension with the speed-limit proxy and blocking filter (`Proxy/`), XcodeGen spec and build scripts. |
 
+## Updates
+
+The app checks GitHub Releases daily. macOS (Homebrew): "Update" runs `brew upgrade --cask netwarden` and relaunches; the network extension is replaced without a new approval (the build number grows with every release). Windows and Linux: the new binaries are downloaded in the background, verified against an ed25519 signature, and swapped in on "Restart to update"; the app is already elevated, so there is no second prompt. The release job signs them with the `UPDATE_SIGN_KEY` secret (PEM of an Ed25519 private key); the matching public key is `PUBKEY` in `src/ui/update.rs`. Without the secret those assets aren't published and the banner opens the release page instead. Make a key pair with `openssl genpkey -algorithm ed25519`; the public key is the last 32 bytes of `openssl pkey -pubout -outform DER`.
+
 ## License
 
 [MIT](LICENSE)

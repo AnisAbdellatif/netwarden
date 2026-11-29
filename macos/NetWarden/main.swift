@@ -63,6 +63,12 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
     }
 
     func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
+        if result == .willCompleteAfterReboot {
+            let m = "restart your Mac to finish updating the network extension"
+            set(1, m)
+            setFilter(1, m)
+            return
+        }
         startProxy()
         startFilter()
     }

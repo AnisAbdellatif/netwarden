@@ -14,6 +14,7 @@ pub(crate) mod settings;
 mod settings_dialog;
 mod status_view;
 mod theme;
+mod update;
 
 use eframe::egui::{self, Color32, RichText};
 use netcore::units::{self, ByteUnit};
@@ -188,6 +189,7 @@ pub struct NetWardenApp {
     /// When the window size last changed and hasn't been written yet.
     size_changed: Option<Instant>,
     views: extra_views::Views,
+    updater: update::Updater,
 }
 
 impl NetWardenApp {
@@ -248,6 +250,7 @@ impl NetWardenApp {
             window_size,
             size_changed: None,
             views,
+            updater: update::Updater::new(),
         };
         // Dev aid: `NETWARDEN_SHOT_OPTIONS=<page>` with --screenshot captures the Options dialog on that page.
         if let Some(page) = app
@@ -274,6 +277,31 @@ impl NetWardenApp {
             chart_stream: self.chart_stream,
             chart_shared_axis: self.chart_shared_axis,
         }
+    }
+
+    fn update_banner(&mut self, ctx: &egui::Context) {
+        use update::State;
+        let (text, button, dismiss) = match &self.updater.state {
+            State::Idle => return,
+            State::Available(v) => (format!("NetWarden {v} is available."), Some("Update"), true),
+            State::Downloading(v) => (format!("Downloading NetWarden {v}…"), None, false),
+            State::Ready(v) => (format!("NetWarden {v} is ready."), Some("Restart to update"), true),
+            State::Installing => ("Updating NetWarden…".to_string(), None, false),
+            State::Failed(e) => (format!("Update: {e}"), None, true),
+        };
+        egui::TopBottomPanel::top("update")
+            .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(8, 4)))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(text);
+                    if button.is_some_and(|b| ui.button(b).clicked()) {
+                        self.updater.install();
+                    }
+                    if dismiss && ui.button("Dismiss").clicked() {
+                        self.updater.dismiss();
+                    }
+                });
+            });
     }
 
     /// Keeps egui's scale at the chosen zoom (screen pixels per point), whatever Windows'
@@ -933,6 +961,14 @@ impl eframe::App for NetWardenApp {
                     }),
             )
             .show(ctx, |ui| self.toolbar(ui, &mut actions, ctx));
+
+        if self.screenshot.is_none() {
+            self.updater.tick();
+        }
+        self.update_banner(ctx);
+        if self.updater.restart {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
 
         // The original gives the Info View about 38% of the window.
         let info_w = (ctx.screen_rect().width() * 0.38).clamp(340.0, 560.0);

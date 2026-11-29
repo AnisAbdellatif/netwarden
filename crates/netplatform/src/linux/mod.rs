@@ -85,16 +85,34 @@ impl LinuxBackend {
     /// Running as root on the user's settings (the polkit relaunch): give the files root
     /// created or replaced back to the folder's owner, so the user's own runs can write them.
     /// shortcut: on start and exit only; after a crash, root's files stay until the next run.
+    /// Everything goes through one no-follow handle on the folder, so swapping the folder or an
+    /// entry for a symlink can't redirect the chown; only root-owned single-link entries change.
     fn hand_back_config(&self) {
-        use std::os::unix::fs::MetadataExt;
-        let dir = crate::config_dir();
-        let Ok(m) = std::fs::metadata(&dir) else { return };
-        if !self.root || m.uid() == 0 {
+        use std::os::unix::ffi::OsStrExt;
+        if !self.root {
             return;
         }
-        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let _ = std::os::unix::fs::lchown(e.path(), Some(m.uid()), Some(m.gid()));
+        let dir = crate::config_dir();
+        let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return };
+        let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return;
         }
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(fd, &mut st) } == 0 && st.st_uid != 0 {
+            let (uid, gid) = (st.st_uid, st.st_gid);
+            for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let Ok(name) = std::ffi::CString::new(e.file_name().as_bytes()) else { continue };
+                let mut es: libc::stat = unsafe { std::mem::zeroed() };
+                let ok = unsafe { libc::fstatat(fd, name.as_ptr(), &mut es, libc::AT_SYMLINK_NOFOLLOW) } == 0
+                    && es.st_uid == 0
+                    && (es.st_mode & libc::S_IFMT == libc::S_IFDIR || es.st_nlink == 1);
+                if ok {
+                    unsafe { libc::fchownat(fd, name.as_ptr(), uid, gid, libc::AT_SYMLINK_NOFOLLOW) };
+                }
+            }
+        }
+        unsafe { libc::close(fd) };
     }
 
     /// Without rules too: the enforcer's table counts UDP per app.

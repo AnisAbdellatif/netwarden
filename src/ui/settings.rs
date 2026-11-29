@@ -71,8 +71,10 @@ impl UiSettings {
 
     pub fn try_save(&self, dir: &Path) -> std::io::Result<()> {
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::create_dir_all(dir)?;
-        std::fs::write(file(dir), text)
+        netcore::fsuser::as_user(dir, || {
+            std::fs::create_dir_all(dir)?;
+            std::fs::write(file(dir), text)
+        })
     }
 }
 
@@ -98,12 +100,10 @@ pub(crate) fn load_window_size(dir: &Path) -> Option<[f32; 2]> {
 
 pub(crate) fn save_window_size(dir: &Path, size: [f32; 2]) {
     let Some(size) = valid_size(size) else { return };
-    if std::fs::create_dir_all(dir).is_ok() {
-        let _ = std::fs::write(
-            dir.join("window-size.json"),
-            format!("[{},{}]", size[0], size[1]),
-        );
-    }
+    let _ = netcore::fsuser::as_user(dir, || {
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join("window-size.json"), format!("[{},{}]", size[0], size[1]))
+    });
 }
 
 #[cfg(test)]

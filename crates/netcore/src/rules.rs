@@ -241,14 +241,16 @@ impl RuleSet {
     /// Writes to `<path>.tmp` then renames, so a reader (the GUI, `run`) never sees half a file.
     pub fn save(&self, path: &std::path::Path) -> Result<(), String> {
         let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| err(&e))?;
-        }
+        let dir = path.parent().unwrap_or(std::path::Path::new("."));
         let text = serde_json::to_string_pretty(self).map_err(|e| err(&e))?;
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(".tmp");
-        std::fs::write(&tmp, text).map_err(|e| err(&e))?;
-        std::fs::rename(&tmp, path).map_err(|e| err(&e))
+        crate::fsuser::as_user(dir, || {
+            std::fs::create_dir_all(dir)?;
+            std::fs::write(&tmp, text)?;
+            std::fs::rename(&tmp, path)
+        })
+        .map_err(|e| err(&e))
     }
 
     fn new_id(&mut self) -> u64 {

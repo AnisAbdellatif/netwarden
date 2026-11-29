@@ -20,6 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
+      # The app compares its own version (Cargo.toml) with the latest release tag.
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::bad tag $GITHUB_REF_NAME"; exit 1; }
+          sed -i.bak "s/^version = .*/version = \"${GITHUB_REF_NAME#v}\"/" Cargo.toml
       - run: cargo test --workspace
       - run: cargo build --release --workspace --bins
       - uses: actions/upload-artifact@v4
@@ -34,6 +41,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
+      # The app compares its own version (Cargo.toml) with the latest release tag.
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::bad tag $GITHUB_REF_NAME"; exit 1; }
+          sed -i.bak "s/^version = .*/version = \"${GITHUB_REF_NAME#v}\"/" Cargo.toml
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nftables bc
       - run: cargo test --workspace
       - name: Acceptance test
@@ -50,11 +64,21 @@ jobs:
 
   macos:
     runs-on: macos-15
+    # Signing secrets live in the "release" environment, deployable from v* tags only.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     env:
-      SIGNED: ${{ secrets.MACOS_CERT_P12 != '' && github.event_name != 'pull_request' }}
+      SIGNED: ${{ secrets.MACOS_CERT_P12 != '' && startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
+      # The app compares its own version (Cargo.toml) with the latest release tag.
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::bad tag $GITHUB_REF_NAME"; exit 1; }
+          sed -i.bak "s/^version = .*/version = \"${GITHUB_REF_NAME#v}\"/" Cargo.toml
+          sed -i.bak "s/MARKETING_VERSION: .*/MARKETING_VERSION: ${GITHUB_REF_NAME#v}/" macos/project.yml
       - run: brew install xcodegen
       - run: echo "NW_CARGO=$(command -v cargo)" >> "$GITHUB_ENV"
       - run: rustup target add x86_64-apple-darwin
@@ -116,24 +140,55 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     needs: [windows, linux, macos]
     runs-on: ubuntu-24.04
+    environment: release
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: netwarden-macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: netwarden-windows
+          path: win
+      - uses: actions/download-artifact@v4
+        with:
+          name: netwarden-linux
+          path: lin
       - name: Publish release and update cask
         env:
           GH_TOKEN: ${{ github.token }}
           TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+          UPDATE_SIGN_KEY: ${{ secrets.UPDATE_SIGN_KEY }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad tag $TAG"; exit 1; }
           version=${TAG#v}
           zip="NetWarden-$version-macos.zip"
           mv NetWarden.zip "$zip"
           sha=$(sha256sum "$zip" | cut -d' ' -f1)
-          gh release create "$TAG" "$zip" --repo "$GITHUB_REPOSITORY" --title "NetWarden $version" --generate-notes --verify-tag
+          # Windows/Linux binaries the app updates itself from (src/ui/update.rs): each next to an
+          # ed25519 signature it checks against the public key compiled into the app. Without the
+          # UPDATE_SIGN_KEY secret they are not published and those apps fall back to the release page.
+          assets=()
+          if [ -n "$UPDATE_SIGN_KEY" ]; then
+            mv win/netwarden.exe netwarden-windows-x86_64.exe
+            mv win/netwarden-cli.exe netwarden-cli-windows-x86_64.exe
+            mv lin/netwarden netwarden-linux-x86_64
+            mv lin/netwarden-cli netwarden-cli-linux-x86_64
+            printf '%s\n' "$UPDATE_SIGN_KEY" > "$RUNNER_TEMP/sign.key"
+            for f in netwarden-*-x86_64*; do
+              # Signed message binds asset name and version (signed_message in src/ui/update.rs).
+              { printf 'netwarden-update\n%s\n%s\n' "$f" "$version"; cat "$f"; } > "$RUNNER_TEMP/msg"
+              openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/sign.key" -in "$RUNNER_TEMP/msg" -out "$f.sig"
+              assets+=("$f" "$f.sig")
+            done
+            rm "$RUNNER_TEMP/sign.key"
+          else
+            echo "::warning::UPDATE_SIGN_KEY is not set: Windows and Linux binaries are not published for auto-update"
+          fi
+          gh release create "$TAG" "$zip" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --title "NetWarden $version" --generate-notes --verify-tag
           git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/AnisAbdellatif/homebrew-tap.git" tap
           cat > tap/Casks/netwarden.rb <<CASK
           cask "netwarden" do

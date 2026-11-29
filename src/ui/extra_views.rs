@@ -41,8 +41,10 @@ impl Views {
     fn save(&mut self, dir: &Path) {
         let result = (|| -> std::io::Result<()> {
             let bytes = serde_json::to_vec_pretty(&self.saved).map_err(std::io::Error::other)?;
-            std::fs::create_dir_all(dir)?;
-            std::fs::write(dir.join("views.json"), bytes)
+            netcore::fsuser::as_user(dir, || {
+                std::fs::create_dir_all(dir)?;
+                std::fs::write(dir.join("views.json"), bytes)
+            })
         })();
         self.error = result.err().map(|e| format!("Could not save lists: {e}"));
     }

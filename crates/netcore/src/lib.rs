@@ -3,6 +3,7 @@
 
 pub mod backend;
 pub mod engine;
+pub mod fsuser;
 pub mod meter;
 pub mod priority;
 pub mod rules;
