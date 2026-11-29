@@ -246,6 +246,15 @@ func onMain(_ f: @escaping () -> Void) {
     Thread.isMainThread ? f() : DispatchQueue.main.async(execute: f)
 }
 
+/// Whether the calling user is an administrator (a member of the `admin` group, gid 80).
+func isAdmin() -> Bool {
+    let n = getgroups(0, nil)
+    guard n > 0 else { return false }
+    var gids = [gid_t](repeating: 0, count: Int(n))
+    guard getgroups(n, &gids) >= 0 else { return false }
+    return gids.contains(80)
+}
+
 let shim = NWShim(
     activate: { onMain { Extension.shared.activate() } },
     state: { which, msg, len in
@@ -267,6 +276,12 @@ let shim = NWShim(
     }
 )
 if CommandLine.arguments.contains("--disable-extension") {
+    // The proxy and filter are one system-wide configuration, so turning them off affects every
+    // user. Gate it to administrators, or any local user could disable another's enforcement.
+    guard isAdmin() else {
+        FileHandle.standardError.write(Data("--disable-extension needs an administrator account\n".utf8))
+        exit(1)
+    }
     Extension.shared.disableAll()
     Extension.shared.waitForStop(timeout: 10)
     exit(0)

@@ -91,6 +91,20 @@ fn bundle_name(path: &str) -> Option<String> {
     Some(bundle.rsplit('/').next()?.to_string()).filter(|n| !n.is_empty())
 }
 
+/// Whether the current process belongs to the admin group (gid 80), the macOS "can administer this
+/// computer" marker. Non-admins may monitor but not change the system-wide extension policy.
+fn is_admin() -> bool {
+    let n = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
+    if n <= 0 {
+        return false;
+    }
+    let mut gids = vec![0 as libc::gid_t; n as usize];
+    if unsafe { libc::getgroups(n, gids.as_mut_ptr()) } < 0 {
+        return false;
+    }
+    gids.contains(&80)
+}
+
 pub struct MacBackend {
     options: BackendOptions,
     differ: nettop::Differ,
@@ -98,11 +112,15 @@ pub struct MacBackend {
     paths: HashMap<u32, Option<String>>,
     policy: Policy,
     last_line: HashMap<String, (u32, u32)>,
+    // The one network extension and its policy are system-wide (no per-user NE config), so a
+    // non-admin pushing rules would overwrite everyone's. Only admins may change the policy.
+    admin: bool,
 }
 
 impl MacBackend {
     pub fn new(options: BackendOptions) -> Self {
-        if let (Some(shim), false) = (SHIM.get(), options.passive) {
+        let admin = is_admin();
+        if let (Some(shim), false, true) = (SHIM.get(), options.passive, admin) {
             (shim.activate)();
         }
         MacBackend {
@@ -112,10 +130,14 @@ impl MacBackend {
             monitor_error: None,
             paths: HashMap::new(),
             policy: Policy::default(),
+            admin,
         }
     }
 
     fn feature(&self, which: i32, in_use: bool) -> FeatureState {
+        if !self.options.passive && !self.admin {
+            return FeatureState::Unavailable("requires an administrator account".into());
+        }
         if self.options.passive {
             // The CLI bundle probes the system's extension state (code != 0); the GUI doesn't.
             return FeatureState::Unavailable(match extension_state(which) {
@@ -153,8 +175,11 @@ fn line_counters() -> HashMap<String, (u32, u32)> {
     let up = libc::IFF_UP as u32 | libc::IFF_RUNNING as u32;
     while let Some(ifa) = unsafe { cur.as_ref() } {
         cur = ifa.ifa_next;
-        let is_link = unsafe { ifa.ifa_addr.as_ref() }.is_some_and(|a| a.sa_family as i32 == libc::AF_LINK);
-        let name = unsafe { CStr::from_ptr(ifa.ifa_name) }.to_string_lossy().into_owned();
+        let is_link =
+            unsafe { ifa.ifa_addr.as_ref() }.is_some_and(|a| a.sa_family as i32 == libc::AF_LINK);
+        let name = unsafe { CStr::from_ptr(ifa.ifa_name) }
+            .to_string_lossy()
+            .into_owned();
         if !is_link || ifa.ifa_flags & up != up || !ports.contains_key(&name) {
             continue;
         }
@@ -262,8 +287,18 @@ impl NetBackend for MacBackend {
         }
         // Our extension relays every app's traffic on its own connections; counting those too
         // would count each byte twice (once for the app, once for the extension).
-        let ours = |pid: &u32| self.paths.get(pid).and_then(|p| p.as_deref()).is_some_and(|p| p.contains(EXTENSION_ID));
-        let relay: Vec<u32> = sample.procs.keys().copied().filter(|pid| ours(pid)).collect();
+        let ours = |pid: &u32| {
+            self.paths
+                .get(pid)
+                .and_then(|p| p.as_deref())
+                .is_some_and(|p| p.contains(EXTENSION_ID))
+        };
+        let relay: Vec<u32> = sample
+            .procs
+            .keys()
+            .copied()
+            .filter(|pid| ours(pid))
+            .collect();
         sample.procs.retain(|pid, _| !relay.contains(pid));
         sample.conns.retain(|(c, _, _)| !relay.contains(&c.pid));
         let (traffic, local) = self.differ.step(&sample);
@@ -322,7 +357,7 @@ impl NetBackend for MacBackend {
 
     fn apply_policy(&mut self, policy: &Policy) {
         self.policy = policy.clone();
-        if let (Some(shim), false) = (SHIM.get(), self.options.passive) {
+        if let (Some(shim), false, true) = (SHIM.get(), self.options.passive, self.admin) {
             let text = CString::new(policy_text(policy)).unwrap_or_default();
             (shim.set_policy)(text.as_ptr());
         }
@@ -331,14 +366,18 @@ impl NetBackend for MacBackend {
     /// The extension drops the rules one lease after the last message, so resending them is
     /// the heartbeat (`Provider.startWatchdog`).
     fn heartbeat(&mut self) {
-        if let (Some(shim), false) = (SHIM.get(), self.options.passive) {
+        if let (Some(shim), false, true) = (SHIM.get(), self.options.passive, self.admin) {
             let text = CString::new(policy_text(&self.policy)).unwrap_or_default();
             (shim.set_policy)(text.as_ptr());
         }
     }
 
     fn request_elevation(&mut self) -> Result<(), String> {
-        Err("macOS doesn't need administrator rights".into())
+        Err(if self.admin {
+            "macOS doesn't need administrator rights".into()
+        } else {
+            "changing rules requires an administrator account".into()
+        })
     }
 
     fn config_dir(&self) -> PathBuf {
