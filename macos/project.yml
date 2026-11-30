@@ -69,11 +69,15 @@ targets:
   NetWardenProxy:
     type: system-extension
     platform: macOS
-    sources: [Proxy]
+    sources:
+      - Proxy
+      - path: NetWarden/AppIcon.icns
+        buildPhase: resources
     info:
       path: Proxy/Info.plist
       properties:
         CFBundlePackageType: SYSX
+        CFBundleIconFile: AppIcon
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         NSSystemExtensionUsageDescription: Lets NetWarden block apps and limit their speed.
