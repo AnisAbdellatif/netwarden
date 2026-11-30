@@ -7,6 +7,8 @@
 # ns A = this shell (runs netwarden-cli run); ns B = "the internet" over a veth.
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 CLI="$REPO/target/debug/netwarden-cli"
+# Plain root: under sudo, NetWarden would write the (root-owned) config dir as $SUDO_UID.
+unset SUDO_UID PKEXEC_UID
 D=$(mktemp -d); export NETWARDEN_CONFIG_DIR=$D
 W=$(mktemp -d); mkdir -p $W/srv
 PY=$(readlink -f "$(command -v python3)")
