@@ -20,8 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
+import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.ui.theme.NetWardenTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -38,12 +40,12 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = stringResource(R.string.common_cd_back)
                         )
                     }
                 }
@@ -62,7 +64,7 @@ fun SettingsScreen(
                     role = Role.Switch,
                     onValueChange = onSetBits
                 ),
-                supportingContent = { Text("Mb/s instead of MB/s") },
+                supportingContent = { Text(stringResource(R.string.settings_bits_desc)) },
                 trailingContent = {
                     Switch(
                         checked = settings.bits,
@@ -70,7 +72,7 @@ fun SettingsScreen(
                     )
                 }
             ) {
-                Text("Show speeds in bits")
+                Text(stringResource(R.string.settings_bits_title))
             }
             HorizontalDivider()
 
@@ -80,7 +82,7 @@ fun SettingsScreen(
                     role = Role.Switch,
                     onValueChange = onSetHideSystem
                 ),
-                supportingContent = { Text("System services and apps without a launcher entry") },
+                supportingContent = { Text(stringResource(R.string.settings_hide_system_desc)) },
                 trailingContent = {
                     Switch(
                         checked = settings.hideSystem,
@@ -88,7 +90,7 @@ fun SettingsScreen(
                     )
                 }
             ) {
-                Text("Hide system apps")
+                Text(stringResource(R.string.settings_hide_system_title))
             }
             HorizontalDivider()
 
@@ -96,19 +98,19 @@ fun SettingsScreen(
                 modifier = Modifier.clickable(onClick = onOpenUsageAccess),
                 supportingContent = {
                     Text(
-                        if (hasUsageAccess) "Granted: today's usage shows while the VPN is off"
-                        else "Not granted: tap to allow in Android settings"
+                        if (hasUsageAccess) stringResource(R.string.settings_usage_access_granted)
+                        else stringResource(R.string.settings_usage_access_not_granted)
                     )
                 }
             ) {
-                Text("Usage access")
+                Text(stringResource(R.string.settings_usage_access_title))
             }
             HorizontalDivider()
 
             ListItem(
                 modifier = Modifier.clickable(onClick = onShowOnboarding)
             ) {
-                Text("How NetWarden works")
+                Text(stringResource(R.string.settings_how_it_works_title))
             }
         }
     }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -40,9 +41,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import me.anisabdellatif.netwarden.R
 import uniffi.netandroid.Connection
 import uniffi.netandroid.Direction
 import uniffi.netandroid.RatePoint
@@ -101,7 +106,7 @@ fun AppDetailScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = stringResource(R.string.common_cd_back)
                         )
                     }
                 }
@@ -115,10 +120,19 @@ fun AppDetailScreen(
                 .padding(innerPadding)
                 .padding(16.dp)
         ) {
-            Text("Package: $packageName", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.detail_package, packageName),
+                style = MaterialTheme.typography.bodyMedium
+            )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                "Rates: ↓ ${formatRate(rateDown)} ↑ ${formatRate(rateUp)}\nTotals: ↓ ${formatBytes(totalDown.toDouble())} ↑ ${formatBytes(totalUp.toDouble())}",
+                stringResource(
+                    R.string.detail_rates_totals,
+                    formatRate(rateDown),
+                    formatRate(rateUp),
+                    formatBytes(totalDown.toDouble()),
+                    formatBytes(totalUp.toDouble())
+                ),
                 style = MaterialTheme.typography.bodyMedium
             )
 
@@ -137,26 +151,27 @@ fun AppDetailScreen(
                         shape = SegmentedButtonDefaults.itemShape(index = index, count = ranges.size),
                         onClick = { rangeMinutes = minutes },
                         selected = rangeMinutes == minutes,
-                        label = { Text("$minutes min") }
+                        label = { Text(stringResource(R.string.common_range_minutes, minutes)) }
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                "Connections (${connections.size})",
+                pluralStringResource(R.plurals.detail_connections_count, connections.size, connections.size),
                 style = MaterialTheme.typography.titleMedium
             )
             Spacer(modifier = Modifier.height(4.dp))
             if (connections.isEmpty()) {
                 Text(
-                    "None",
+                    stringResource(R.string.detail_connections_none),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
+                val listeningText = stringResource(R.string.detail_connections_listening)
                 connections.take(50).forEach { conn ->
-                    val remote = if (conn.remote.isEmpty()) "listening" else conn.remote
+                    val remote = if (conn.remote.isEmpty()) listeningText else conn.remote
                     Text(
                         text = "${conn.proto} $remote · ${conn.state}",
                         style = MaterialTheme.typography.bodySmall,
@@ -166,7 +181,7 @@ fun AppDetailScreen(
                 }
                 if (connections.size > 50) {
                     Text(
-                        text = "+${connections.size - 50} more",
+                        text = stringResource(R.string.detail_connections_more, connections.size - 50),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 2.dp)
@@ -176,19 +191,26 @@ fun AppDetailScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = blocked,
+                        role = Role.Switch,
+                        onValueChange = onSetBlocked
+                    )
+                    .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Block internet", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.detail_block_internet), style = MaterialTheme.typography.titleMedium)
                 Switch(
                     checked = blocked,
-                    onCheckedChange = onSetBlocked
+                    onCheckedChange = null
                 )
             }
             if (snapshot?.blockerOn != true) {
                 Text(
-                    "Blocker is off: rules are saved but not applied",
+                    stringResource(R.string.detail_blocker_off_notice),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -196,18 +218,18 @@ fun AppDetailScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
             LimitRow(
-                label = "Download limit",
+                label = stringResource(R.string.detail_download_limit),
                 currentLimit = limitDown,
                 onSetLimit = { onSetLimit(Direction.DOWN, it) }
             )
             LimitRow(
-                label = "Upload limit",
+                label = stringResource(R.string.detail_upload_limit),
                 currentLimit = limitUp,
                 onSetLimit = { onSetLimit(Direction.UP, it) }
             )
             if (snapshot?.limiterOn != true) {
                 Text(
-                    "Limiter is off: rules are saved but not applied",
+                    stringResource(R.string.detail_limiter_off_notice),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -215,7 +237,7 @@ fun AppDetailScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
             TextButton(onClick = onResetTotals) {
-                Text("Reset totals")
+                Text(stringResource(R.string.detail_reset_totals))
             }
         }
     }
@@ -244,36 +266,45 @@ private fun LimitRow(
         }
     }
 
+    val onToggleLimit: (Boolean) -> Unit = { checked ->
+        if (checked) {
+            val parsed = parseRate(text.trim())
+            if (parsed != null) {
+                isError = false
+                onSetLimit(parsed)
+            } else {
+                val defaultLimit = parseRate("1MB")
+                text = "1MB"
+                isError = false
+                onSetLimit(defaultLimit)
+            }
+        } else {
+            isError = false
+            onSetLimit(null)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = currentLimit != null,
+                    role = Role.Switch,
+                    onValueChange = onToggleLimit
+                )
+                .padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(label, style = MaterialTheme.typography.titleMedium)
             Switch(
                 checked = currentLimit != null,
-                onCheckedChange = { checked ->
-                    if (checked) {
-                        val parsed = parseRate(text.trim())
-                        if (parsed != null) {
-                            isError = false
-                            onSetLimit(parsed)
-                        } else {
-                            val defaultLimit = parseRate("1MB")
-                            text = "1MB"
-                            isError = false
-                            onSetLimit(defaultLimit)
-                        }
-                    } else {
-                        isError = false
-                        onSetLimit(null)
-                    }
-                }
+                onCheckedChange = null
             )
         }
 
@@ -288,10 +319,10 @@ private fun LimitRow(
                     text = it
                     isError = false
                 },
-                label = { Text("Rate") },
+                label = { Text(stringResource(R.string.detail_limit_rate_label)) },
                 isError = isError,
                 supportingText = if (isError) {
-                    { Text("Use e.g. 500KB or 2MB") }
+                    { Text(stringResource(R.string.detail_limit_rate_error)) }
                 } else null,
                 modifier = Modifier.weight(1f),
                 singleLine = true,
@@ -302,7 +333,7 @@ private fun LimitRow(
             Button(
                 onClick = { apply() }
             ) {
-                Text("Apply")
+                Text(stringResource(R.string.detail_limit_apply))
             }
         }
     }

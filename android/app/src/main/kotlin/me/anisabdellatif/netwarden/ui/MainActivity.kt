@@ -11,11 +11,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -24,6 +36,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import me.anisabdellatif.netwarden.NetWardenApp
+import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.stats.UsageStatsReader
 import me.anisabdellatif.netwarden.ui.theme.NetWardenTheme
 import me.anisabdellatif.netwarden.vpn.NetWardenVpnService
@@ -37,6 +50,7 @@ data object SettingsRoute
 
 class MainActivity : ComponentActivity() {
 
+    @OptIn(ExperimentalMaterial3AdaptiveApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -89,10 +103,20 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val backStack = remember { mutableStateListOf<Any>(initialRoute) }
+                val sceneStrategy = rememberListDetailSceneStrategy<Any>()
+
+                fun navigateToDetail(key: String) {
+                    if (backStack.lastOrNull() is AppDetailRoute) {
+                        backStack[backStack.lastIndex] = AppDetailRoute(key)
+                    } else {
+                        backStack.add(AppDetailRoute(key))
+                    }
+                }
 
                 NavDisplay(
                     backStack = backStack,
                     onBack = { backStack.removeLastOrNull() },
+                    sceneStrategies = listOf(sceneStrategy),
                     entryProvider = entryProvider {
                         entry<OnboardingRoute> {
                             OnboardingScreen(
@@ -107,7 +131,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
-                        entry<AppsRoute> {
+                        entry<AppsRoute>(
+                            metadata = ListDetailSceneStrategy.listPane(
+                                detailPlaceholder = {
+                                    EmptyDetailPlaceholder()
+                                }
+                            )
+                        ) {
                             AppsScreen(
                                 snapshot = uiState.snapshot,
                                 history = uiState.deviceHistory,
@@ -118,7 +148,7 @@ class MainActivity : ComponentActivity() {
                                 sort = uiState.sort,
                                 onQueryChange = { viewModel.setQuery(it) },
                                 onSortChange = { viewModel.setSort(it) },
-                                onAppClick = { key -> backStack.add(AppDetailRoute(key)) },
+                                onAppClick = { key -> navigateToDetail(key) },
                                 onRulesClick = { backStack.add(RulesRoute) },
                                 onStatusClick = { backStack.add(StatusRoute) },
                                 onSettingsClick = { backStack.add(SettingsRoute) },
@@ -129,7 +159,9 @@ class MainActivity : ComponentActivity() {
                                 onSetLimiterOn = { viewModel.setLimiterOn(it) }
                             )
                         }
-                        entry<AppDetailRoute> { route ->
+                        entry<AppDetailRoute>(
+                            metadata = ListDetailSceneStrategy.detailPane()
+                        ) { route ->
                             AppDetailScreen(
                                 key = route.key,
                                 snapshot = uiState.snapshot,
@@ -142,10 +174,16 @@ class MainActivity : ComponentActivity() {
                                 onResetTotals = { viewModel.resetTotals(route.key) }
                             )
                         }
-                        entry<RulesRoute> {
+                        entry<RulesRoute>(
+                            metadata = ListDetailSceneStrategy.listPane(
+                                detailPlaceholder = {
+                                    EmptyDetailPlaceholder()
+                                }
+                            )
+                        ) {
                             RulesScreen(
                                 rules = uiState.rules,
-                                onRuleClick = { key -> backStack.add(AppDetailRoute(key)) },
+                                onRuleClick = { key -> navigateToDetail(key) },
                                 onClear = { key -> viewModel.clearRules(key) },
                                 onBack = { backStack.removeLastOrNull() }
                             )
@@ -176,5 +214,27 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         (application as NetWardenApp).core.save()
+    }
+}
+
+@Composable
+fun EmptyDetailPlaceholder(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = stringResource(R.string.detail_placeholder_select_app),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 900)
+@Composable
+private fun ListDetailPlaceholderPreview() {
+    NetWardenTheme {
+        EmptyDetailPlaceholder()
     }
 }

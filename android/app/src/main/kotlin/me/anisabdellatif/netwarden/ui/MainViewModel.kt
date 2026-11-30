@@ -134,7 +134,7 @@ class MainViewModel(
         val filteredUsage = if (pollData.snapshot?.vpnRunning == false && pollData.hasUsageAccess) {
             pollData.rawUsage.filter { row ->
                 if (appSettings.hideSystem) {
-                    val isSys = row.label == "System" || (row.packageName != null && device.isSystemApp(row.packageName))
+                    val isSys = row.packageName == null || device.isSystemApp(row.packageName)
                     !isSys
                 } else {
                     true

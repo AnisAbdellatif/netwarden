@@ -56,7 +56,7 @@ class NetWardenVpnService : VpnService() {
     private fun buildNotification(contentText: String? = null): Notification {
         val builder = NotificationCompat.Builder(this, NetWardenApp.NOTIFICATION_CHANNEL_VPN)
             .setSmallIcon(R.drawable.ic_stat_vpn)
-            .setContentTitle("NetWarden is monitoring traffic")
+            .setContentTitle(getString(R.string.notification_monitoring_title))
             .setContentIntent(
                 PendingIntent.getActivity(
                     this,
@@ -69,7 +69,7 @@ class NetWardenVpnService : VpnService() {
             )
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                "Stop",
+                getString(R.string.notification_action_stop),
                 PendingIntent.getService(
                     this,
                     1,
@@ -222,7 +222,7 @@ class NetWardenVpnService : VpnService() {
 
     private fun establishTunnel(dnsServers: List<InetAddress>): ParcelFileDescriptor? {
         val builder = Builder()
-            .setSession("NetWarden")
+            .setSession(getString(R.string.app_name))
             .addAddress("10.111.222.1", 30)
             .addRoute("0.0.0.0", 0)
             .setMtu(1500)

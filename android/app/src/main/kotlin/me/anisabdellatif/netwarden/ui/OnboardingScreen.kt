@@ -27,8 +27,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.ui.theme.NetWardenTheme
 
 @Composable
@@ -39,13 +41,13 @@ fun OnboardingScreen(onContinue: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {
                 Button(
                     onClick = onContinue,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Continue")
+                    Text(stringResource(R.string.onboarding_continue))
                 }
             }
         }
@@ -58,33 +60,33 @@ fun OnboardingScreen(onContinue: () -> Unit) {
                 .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
             Text(
-                text = "Welcome to NetWarden",
+                text = stringResource(R.string.onboarding_title),
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(bottom = 24.dp, top = 8.dp)
             )
 
             OnboardingSection(
                 icon = Icons.Default.Build,
-                heading = "How it works",
-                body = "NetWarden runs a local VPN on this phone. Apps' traffic passes through it so NetWarden can count, block and limit it per app."
+                heading = stringResource(R.string.onboarding_how_it_works_title),
+                body = stringResource(R.string.onboarding_how_it_works_body)
             )
             Spacer(modifier = Modifier.height(20.dp))
             OnboardingSection(
                 icon = Icons.Default.Lock,
-                heading = "Stays on your phone",
-                body = "No server is involved. Traffic goes straight to where the app sent it, and nothing is collected or uploaded."
+                heading = stringResource(R.string.onboarding_privacy_title),
+                body = stringResource(R.string.onboarding_privacy_body)
             )
             Spacer(modifier = Modifier.height(20.dp))
             OnboardingSection(
                 icon = Icons.Default.Warning,
-                heading = "One VPN at a time",
-                body = "Android runs one VPN at a time. While NetWarden is on, another VPN app (or a VPN-based ad blocker) can't run, and starting one stops NetWarden."
+                heading = stringResource(R.string.onboarding_single_vpn_title),
+                body = stringResource(R.string.onboarding_single_vpn_body)
             )
             Spacer(modifier = Modifier.height(20.dp))
             OnboardingSection(
                 icon = Icons.Default.Notifications,
-                heading = "Permissions",
-                body = "Android will ask you to allow the VPN connection. Notifications show the live rates; usage access (optional, in Settings) shows today's usage while the VPN is off."
+                heading = stringResource(R.string.onboarding_permissions_title),
+                body = stringResource(R.string.onboarding_permissions_body)
             )
             Spacer(modifier = Modifier.height(16.dp))
         }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,9 +53,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.stats.UsageRow
 import uniffi.netandroid.AppRow
 import uniffi.netandroid.Feature
@@ -90,11 +96,11 @@ fun AppsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("NetWarden", style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
                         val down = formatRate(snapshot?.rateDown ?: 0.0)
                         val up = formatRate(snapshot?.rateUp ?: 0.0)
                         Text(
-                            "↓ $down ↑ $up",
+                            stringResource(R.string.apps_traffic_rates, down, up),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -104,19 +110,19 @@ fun AppsScreen(
                     IconButton(onClick = onRulesClick) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.List,
-                            contentDescription = "Rules"
+                            contentDescription = stringResource(R.string.apps_cd_rules)
                         )
                     }
                     IconButton(onClick = onStatusClick) {
                         Icon(
                             imageVector = Icons.Default.Info,
-                            contentDescription = "Status"
+                            contentDescription = stringResource(R.string.apps_cd_status)
                         )
                     }
                     IconButton(onClick = onSettingsClick) {
                         Icon(
                             imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings"
+                            contentDescription = stringResource(R.string.apps_cd_settings)
                         )
                     }
                 }
@@ -153,14 +159,14 @@ fun AppsScreen(
                         OutlinedTextField(
                             value = query,
                             onValueChange = onQueryChange,
-                            placeholder = { Text("Search apps") },
+                            placeholder = { Text(stringResource(R.string.apps_search_placeholder)) },
                             leadingIcon = {
-                                Icon(Icons.Default.Search, contentDescription = "Search")
+                                Icon(Icons.Default.Search, contentDescription = stringResource(R.string.apps_cd_search))
                             },
                             trailingIcon = if (query.isNotEmpty()) {
                                 {
                                     IconButton(onClick = { onQueryChange("") }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Clear")
+                                        Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.apps_cd_clear))
                                     }
                                 }
                             } else null,
@@ -173,9 +179,9 @@ fun AppsScreen(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         val sortOptions = listOf(
-                            AppSort.Rate to "Rate",
-                            AppSort.Total to "Total",
-                            AppSort.Name to "Name"
+                            AppSort.Rate to stringResource(R.string.apps_sort_rate),
+                            AppSort.Total to stringResource(R.string.apps_sort_total),
+                            AppSort.Name to stringResource(R.string.apps_sort_name)
                         )
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                             sortOptions.forEachIndexed { index, (s, label) ->
@@ -193,7 +199,7 @@ fun AppsScreen(
                 if (visibleApps.isEmpty()) {
                     item {
                         Text(
-                            text = if (query.trim().isNotEmpty()) "No apps match" else "No traffic yet.",
+                            text = if (query.trim().isNotEmpty()) stringResource(R.string.apps_empty_matching) else stringResource(R.string.apps_empty_traffic),
                             modifier = Modifier.padding(16.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -224,7 +230,7 @@ fun AppsScreen(
                 if (hasUsageAccess) {
                     item {
                         Text(
-                            text = "Today (from Android's usage statistics)",
+                            text = stringResource(R.string.apps_usage_section_title),
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
                         )
@@ -233,7 +239,7 @@ fun AppsScreen(
                     if (usage.isEmpty()) {
                         item {
                             Text(
-                                text = "No usage recorded today.",
+                                text = stringResource(R.string.apps_usage_empty),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp)
@@ -267,12 +273,12 @@ fun AppsScreen(
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
-                                    text = "See today's usage while the VPN is off",
+                                    text = stringResource(R.string.apps_usage_permission_title),
                                     style = MaterialTheme.typography.titleMedium
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Button(onClick = onOpenUsageAccess) {
-                                    Text("Grant usage access")
+                                    Text(stringResource(R.string.apps_usage_permission_button))
                                 }
                             }
                         }
@@ -304,41 +310,64 @@ private fun StatusCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (vpnRunning) "VPN on" else "VPN off",
+                    text = if (vpnRunning) stringResource(R.string.apps_vpn_on) else stringResource(R.string.apps_vpn_off),
                     style = MaterialTheme.typography.titleMedium
                 )
                 Button(onClick = if (vpnRunning) onStopVpn else onStartVpn) {
-                    Text(if (vpnRunning) "Stop" else "Start")
+                    Text(if (vpnRunning) stringResource(R.string.apps_vpn_stop) else stringResource(R.string.apps_vpn_start))
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            Text("Monitor: ${formatFeature(snapshot?.monitor)}", style = MaterialTheme.typography.bodyMedium)
-            Text("Blocker: ${formatFeature(snapshot?.firewall)}", style = MaterialTheme.typography.bodyMedium)
-            Text("Limiter: ${formatFeature(snapshot?.limiter)}", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.apps_feature_monitor, formatFeature(snapshot?.monitor)),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                stringResource(R.string.apps_feature_blocker, formatFeature(snapshot?.firewall)),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                stringResource(R.string.apps_feature_limiter, formatFeature(snapshot?.limiter)),
+                style = MaterialTheme.typography.bodyMedium
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = snapshot?.blockerOn == true,
+                        role = Role.Switch,
+                        onValueChange = onSetBlockerOn
+                    )
+                    .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Blocker", style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.apps_blocker_switch), style = MaterialTheme.typography.bodyLarge)
                 Switch(
                     checked = snapshot?.blockerOn == true,
-                    onCheckedChange = onSetBlockerOn
+                    onCheckedChange = null
                 )
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = snapshot?.limiterOn == true,
+                        role = Role.Switch,
+                        onValueChange = onSetLimiterOn
+                    )
+                    .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Limiter", style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.apps_limiter_switch), style = MaterialTheme.typography.bodyLarge)
                 Switch(
                     checked = snapshot?.limiterOn == true,
-                    onCheckedChange = onSetLimiterOn
+                    onCheckedChange = null
                 )
             }
 
@@ -366,7 +395,7 @@ private fun StatusCard(
                         shape = SegmentedButtonDefaults.itemShape(index = index, count = ranges.size),
                         onClick = { rangeMinutes = minutes },
                         selected = rangeMinutes == minutes,
-                        label = { Text("$minutes min") }
+                        label = { Text(stringResource(R.string.common_range_minutes, minutes)) }
                     )
                 }
             }
@@ -374,12 +403,13 @@ private fun StatusCard(
     }
 }
 
+@Composable
 private fun formatFeature(feature: Feature?): String = when (feature) {
-    is Feature.Active -> "Active"
-    is Feature.Idle -> "Idle"
-    is Feature.NeedsAdmin -> "Needs Admin"
-    is Feature.Unavailable -> feature.reason
-    null -> "Unavailable"
+    is Feature.Active -> stringResource(R.string.apps_feature_active)
+    is Feature.Idle -> stringResource(R.string.apps_feature_idle)
+    is Feature.NeedsAdmin -> stringResource(R.string.apps_feature_needs_admin)
+    is Feature.Unavailable -> feature.reason.ifEmpty { stringResource(R.string.apps_feature_unavailable) }
+    null -> stringResource(R.string.apps_feature_unavailable)
 }
 
 @Composable
@@ -388,9 +418,30 @@ private fun AppRowItem(
     icon: ImageBitmap?,
     onClick: () -> Unit
 ) {
+    val downRate = formatRate(app.rateDown)
+    val upRate = formatRate(app.rateUp)
+    val total = formatBytes((app.totalDown + app.totalUp).toDouble())
+    val blockedText = stringResource(R.string.apps_badge_blocked)
+    val limitedText = stringResource(R.string.apps_badge_limited)
+
+    val rowDescription = buildString {
+        append(stringResource(R.string.apps_row_content_description, app.name, downRate, upRate, total))
+        if (app.blocked) {
+            append(", ")
+            append(blockedText)
+        }
+        if (app.limitDown != null || app.limitUp != null) {
+            append(", ")
+            append(limitedText)
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = rowDescription
+            }
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -398,7 +449,7 @@ private fun AppRowItem(
         if (icon != null) {
             Image(
                 bitmap = icon,
-                contentDescription = "${app.name} icon",
+                contentDescription = null,
                 modifier = Modifier.size(48.dp)
             )
         } else {
@@ -424,11 +475,8 @@ private fun AppRowItem(
                 text = app.name,
                 style = MaterialTheme.typography.bodyLarge
             )
-            val downRate = formatRate(app.rateDown)
-            val upRate = formatRate(app.rateUp)
-            val total = formatBytes((app.totalDown + app.totalUp).toDouble())
             Text(
-                text = "↓ $downRate ↑ $upRate · total $total",
+                text = stringResource(R.string.apps_row_rates, downRate, upRate, total),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -439,14 +487,14 @@ private fun AppRowItem(
             Column(horizontalAlignment = Alignment.End) {
                 if (app.blocked) {
                     Text(
-                        text = "Blocked",
+                        text = blockedText,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
                 if (app.limitDown != null || app.limitUp != null) {
                     Text(
-                        text = "Limited",
+                        text = limitedText,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -470,7 +518,7 @@ private fun UsageRowItem(
         if (icon != null) {
             Image(
                 bitmap = icon,
-                contentDescription = "${row.label} icon",
+                contentDescription = null,
                 modifier = Modifier.size(48.dp)
             )
         } else {
@@ -499,7 +547,7 @@ private fun UsageRowItem(
             val rx = formatBytes(row.rxBytes.toDouble())
             val tx = formatBytes(row.txBytes.toDouble())
             Text(
-                text = "↓ $rx ↑ $tx",
+                text = stringResource(R.string.apps_usage_rates, rx, tx),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

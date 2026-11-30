@@ -85,25 +85,26 @@ object UsageStatsReader {
 
         val uids = (rxTotals.keys + txTotals.keys).toSet()
         val pm = ctx.packageManager
+        val systemLabel = ctx.getString(me.anisabdellatif.netwarden.R.string.common_system)
         return uids.map { uid ->
-            val (pkg, label) = resolveAppInfo(pm, uid)
+            val (pkg, label) = resolveAppInfo(pm, uid, systemLabel)
             val rx = rxTotals[uid] ?: 0L
             val tx = txTotals[uid] ?: 0L
             UsageRow(uid = uid, packageName = pkg, label = label, rxBytes = rx, txBytes = tx)
         }.sortedByDescending { it.rxBytes + it.txBytes }
     }
 
-    private fun resolveAppInfo(pm: PackageManager, uid: Int): Pair<String?, String> {
+    private fun resolveAppInfo(pm: PackageManager, uid: Int, systemLabel: String): Pair<String?, String> {
         if (uid == 0 || uid == 1000) {
-            return Pair(null, "System")
+            return Pair(null, systemLabel)
         }
-        val pkg = pm.getPackagesForUid(uid)?.firstOrNull() ?: return Pair(null, "System")
+        val pkg = pm.getPackagesForUid(uid)?.firstOrNull() ?: return Pair(null, systemLabel)
         return try {
             val appInfo = pm.getApplicationInfo(pkg, 0)
             val label = pm.getApplicationLabel(appInfo).toString()
             Pair(pkg, label)
         } catch (_: PackageManager.NameNotFoundException) {
-            Pair(null, "System")
+            Pair(null, systemLabel)
         }
     }
 }

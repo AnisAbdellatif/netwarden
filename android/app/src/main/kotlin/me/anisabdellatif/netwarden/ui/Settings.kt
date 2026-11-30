@@ -1,6 +1,7 @@
 package me.anisabdellatif.netwarden.ui
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,18 +38,18 @@ class SettingsStore(context: Context) : SettingsRepository {
     }
 
     override fun setBits(bits: Boolean) {
-        prefs.edit().putBoolean(KEY_BITS, bits).apply()
+        prefs.edit { putBoolean(KEY_BITS, bits) }
         setUnitsBits(bits)
         _settings.update { it.copy(bits = bits) }
     }
 
     override fun setHideSystem(hide: Boolean) {
-        prefs.edit().putBoolean(KEY_HIDE_SYSTEM, hide).apply()
+        prefs.edit { putBoolean(KEY_HIDE_SYSTEM, hide) }
         _settings.update { it.copy(hideSystem = hide) }
     }
 
     override fun setOnboarded(done: Boolean) {
-        prefs.edit().putBoolean(KEY_ONBOARDED, done).apply()
+        prefs.edit { putBoolean(KEY_ONBOARDED, done) }
         _settings.update { it.copy(onboarded = done) }
     }
 

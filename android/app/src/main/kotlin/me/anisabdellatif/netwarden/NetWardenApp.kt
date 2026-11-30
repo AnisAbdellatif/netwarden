@@ -15,10 +15,10 @@ class NetWardenApp : Application() {
         super.onCreate()
         val channel = NotificationChannel(
             NOTIFICATION_CHANNEL_VPN,
-            "NetWarden VPN",
+            getString(R.string.notification_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Ongoing NetWarden VPN service status"
+            description = getString(R.string.notification_channel_description)
         }
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.createNotificationChannel(channel)

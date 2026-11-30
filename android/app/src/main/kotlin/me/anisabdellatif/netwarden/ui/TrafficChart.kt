@@ -20,9 +20,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import me.anisabdellatif.netwarden.R
 import uniffi.netandroid.RatePoint
 import uniffi.netandroid.formatRate
 
@@ -40,10 +42,15 @@ fun TrafficChart(
     val primaryColor = MaterialTheme.colorScheme.primary
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val baselineColor = MaterialTheme.colorScheme.outlineVariant
+    val chartDescription = stringResource(
+        R.string.chart_content_description,
+        rangeMinutes,
+        formatRate(max.toDouble())
+    )
 
     Column(
         modifier = modifier.semantics {
-            contentDescription = "Traffic in the last $rangeMinutes minutes, peak ${formatRate(max.toDouble())}"
+            contentDescription = chartDescription
         }
     ) {
         Box(
@@ -128,12 +135,12 @@ fun TrafficChart(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "↓ download",
+                text = stringResource(R.string.chart_legend_download),
                 style = MaterialTheme.typography.labelSmall,
                 color = primaryColor
             )
             Text(
-                text = "↑ upload",
+                text = stringResource(R.string.chart_legend_upload),
                 style = MaterialTheme.typography.labelSmall,
                 color = tertiaryColor
             )

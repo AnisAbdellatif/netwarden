@@ -1,3 +1,136 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Common -->
     <string name="app_name">NetWarden</string>
+    <string name="common_system">System</string>
+    <string name="common_cd_back">Back</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_range_minutes">%1$d min</string>
+
+    <!-- Notification & Service -->
+    <string name="notification_monitoring_title">NetWarden is monitoring traffic</string>
+    <string name="notification_action_stop">Stop</string>
+    <string name="notification_channel_name">NetWarden VPN</string>
+    <string name="notification_channel_description">Ongoing NetWarden VPN service status</string>
+    <string name="notification_revoked_title">NetWarden stopped</string>
+    <string name="notification_revoked_text">Another VPN app took over, or VPN permission was revoked. Android runs one VPN at a time.</string>
+
+    <!-- Apps Screen -->
+    <string name="apps_traffic_rates">↓ %1$s ↑ %2$s</string>
+    <string name="apps_cd_rules">Rules</string>
+    <string name="apps_cd_status">Status</string>
+    <string name="apps_cd_settings">Settings</string>
+    <string name="apps_cd_search">Search</string>
+    <string name="apps_cd_clear">Clear</string>
+    <string name="apps_search_placeholder">Search apps</string>
+    <string name="apps_vpn_on">VPN on</string>
+    <string name="apps_vpn_off">VPN off</string>
+    <string name="apps_vpn_start">Start</string>
+    <string name="apps_vpn_stop">Stop</string>
+    <string name="apps_feature_monitor">Monitor: %1$s</string>
+    <string name="apps_feature_blocker">Blocker: %1$s</string>
+    <string name="apps_feature_limiter">Limiter: %1$s</string>
+    <string name="apps_feature_active">Active</string>
+    <string name="apps_feature_idle">Idle</string>
+    <string name="apps_feature_needs_admin">Needs Admin</string>
+    <string name="apps_feature_unavailable">Unavailable</string>
+    <string name="apps_blocker_switch">Blocker</string>
+    <string name="apps_limiter_switch">Limiter</string>
+    <string name="apps_sort_rate">Rate</string>
+    <string name="apps_sort_total">Total</string>
+    <string name="apps_sort_name">Name</string>
+    <string name="apps_empty_matching">No apps match</string>
+    <string name="apps_empty_traffic">No traffic yet.</string>
+    <string name="apps_badge_blocked">Blocked</string>
+    <string name="apps_badge_limited">Limited</string>
+    <string name="apps_row_rates">↓ %1$s ↑ %2$s · total %3$s</string>
+    <string name="apps_row_content_description">%1$s, download %2$s, upload %3$s, total %4$s</string>
+    <string name="apps_usage_section_title">Today (from Android\'s usage statistics)</string>
+    <string name="apps_usage_empty">No usage recorded today.</string>
+    <string name="apps_usage_rates">↓ %1$s ↑ %2$s</string>
+    <string name="apps_usage_permission_title">See today\'s usage while the VPN is off</string>
+    <string name="apps_usage_permission_button">Grant usage access</string>
+
+    <!-- Detail Screen -->
+    <string name="detail_package">Package: %1$s</string>
+    <string name="detail_rates_totals">Rates: ↓ %1$s ↑ %2$s\nTotals: ↓ %3$s ↑ %4$s</string>
+    <plurals name="detail_connections_count">
+        <item quantity="one">%1$d connection</item>
+        <item quantity="other">Connections (%1$d)</item>
+    </plurals>
+    <string name="detail_connections_none">None</string>
+    <string name="detail_connections_listening">listening</string>
+    <string name="detail_connections_more" tools:ignore="PluralsCandidate">+%1$d more</string>
+    <string name="detail_block_internet">Block internet</string>
+    <string name="detail_blocker_off_notice">Blocker is off: rules are saved but not applied</string>
+    <string name="detail_download_limit">Download limit</string>
+    <string name="detail_upload_limit">Upload limit</string>
+    <string name="detail_limiter_off_notice">Limiter is off: rules are saved but not applied</string>
+    <string name="detail_reset_totals">Reset totals</string>
+    <string name="detail_limit_rate_label">Rate</string>
+    <string name="detail_limit_rate_error">Use e.g. 500KB or 2MB</string>
+    <string name="detail_limit_apply">Apply</string>
+    <string name="detail_placeholder_select_app">Select an app</string>
+
+    <!-- Rules Screen -->
+    <string name="rules_title">Rules</string>
+    <string name="rules_empty">No rules yet. Open an app to block it or limit its speed.</string>
+    <string name="rules_badge_blocked">Blocked</string>
+    <string name="rules_limit_down">↓ ≤ %1$s</string>
+    <string name="rules_limit_up">↑ ≤ %1$s</string>
+    <string name="rules_cd_delete">Remove rules for %1$s</string>
+    <string name="rules_dialog_title">Remove rules</string>
+    <string name="rules_dialog_message">Remove all rules for %1$s?</string>
+    <string name="rules_dialog_confirm">Remove</string>
+
+    <!-- Status Screen -->
+    <string name="status_title">Status</string>
+    <string name="status_vpn_label">VPN</string>
+    <string name="status_vpn_on">On</string>
+    <string name="status_vpn_off">Off</string>
+    <string name="status_feature_monitor">Monitor</string>
+    <string name="status_feature_blocker">Blocker</string>
+    <string name="status_feature_limiter">Limiter</string>
+    <string name="status_feature_active">Active</string>
+    <string name="status_feature_idle">Idle: nothing to do</string>
+    <string name="status_feature_needs_admin">Needs admin</string>
+    <string name="status_feature_unavailable">Unavailable</string>
+    <string name="status_blocker_switch_status">Blocker switch: %1$s</string>
+    <string name="status_limiter_switch_status">Limiter switch: %1$s</string>
+    <string name="status_switch_on">on</string>
+    <string name="status_switch_off">off</string>
+    <string name="status_traffic_title">Traffic</string>
+    <string name="status_traffic_internet">Internet</string>
+    <string name="status_traffic_local">Local network</string>
+    <string name="status_traffic_rates">↓ %1$s ↑ %2$s</string>
+    <string name="status_last_error_title">Last error</string>
+    <string name="status_version">Version %1$s</string>
+    <string name="status_version_unknown">Unknown</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_bits_title">Show speeds in bits</string>
+    <string name="settings_bits_desc">Mb/s instead of MB/s</string>
+    <string name="settings_hide_system_title">Hide system apps</string>
+    <string name="settings_hide_system_desc">System services and apps without a launcher entry</string>
+    <string name="settings_usage_access_title">Usage access</string>
+    <string name="settings_usage_access_granted">Granted: today\'s usage shows while the VPN is off</string>
+    <string name="settings_usage_access_not_granted">Not granted: tap to allow in Android settings</string>
+    <string name="settings_how_it_works_title">How NetWarden works</string>
+
+    <!-- Onboarding Screen -->
+    <string name="onboarding_continue">Continue</string>
+    <string name="onboarding_title">Welcome to NetWarden</string>
+    <string name="onboarding_how_it_works_title">How it works</string>
+    <string name="onboarding_how_it_works_body">NetWarden runs a local VPN on this phone. Apps\' traffic passes through it so NetWarden can count, block and limit it per app.</string>
+    <string name="onboarding_privacy_title">Stays on your phone</string>
+    <string name="onboarding_privacy_body">No server is involved. Traffic goes straight to where the app sent it, and nothing is collected or uploaded.</string>
+    <string name="onboarding_single_vpn_title">One VPN at a time</string>
+    <string name="onboarding_single_vpn_body">Android runs one VPN at a time. While NetWarden is on, another VPN app (or a VPN-based ad blocker) can\'t run, and starting one stops NetWarden.</string>
+    <string name="onboarding_permissions_title">Permissions</string>
+    <string name="onboarding_permissions_body">Android will ask you to allow the VPN connection. Notifications show the live rates; usage access (optional, in Settings) shows today\'s usage while the VPN is off.</string>
+
+    <!-- Chart -->
+    <string name="chart_content_description" tools:ignore="PluralsCandidate">Traffic in the last %1$d minutes, peak %2$s</string>
+    <string name="chart_legend_download">↓ download</string>
+    <string name="chart_legend_upload">↑ upload</string>
 </resources>

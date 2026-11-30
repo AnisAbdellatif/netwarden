@@ -38,8 +38,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import me.anisabdellatif.netwarden.R
 import uniffi.netandroid.RuleRow
 import uniffi.netandroid.formatRate
 
@@ -61,12 +63,12 @@ fun RulesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Rules") },
+                title = { Text(stringResource(R.string.rules_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = stringResource(R.string.common_cd_back)
                         )
                     }
                 }
@@ -82,7 +84,7 @@ fun RulesScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "No rules yet. Open an app to block it or limit its speed.",
+                    text = stringResource(R.string.rules_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -105,11 +107,14 @@ fun RulesScreen(
                         }
                     }
 
-                    val parts = remember(rule.blocked, rule.limitDown, rule.limitUp) {
+                    val blockedText = stringResource(R.string.rules_badge_blocked)
+                    val limitDownPattern = stringResource(R.string.rules_limit_down)
+                    val limitUpPattern = stringResource(R.string.rules_limit_up)
+                    val parts = remember(rule.blocked, rule.limitDown, rule.limitUp, blockedText, limitDownPattern, limitUpPattern) {
                         val list = mutableListOf<String>()
-                        if (rule.blocked) list.add("Blocked")
-                        rule.limitDown?.let { list.add("↓ ≤ ${formatRate(it.toDouble())}") }
-                        rule.limitUp?.let { list.add("↑ ≤ ${formatRate(it.toDouble())}") }
+                        if (rule.blocked) list.add(blockedText)
+                        rule.limitDown?.let { list.add(limitDownPattern.format(formatRate(it.toDouble()))) }
+                        rule.limitUp?.let { list.add(limitUpPattern.format(formatRate(it.toDouble()))) }
                         list.joinToString(" · ")
                     }
 
@@ -123,7 +128,7 @@ fun RulesScreen(
                         if (icon != null) {
                             Image(
                                 bitmap = icon,
-                                contentDescription = "${rule.name} icon",
+                                contentDescription = null,
                                 modifier = Modifier.size(48.dp)
                             )
                         } else {
@@ -163,7 +168,7 @@ fun RulesScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Remove rules for ${rule.name}"
+                                contentDescription = stringResource(R.string.rules_cd_delete, rule.name)
                             )
                         }
                     }
@@ -175,8 +180,8 @@ fun RulesScreen(
     ruleToClear?.let { rule ->
         AlertDialog(
             onDismissRequest = { ruleToClear = null },
-            title = { Text("Remove rules") },
-            text = { Text("Remove all rules for ${rule.name}?") },
+            title = { Text(stringResource(R.string.rules_dialog_title)) },
+            text = { Text(stringResource(R.string.rules_dialog_message, rule.name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -184,12 +189,12 @@ fun RulesScreen(
                         ruleToClear = null
                     }
                 ) {
-                    Text("Remove")
+                    Text(stringResource(R.string.rules_dialog_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { ruleToClear = null }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
