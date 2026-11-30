@@ -1,0 +1,169 @@
+package me.anisabdellatif.netwarden.ui
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import me.anisabdellatif.netwarden.stats.UsageRow
+import uniffi.netandroid.AppRow
+import uniffi.netandroid.Connection
+import uniffi.netandroid.Direction
+import uniffi.netandroid.Feature
+import uniffi.netandroid.NetCoreInterface
+import uniffi.netandroid.RatePoint
+import uniffi.netandroid.RuleRow
+import uniffi.netandroid.Snapshot
+
+class FakeNetCore(
+    var currentSnapshot: Snapshot = createSnapshot(),
+    var rulesList: List<RuleRow> = emptyList(),
+    var histories: MutableMap<String?, List<RatePoint>> = mutableMapOf(),
+    var connectionsMap: MutableMap<String, List<Connection>> = mutableMapOf()
+) : NetCoreInterface {
+    data class SetBlockedCall(val key: String, val blocked: Boolean)
+    data class SetLimitCall(val key: String, val dir: Direction, val bytesPerSec: UInt?)
+
+    val setBlockedCalls = mutableListOf<SetBlockedCall>()
+    val setLimitCalls = mutableListOf<SetLimitCall>()
+    val clearRulesCalls = mutableListOf<String>()
+    val setBlockerOnCalls = mutableListOf<Boolean>()
+    val setLimiterOnCalls = mutableListOf<Boolean>()
+    val resetTotalsCalls = mutableListOf<String?>()
+    val startVpnCalls = mutableListOf<Int>()
+    var stopVpnCalls = 0
+    var saveCalls = 0
+
+    override fun snapshot(): Snapshot = currentSnapshot
+
+    override fun rules(): List<RuleRow> = rulesList
+
+    override fun history(key: String?): List<RatePoint> = histories[key].orEmpty()
+
+    override fun connections(key: String): List<Connection> = connectionsMap[key].orEmpty()
+
+    override fun setBlocked(key: String, blocked: Boolean) {
+        setBlockedCalls.add(SetBlockedCall(key, blocked))
+        currentSnapshot = currentSnapshot.copy(
+            apps = currentSnapshot.apps.map {
+                if (it.key == key) it.copy(blocked = blocked) else it
+            }
+        )
+    }
+
+    override fun setLimit(key: String, dir: Direction, bytesPerSec: UInt?) {
+        setLimitCalls.add(SetLimitCall(key, dir, bytesPerSec))
+        currentSnapshot = currentSnapshot.copy(
+            apps = currentSnapshot.apps.map {
+                if (it.key == key) {
+                    when (dir) {
+                        Direction.DOWN -> it.copy(limitDown = bytesPerSec)
+                        Direction.UP -> it.copy(limitUp = bytesPerSec)
+                        Direction.BOTH -> it.copy(limitDown = bytesPerSec, limitUp = bytesPerSec)
+                    }
+                } else it
+            }
+        )
+    }
+
+    override fun setBlockerOn(on: Boolean) {
+        setBlockerOnCalls.add(on)
+        currentSnapshot = currentSnapshot.copy(blockerOn = on)
+    }
+
+    override fun setLimiterOn(on: Boolean) {
+        setLimiterOnCalls.add(on)
+        currentSnapshot = currentSnapshot.copy(limiterOn = on)
+    }
+
+    override fun clearRules(key: String) {
+        clearRulesCalls.add(key)
+        currentSnapshot = currentSnapshot.copy(
+            apps = currentSnapshot.apps.map {
+                if (it.key == key) it.copy(blocked = false, limitDown = null, limitUp = null) else it
+            }
+        )
+        rulesList = rulesList.filter { it.key != key }
+    }
+
+    override fun resetTotals(key: String?) {
+        resetTotalsCalls.add(key)
+        currentSnapshot = currentSnapshot.copy(
+            apps = currentSnapshot.apps.map {
+                if (key == null || it.key == key) it.copy(totalDown = 0uL, totalUp = 0uL) else it
+            }
+        )
+    }
+
+    override fun save() {
+        saveCalls++
+    }
+
+    override fun startVpn(fd: Int) {
+        startVpnCalls.add(fd)
+        currentSnapshot = currentSnapshot.copy(vpnRunning = true)
+    }
+
+    override fun stopVpn() {
+        stopVpnCalls++
+        currentSnapshot = currentSnapshot.copy(vpnRunning = false)
+    }
+
+    companion object {
+        fun createSnapshot(
+            apps: List<AppRow> = emptyList(),
+            vpnRunning: Boolean = false,
+            blockerOn: Boolean = false,
+            limiterOn: Boolean = false
+        ) = Snapshot(
+            apps = apps,
+            rateDown = 0.0,
+            rateUp = 0.0,
+            vpnRunning = vpnRunning,
+            monitor = Feature.Idle,
+            firewall = Feature.Idle,
+            limiter = Feature.Idle,
+            blockerOn = blockerOn,
+            limiterOn = limiterOn,
+            lastError = null,
+            internetDown = 0.0,
+            internetUp = 0.0,
+            localDown = 0.0,
+            localUp = 0.0
+        )
+    }
+}
+
+class FakeSettings(
+    initial: AppSettings = AppSettings()
+) : SettingsRepository {
+    private val _settings = MutableStateFlow(initial)
+    override val settings: StateFlow<AppSettings> = _settings
+
+    override fun setBits(bits: Boolean) {
+        _settings.update { it.copy(bits = bits) }
+    }
+
+    override fun setHideSystem(hide: Boolean) {
+        _settings.update { it.copy(hideSystem = hide) }
+    }
+
+    override fun setOnboarded(done: Boolean) {
+        _settings.update { it.copy(onboarded = done) }
+    }
+}
+
+class FakeDeviceInfo(
+    var systemPackages: Set<String> = emptySet(),
+    var usageAccessGranted: Boolean = false,
+    var usageRows: List<UsageRow> = emptyList()
+) : DeviceInfo {
+    override fun isSystemApp(packageName: String): Boolean {
+        if (packageName == "system" || packageName.startsWith("uid:")) {
+            return true
+        }
+        return systemPackages.contains(packageName)
+    }
+
+    override fun hasUsageAccess(): Boolean = usageAccessGranted
+
+    override fun usageToday(): List<UsageRow> = usageRows
+}

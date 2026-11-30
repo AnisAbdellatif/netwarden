@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +53,9 @@ private data class PollData(
 class MainViewModel(
     private val core: NetCoreInterface,
     private val settings: SettingsRepository,
-    private val device: DeviceInfo
+    private val device: DeviceInfo,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val clock: () -> Long = { SystemClock.elapsedRealtime() }
 ) : ViewModel() {
     private val refreshTrigger = Channel<Unit>(Channel.CONFLATED)
     private val queryFlow = MutableStateFlow("")
@@ -62,19 +65,19 @@ class MainViewModel(
     private var lastUsageTime = 0L
     private var cachedUsage: List<UsageRow> = emptyList()
 
-    private suspend fun fetchPollData(): PollData = withContext(Dispatchers.Default) {
+    private suspend fun fetchPollData(): PollData = withContext(dispatcher) {
         val snapshot = core.snapshot()
         val history = core.history(null)
         val rules = core.rules()
         val hasAccess = device.hasUsageAccess()
-        val now = SystemClock.elapsedRealtime()
+        val now = clock()
 
         val vpnOff = !snapshot.vpnRunning
         if (vpnOff && hasAccess) {
             if (forceUsageRefresh || (now - lastUsageTime >= 30_000L)) {
                 forceUsageRefresh = false
                 lastUsageTime = now
-                cachedUsage = withContext(Dispatchers.IO) {
+                cachedUsage = withContext(dispatcher) {
                     device.usageToday()
                 }
             }
@@ -186,51 +189,51 @@ class MainViewModel(
         refreshTrigger.trySend(Unit)
     }
 
-    suspend fun appHistory(key: String): List<RatePoint> = withContext(Dispatchers.Default) {
+    suspend fun appHistory(key: String): List<RatePoint> = withContext(dispatcher) {
         core.history(key)
     }
 
-    suspend fun connections(key: String): List<Connection> = withContext(Dispatchers.Default) {
+    suspend fun connections(key: String): List<Connection> = withContext(dispatcher) {
         core.connections(key)
     }
 
     fun setBlocked(key: String, blocked: Boolean) {
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch(dispatcher) {
             core.setBlocked(key, blocked)
             refreshTrigger.trySend(Unit)
         }
     }
 
     fun setLimit(key: String, dir: Direction, bytesPerSec: UInt?) {
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch(dispatcher) {
             core.setLimit(key, dir, bytesPerSec)
             refreshTrigger.trySend(Unit)
         }
     }
 
     fun setBlockerOn(on: Boolean) {
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch(dispatcher) {
             core.setBlockerOn(on)
             refreshTrigger.trySend(Unit)
         }
     }
 
     fun setLimiterOn(on: Boolean) {
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch(dispatcher) {
             core.setLimiterOn(on)
             refreshTrigger.trySend(Unit)
         }
     }
 
     fun clearRules(key: String) {
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch(dispatcher) {
             core.clearRules(key)
             refreshTrigger.trySend(Unit)
         }
     }
 
     fun resetTotals(key: String?) {
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch(dispatcher) {
             core.resetTotals(key)
             refreshTrigger.trySend(Unit)
         }
