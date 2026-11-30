@@ -4,10 +4,12 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import me.anisabdellatif.netwarden.ui.SettingsStore
 import uniffi.netandroid.NetCore
 
 class NetWardenApp : Application() {
     lateinit var core: NetCore
+    lateinit var settings: SettingsStore
 
     override fun onCreate() {
         super.onCreate()
@@ -22,6 +24,7 @@ class NetWardenApp : Application() {
         notificationManager.createNotificationChannel(channel)
 
         core = NetCore(filesDir.absolutePath, AndroidShim(this))
+        settings = SettingsStore(this)
     }
 
     companion object {

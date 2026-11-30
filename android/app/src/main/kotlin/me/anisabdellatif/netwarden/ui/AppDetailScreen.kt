@@ -1,7 +1,6 @@
 package me.anisabdellatif.netwarden.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,15 +22,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +46,7 @@ import kotlinx.coroutines.delay
 import uniffi.netandroid.Connection
 import uniffi.netandroid.Direction
 import uniffi.netandroid.RatePoint
+import uniffi.netandroid.RuleRow
 import uniffi.netandroid.Snapshot
 import uniffi.netandroid.formatBytes
 import uniffi.netandroid.formatRate
@@ -52,6 +57,7 @@ import uniffi.netandroid.parseRate
 fun AppDetailScreen(
     key: String,
     snapshot: Snapshot?,
+    rules: List<RuleRow> = emptyList(),
     loadHistory: suspend () -> List<RatePoint>,
     loadConnections: suspend () -> List<Connection>,
     onBack: () -> Unit,
@@ -60,34 +66,19 @@ fun AppDetailScreen(
     onResetTotals: () -> Unit
 ) {
     val app = snapshot?.apps?.firstOrNull { it.key == key }
+    val rule = rules.firstOrNull { it.key == key }
 
-    if (app == null) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text("App Details") },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back"
-                            )
-                        }
-                    }
-                )
-            }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("App not seen yet")
-            }
-        }
-        return
-    }
+    val name = app?.name ?: rule?.name ?: key
+    val packageName = app?.packageName ?: rule?.packageName ?: key
+    val rateDown = app?.rateDown ?: 0.0
+    val rateUp = app?.rateUp ?: 0.0
+    val totalDown = app?.totalDown ?: 0uL
+    val totalUp = app?.totalUp ?: 0uL
+    val blocked = app?.blocked ?: rule?.blocked ?: false
+    val limitDown = app?.limitDown ?: rule?.limitDown
+    val limitUp = app?.limitUp ?: rule?.limitUp
+
+    var rangeMinutes by rememberSaveable { mutableIntStateOf(10) }
 
     val history by produceState<List<RatePoint>>(initialValue = emptyList(), key) {
         while (true) {
@@ -105,7 +96,7 @@ fun AppDetailScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(app.name) },
+                title = { Text(name) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -124,18 +115,32 @@ fun AppDetailScreen(
                 .padding(innerPadding)
                 .padding(16.dp)
         ) {
-            Text("Package: ${app.packageName}", style = MaterialTheme.typography.bodyMedium)
+            Text("Package: $packageName", style = MaterialTheme.typography.bodyMedium)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                "Rates: ↓ ${formatRate(app.rateDown)} ↑ ${formatRate(app.rateUp)}\nTotals: ↓ ${formatBytes(app.totalDown.toDouble())} ↑ ${formatBytes(app.totalUp.toDouble())}",
+                "Rates: ↓ ${formatRate(rateDown)} ↑ ${formatRate(rateUp)}\nTotals: ↓ ${formatBytes(totalDown.toDouble())} ↑ ${formatBytes(totalUp.toDouble())}",
                 style = MaterialTheme.typography.bodyMedium
             )
 
             Spacer(modifier = Modifier.height(16.dp))
             TrafficChart(
                 points = history,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                rangeMinutes = rangeMinutes
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            val ranges = listOf(2, 10, 20)
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ranges.forEachIndexed { index, minutes ->
+                    SegmentedButton(
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = ranges.size),
+                        onClick = { rangeMinutes = minutes },
+                        selected = rangeMinutes == minutes,
+                        label = { Text("$minutes min") }
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
             Text(
@@ -177,11 +182,11 @@ fun AppDetailScreen(
             ) {
                 Text("Block internet", style = MaterialTheme.typography.titleMedium)
                 Switch(
-                    checked = app.blocked,
+                    checked = blocked,
                     onCheckedChange = onSetBlocked
                 )
             }
-            if (!snapshot.blockerOn) {
+            if (snapshot?.blockerOn != true) {
                 Text(
                     "Blocker is off: rules are saved but not applied",
                     style = MaterialTheme.typography.bodySmall,
@@ -192,15 +197,15 @@ fun AppDetailScreen(
             Spacer(modifier = Modifier.height(16.dp))
             LimitRow(
                 label = "Download limit",
-                currentLimit = app.limitDown,
+                currentLimit = limitDown,
                 onSetLimit = { onSetLimit(Direction.DOWN, it) }
             )
             LimitRow(
                 label = "Upload limit",
-                currentLimit = app.limitUp,
+                currentLimit = limitUp,
                 onSetLimit = { onSetLimit(Direction.UP, it) }
             )
-            if (!snapshot.limiterOn) {
+            if (snapshot?.limiterOn != true) {
                 Text(
                     "Limiter is off: rules are saved but not applied",
                     style = MaterialTheme.typography.bodySmall,

@@ -17,24 +17,45 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import me.anisabdellatif.netwarden.stats.UsageRow
 import uniffi.netandroid.AppRow
 import uniffi.netandroid.Feature
 import uniffi.netandroid.RatePoint
@@ -47,7 +68,18 @@ import uniffi.netandroid.formatRate
 fun AppsScreen(
     snapshot: Snapshot?,
     history: List<RatePoint> = emptyList(),
+    visibleApps: List<AppRow> = emptyList(),
+    hasUsageAccess: Boolean = false,
+    usage: List<UsageRow> = emptyList(),
+    query: String = "",
+    sort: AppSort = AppSort.Rate,
+    onQueryChange: (String) -> Unit = {},
+    onSortChange: (AppSort) -> Unit = {},
     onAppClick: (String) -> Unit,
+    onRulesClick: () -> Unit = {},
+    onStatusClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {},
+    onOpenUsageAccess: () -> Unit = {},
     onStartVpn: () -> Unit,
     onStopVpn: () -> Unit,
     onSetBlockerOn: (Boolean) -> Unit,
@@ -67,6 +99,26 @@ fun AppsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                },
+                actions = {
+                    IconButton(onClick = onRulesClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.List,
+                            contentDescription = "Rules"
+                        )
+                    }
+                    IconButton(onClick = onStatusClick) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "Status"
+                        )
+                    }
+                    IconButton(onClick = onSettingsClick) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings"
+                        )
+                    }
                 }
             )
         }
@@ -74,8 +126,10 @@ fun AppsScreen(
         val context = LocalContext.current
         val packageManager = context.packageManager
         val density = LocalDensity.current
+        val focusManager = LocalFocusManager.current
         val iconSizePx = remember(density) { with(density) { 48.dp.roundToPx() } }
         val iconCache = remember { mutableMapOf<String, ImageBitmap?>() }
+        val vpnRunning = snapshot?.vpnRunning == true
 
         LazyColumn(
             contentPadding = innerPadding,
@@ -93,35 +147,136 @@ fun AppsScreen(
                 )
             }
 
-            val apps = snapshot?.apps.orEmpty()
-            if (apps.isEmpty()) {
+            if (vpnRunning) {
                 item {
-                    Text(
-                        text = "No traffic yet. Start the VPN.",
-                        modifier = Modifier.padding(16.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                items(apps, key = { it.key }) { app ->
-                    val icon = remember(app.packageName) {
-                        iconCache.getOrPut(app.packageName) {
-                            try {
-                                packageManager.getApplicationIcon(app.packageName)
-                                    .toBitmap(iconSizePx, iconSizePx)
-                                    .asImageBitmap()
-                            } catch (_: Exception) {
-                                null
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            placeholder = { Text("Search apps") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = "Search")
+                            },
+                            trailingIcon = if (query.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { onQueryChange("") }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear")
+                                    }
+                                }
+                            } else null,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        val sortOptions = listOf(
+                            AppSort.Rate to "Rate",
+                            AppSort.Total to "Total",
+                            AppSort.Name to "Name"
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            sortOptions.forEachIndexed { index, (s, label) ->
+                                SegmentedButton(
+                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = sortOptions.size),
+                                    onClick = { onSortChange(s) },
+                                    selected = sort == s,
+                                    label = { Text(label) }
+                                )
                             }
                         }
                     }
+                }
 
-                    AppRowItem(
-                        app = app,
-                        icon = icon,
-                        onClick = { onAppClick(app.key) }
-                    )
+                if (visibleApps.isEmpty()) {
+                    item {
+                        Text(
+                            text = if (query.trim().isNotEmpty()) "No apps match" else "No traffic yet.",
+                            modifier = Modifier.padding(16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    items(visibleApps, key = { it.key }) { app ->
+                        val icon = remember(app.packageName) {
+                            iconCache.getOrPut(app.packageName) {
+                                try {
+                                    packageManager.getApplicationIcon(app.packageName)
+                                        .toBitmap(iconSizePx, iconSizePx)
+                                        .asImageBitmap()
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
+                        }
+
+                        AppRowItem(
+                            app = app,
+                            icon = icon,
+                            onClick = { onAppClick(app.key) }
+                        )
+                    }
+                }
+            } else {
+                if (hasUsageAccess) {
+                    item {
+                        Text(
+                            text = "Today (from Android's usage statistics)",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
+                        )
+                    }
+
+                    if (usage.isEmpty()) {
+                        item {
+                            Text(
+                                text = "No usage recorded today.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    } else {
+                        items(usage, key = { "${it.uid}_${it.packageName ?: it.label}" }) { row ->
+                            val icon = remember(row.packageName) {
+                                if (row.packageName != null) {
+                                    iconCache.getOrPut(row.packageName) {
+                                        try {
+                                            packageManager.getApplicationIcon(row.packageName)
+                                                .toBitmap(iconSizePx, iconSizePx)
+                                                .asImageBitmap()
+                                        } catch (_: Exception) {
+                                            null
+                                        }
+                                    }
+                                } else null
+                            }
+
+                            UsageRowItem(row = row, icon = icon)
+                        }
+                    }
+                } else {
+                    item {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = "See today's usage while the VPN is off",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(onClick = onOpenUsageAccess) {
+                                    Text("Grant usage access")
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -138,6 +293,8 @@ private fun StatusCard(
     onSetLimiterOn: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var rangeMinutes by rememberSaveable { mutableIntStateOf(10) }
+
     Card(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             val vpnRunning = snapshot?.vpnRunning == true
@@ -197,8 +354,22 @@ private fun StatusCard(
             Spacer(modifier = Modifier.height(12.dp))
             TrafficChart(
                 points = history,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                rangeMinutes = rangeMinutes
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            val ranges = listOf(2, 10, 20)
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ranges.forEachIndexed { index, minutes ->
+                    SegmentedButton(
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = ranges.size),
+                        onClick = { rangeMinutes = minutes },
+                        selected = rangeMinutes == minutes,
+                        label = { Text("$minutes min") }
+                    )
+                }
+            }
         }
     }
 }
@@ -281,6 +452,57 @@ private fun AppRowItem(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun UsageRowItem(
+    row: UsageRow,
+    icon: ImageBitmap?
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Image(
+                bitmap = icon,
+                contentDescription = "${row.label} icon",
+                modifier = Modifier.size(48.dp)
+            )
+        } else {
+            val initial = row.label.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = row.label,
+                style = MaterialTheme.typography.bodyLarge
+            )
+            val rx = formatBytes(row.rxBytes.toDouble())
+            val tx = formatBytes(row.txBytes.toDouble())
+            Text(
+                text = "↓ $rx ↑ $tx",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

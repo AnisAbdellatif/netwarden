@@ -17,16 +17,23 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import me.anisabdellatif.netwarden.NetWardenApp
+import me.anisabdellatif.netwarden.stats.UsageStatsReader
 import me.anisabdellatif.netwarden.ui.theme.NetWardenTheme
 import me.anisabdellatif.netwarden.vpn.NetWardenVpnService
 
+data object OnboardingRoute
 data object AppsRoute
 data class AppDetailRoute(val key: String)
+data object RulesRoute
+data object StatusRoute
+data object SettingsRoute
 
 class MainActivity : ComponentActivity() {
 
@@ -34,11 +41,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        val app = application as NetWardenApp
+        val initialOnboarded = app.settings.settings.value.onboarded
+        val initialRoute: Any = if (initialOnboarded) AppsRoute else OnboardingRoute
+
         setContent {
             NetWardenTheme {
                 val context = LocalContext.current
                 val viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory)
                 val uiState by viewModel.state.collectAsStateWithLifecycle()
+
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                    viewModel.refreshUsage()
+                }
 
                 val vpnConsentLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.StartActivityForResult()
@@ -52,8 +67,8 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.RequestPermission()
                 ) { /* denial is fine; service still runs */ }
 
-                LaunchedEffect(Unit) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                LaunchedEffect(uiState.settings.onboarded) {
+                    if (uiState.settings.onboarded && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         if (ContextCompat.checkSelfPermission(
                                 context,
                                 Manifest.permission.POST_NOTIFICATIONS
@@ -73,17 +88,41 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val backStack = remember { mutableStateListOf<Any>(AppsRoute) }
+                val backStack = remember { mutableStateListOf<Any>(initialRoute) }
 
                 NavDisplay(
                     backStack = backStack,
                     onBack = { backStack.removeLastOrNull() },
                     entryProvider = entryProvider {
+                        entry<OnboardingRoute> {
+                            OnboardingScreen(
+                                onContinue = {
+                                    if (!uiState.settings.onboarded) {
+                                        viewModel.setOnboarded(true)
+                                        backStack.clear()
+                                        backStack.add(AppsRoute)
+                                    } else {
+                                        backStack.removeLastOrNull()
+                                    }
+                                }
+                            )
+                        }
                         entry<AppsRoute> {
                             AppsScreen(
                                 snapshot = uiState.snapshot,
                                 history = uiState.deviceHistory,
+                                visibleApps = uiState.visibleApps,
+                                hasUsageAccess = uiState.hasUsageAccess,
+                                usage = uiState.usage,
+                                query = uiState.query,
+                                sort = uiState.sort,
+                                onQueryChange = { viewModel.setQuery(it) },
+                                onSortChange = { viewModel.setSort(it) },
                                 onAppClick = { key -> backStack.add(AppDetailRoute(key)) },
+                                onRulesClick = { backStack.add(RulesRoute) },
+                                onStatusClick = { backStack.add(StatusRoute) },
+                                onSettingsClick = { backStack.add(SettingsRoute) },
+                                onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
                                 onStartVpn = { onStartVpn() },
                                 onStopVpn = { NetWardenVpnService.stop(context) },
                                 onSetBlockerOn = { viewModel.setBlockerOn(it) },
@@ -94,12 +133,38 @@ class MainActivity : ComponentActivity() {
                             AppDetailScreen(
                                 key = route.key,
                                 snapshot = uiState.snapshot,
+                                rules = uiState.rules,
                                 loadHistory = { viewModel.appHistory(route.key) },
                                 loadConnections = { viewModel.connections(route.key) },
                                 onBack = { backStack.removeLastOrNull() },
                                 onSetBlocked = { viewModel.setBlocked(route.key, it) },
                                 onSetLimit = { dir, limit -> viewModel.setLimit(route.key, dir, limit) },
                                 onResetTotals = { viewModel.resetTotals(route.key) }
+                            )
+                        }
+                        entry<RulesRoute> {
+                            RulesScreen(
+                                rules = uiState.rules,
+                                onRuleClick = { key -> backStack.add(AppDetailRoute(key)) },
+                                onClear = { key -> viewModel.clearRules(key) },
+                                onBack = { backStack.removeLastOrNull() }
+                            )
+                        }
+                        entry<StatusRoute> {
+                            StatusScreen(
+                                snapshot = uiState.snapshot,
+                                onBack = { backStack.removeLastOrNull() }
+                            )
+                        }
+                        entry<SettingsRoute> {
+                            SettingsScreen(
+                                settings = uiState.settings,
+                                hasUsageAccess = uiState.hasUsageAccess,
+                                onSetBits = { viewModel.setBits(it) },
+                                onSetHideSystem = { viewModel.setHideSystem(it) },
+                                onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
+                                onShowOnboarding = { backStack.add(OnboardingRoute) },
+                                onBack = { backStack.removeLastOrNull() }
                             )
                         }
                     }

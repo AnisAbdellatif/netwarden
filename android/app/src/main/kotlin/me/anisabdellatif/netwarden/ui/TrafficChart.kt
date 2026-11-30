@@ -29,9 +29,11 @@ import uniffi.netandroid.formatRate
 @Composable
 fun TrafficChart(
     points: List<RatePoint>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rangeMinutes: Int = 10
 ) {
-    val data = remember(points) { points.takeLast(300) }
+    val count = rangeMinutes * 30
+    val data = remember(points, count) { points.takeLast(count) }
     val max = remember(data) { data.maxOfOrNull { maxOf(it.down, it.up) } ?: 0f }
     val maxScale = remember(max) { maxOf(1024f, max) }
 
@@ -41,7 +43,7 @@ fun TrafficChart(
 
     Column(
         modifier = modifier.semantics {
-            contentDescription = "Traffic in the last 10 minutes, peak ${formatRate(max.toDouble())}"
+            contentDescription = "Traffic in the last $rangeMinutes minutes, peak ${formatRate(max.toDouble())}"
         }
     ) {
         Box(
@@ -59,7 +61,6 @@ fun TrafficChart(
                 )
 
                 if (data.isNotEmpty() && max > 0f) {
-                    val count = 300
                     val step = size.width / (count - 1).toFloat()
                     val startIndex = count - data.size
                     val chartHeight = size.height - 16.dp.toPx()

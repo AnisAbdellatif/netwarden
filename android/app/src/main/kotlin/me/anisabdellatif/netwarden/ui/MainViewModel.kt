@@ -1,5 +1,6 @@
 package me.anisabdellatif.netwarden.ui
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
@@ -7,45 +8,181 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.anisabdellatif.netwarden.NetWardenApp
+import me.anisabdellatif.netwarden.stats.UsageRow
+import uniffi.netandroid.AppRow
 import uniffi.netandroid.Connection
 import uniffi.netandroid.Direction
-import uniffi.netandroid.NetCore
+import uniffi.netandroid.NetCoreInterface
 import uniffi.netandroid.RatePoint
+import uniffi.netandroid.RuleRow
 import uniffi.netandroid.Snapshot
+
+enum class AppSort { Rate, Total, Name }
 
 data class MainUiState(
     val snapshot: Snapshot? = null,
-    val deviceHistory: List<RatePoint> = emptyList()
+    val deviceHistory: List<RatePoint> = emptyList(),
+    val settings: AppSettings = AppSettings(),
+    val query: String = "",
+    val sort: AppSort = AppSort.Rate,
+    val visibleApps: List<AppRow> = emptyList(),
+    val rules: List<RuleRow> = emptyList(),
+    val hasUsageAccess: Boolean = false,
+    val usage: List<UsageRow> = emptyList()
 )
 
-class MainViewModel(private val core: NetCore) : ViewModel() {
-    private val refreshTrigger = Channel<Unit>(Channel.CONFLATED)
+private data class PollData(
+    val snapshot: Snapshot?,
+    val deviceHistory: List<RatePoint>,
+    val rules: List<RuleRow>,
+    val hasUsageAccess: Boolean,
+    val rawUsage: List<UsageRow>
+)
 
-    private suspend fun fetchState(): MainUiState = withContext(Dispatchers.Default) {
-        MainUiState(
-            snapshot = core.snapshot(),
-            deviceHistory = core.history(null)
+class MainViewModel(
+    private val core: NetCoreInterface,
+    private val settings: SettingsRepository,
+    private val device: DeviceInfo
+) : ViewModel() {
+    private val refreshTrigger = Channel<Unit>(Channel.CONFLATED)
+    private val queryFlow = MutableStateFlow("")
+    private val sortFlow = MutableStateFlow(AppSort.Rate)
+
+    @Volatile private var forceUsageRefresh = false
+    private var lastUsageTime = 0L
+    private var cachedUsage: List<UsageRow> = emptyList()
+
+    private suspend fun fetchPollData(): PollData = withContext(Dispatchers.Default) {
+        val snapshot = core.snapshot()
+        val history = core.history(null)
+        val rules = core.rules()
+        val hasAccess = device.hasUsageAccess()
+        val now = SystemClock.elapsedRealtime()
+
+        val vpnOff = !snapshot.vpnRunning
+        if (vpnOff && hasAccess) {
+            if (forceUsageRefresh || (now - lastUsageTime >= 30_000L)) {
+                forceUsageRefresh = false
+                lastUsageTime = now
+                cachedUsage = withContext(Dispatchers.IO) {
+                    device.usageToday()
+                }
+            }
+        } else {
+            cachedUsage = emptyList()
+        }
+
+        PollData(
+            snapshot = snapshot,
+            deviceHistory = history,
+            rules = rules,
+            hasUsageAccess = hasAccess,
+            rawUsage = cachedUsage
         )
     }
 
-    val state: StateFlow<MainUiState> = flow {
+    private val pollFlow = flow {
         while (true) {
-            emit(fetchState())
+            emit(fetchPollData())
             withTimeoutOrNull(1000) {
                 refreshTrigger.receive()
             }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
+    }
+
+    val state: StateFlow<MainUiState> = combine(
+        pollFlow,
+        settings.settings,
+        queryFlow,
+        sortFlow
+    ) { pollData, appSettings, query, sort ->
+        val q = query.trim()
+        val apps = pollData.snapshot?.apps.orEmpty()
+        val filteredApps = apps.asSequence()
+            .filter { app ->
+                if (appSettings.hideSystem && device.isSystemApp(app.packageName)) {
+                    false
+                } else if (q.isNotEmpty()) {
+                    app.name.contains(q, ignoreCase = true) ||
+                        app.packageName.contains(q, ignoreCase = true)
+                } else {
+                    true
+                }
+            }
+            .let { seq ->
+                when (sort) {
+                    AppSort.Rate -> seq.sortedWith(
+                        compareByDescending<AppRow> { it.rateDown + it.rateUp }
+                            .thenByDescending { it.totalDown + it.totalUp }
+                    )
+                    AppSort.Total -> seq.sortedByDescending { it.totalDown + it.totalUp }
+                    AppSort.Name -> seq.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+                }
+            }
+            .toList()
+
+        val filteredUsage = if (pollData.snapshot?.vpnRunning == false && pollData.hasUsageAccess) {
+            pollData.rawUsage.filter { row ->
+                if (appSettings.hideSystem) {
+                    val isSys = row.label == "System" || (row.packageName != null && device.isSystemApp(row.packageName))
+                    !isSys
+                } else {
+                    true
+                }
+            }
+        } else {
+            emptyList()
+        }
+
+        MainUiState(
+            snapshot = pollData.snapshot,
+            deviceHistory = pollData.deviceHistory,
+            settings = appSettings,
+            query = query,
+            sort = sort,
+            visibleApps = filteredApps,
+            rules = pollData.rules,
+            hasUsageAccess = pollData.hasUsageAccess,
+            usage = filteredUsage
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState(settings = settings.settings.value))
+
+    fun setQuery(query: String) {
+        queryFlow.value = query
+    }
+
+    fun setSort(sort: AppSort) {
+        sortFlow.value = sort
+    }
+
+    fun setBits(bits: Boolean) {
+        settings.setBits(bits)
+    }
+
+    fun setHideSystem(hide: Boolean) {
+        settings.setHideSystem(hide)
+    }
+
+    fun setOnboarded(done: Boolean) {
+        settings.setOnboarded(done)
+    }
 
     fun refresh() {
+        refreshTrigger.trySend(Unit)
+    }
+
+    fun refreshUsage() {
+        forceUsageRefresh = true
         refreshTrigger.trySend(Unit)
     }
 
@@ -85,6 +222,13 @@ class MainViewModel(private val core: NetCore) : ViewModel() {
         }
     }
 
+    fun clearRules(key: String) {
+        viewModelScope.launch(Dispatchers.Default) {
+            core.clearRules(key)
+            refreshTrigger.trySend(Unit)
+        }
+    }
+
     fun resetTotals(key: String?) {
         viewModelScope.launch(Dispatchers.Default) {
             core.resetTotals(key)
@@ -95,7 +239,8 @@ class MainViewModel(private val core: NetCore) : ViewModel() {
     companion object {
         val Factory = viewModelFactory {
             initializer {
-                MainViewModel((this[APPLICATION_KEY] as NetWardenApp).core)
+                val app = this[APPLICATION_KEY] as NetWardenApp
+                MainViewModel(app.core, app.settings, AndroidDeviceInfo(app))
             }
         }
     }
