@@ -208,7 +208,7 @@ fun AppDetailScreen(
                     onCheckedChange = null
                 )
             }
-            if (snapshot?.blockerOn != true) {
+            if (blocked && snapshot?.blockerOn == false) {
                 Text(
                     stringResource(R.string.detail_blocker_off_notice),
                     style = MaterialTheme.typography.bodySmall,
@@ -227,7 +227,7 @@ fun AppDetailScreen(
                 currentLimit = limitUp,
                 onSetLimit = { onSetLimit(Direction.UP, it) }
             )
-            if (snapshot?.limiterOn != true) {
+            if ((limitDown != null || limitUp != null) && snapshot?.limiterOn == false) {
                 Text(
                     stringResource(R.string.detail_limiter_off_notice),
                     style = MaterialTheme.typography.bodySmall,

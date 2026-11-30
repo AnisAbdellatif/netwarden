@@ -282,6 +282,9 @@ class NetWardenVpnService : VpnService() {
         }
     }
 
+    // Same servers in another order don't need a new tunnel (it drops every open flow).
+    private fun dnsChanged(dns: List<InetAddress>) = dns.toSet() != currentDns?.toSet()
+
     private fun registerNetworkCallback(cm: ConnectivityManager) {
         if (networkCallback != null) return
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -295,7 +298,7 @@ class NetWardenVpnService : VpnService() {
                     }
                     val linkProps = cm.getLinkProperties(network)
                     val dns = linkProps?.dnsServers
-                    if (dns != null && dns != currentDns) {
+                    if (dns != null && dnsChanged(dns)) {
                         rebuildTunnel(dns)
                     }
                 }
@@ -310,7 +313,7 @@ class NetWardenVpnService : VpnService() {
                         Log.w(TAG, "Failed to set underlying network", e)
                     }
                     val dns = linkProperties.dnsServers
-                    if (dns != currentDns) {
+                    if (dnsChanged(dns)) {
                         rebuildTunnel(dns)
                     }
                 }
