@@ -7,8 +7,12 @@ mod windows;
 mod macos;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "android", test))]
+mod android;
 #[cfg(target_os = "macos")]
 pub use macos::{set_mac_shim, MacShim};
+#[cfg(target_os = "android")]
+pub use android::{set_android_shim, start_vpn, stop_vpn, AndroidShim};
 
 use netcore::NetBackend;
 use std::path::PathBuf;
@@ -42,7 +46,12 @@ pub fn create_backend(options: BackendOptions) -> Box<dyn NetBackend> {
     {
         Box::new(linux::LinuxBackend::new(options))
     }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = options;
+        Box::new(android::AndroidBackend)
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
     {
         let _ = options;
         Box::new(netcore::NullBackend { reason: format!("{} isn't supported yet", std::env::consts::OS) })

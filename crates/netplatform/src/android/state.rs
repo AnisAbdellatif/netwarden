@@ -1,0 +1,384 @@
+//! Host-testable state for Android VPN traffic accounting and policy enforcement.
+
+use netcore::backend::{ConnInfo, PollResult, ProcInfo, Proto, TrafficSample};
+use netcore::rules::{app_key, AppKey, AppPolicy, Policy};
+use netcore::shaper::VirtualClock;
+use netcore::zones::is_local;
+use std::collections::{BTreeSet, HashMap};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+
+#[derive(Default)]
+struct Counters {
+    by_uid: HashMap<u32, (u64, u64)>, // uid -> (bytes_in, bytes_out)
+    local: (u64, u64),                // (local_in, local_out)
+}
+
+#[derive(Clone)]
+struct FlowInfo {
+    uid: u32,
+    proto: Proto,
+    local: SocketAddr,
+    remote: SocketAddr,
+}
+
+pub struct Shared {
+    running: AtomicBool,
+    policy: Mutex<HashMap<AppKey, AppPolicy>>,
+    clocks: Mutex<HashMap<(AppKey, bool), VirtualClock>>,
+    uid_to_app: Mutex<HashMap<u32, (String, String)>>,
+    counters: Mutex<Counters>,
+    flows: Mutex<HashMap<u64, FlowInfo>>,
+    next_flow_id: AtomicU64,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Shared {
+    pub fn new() -> Self {
+        Self {
+            running: AtomicBool::new(false),
+            policy: Mutex::new(HashMap::new()),
+            clocks: Mutex::new(HashMap::new()),
+            uid_to_app: Mutex::new(HashMap::new()),
+            counters: Mutex::new(Counters::default()),
+            flows: Mutex::new(HashMap::new()),
+            next_flow_id: AtomicU64::new(1),
+        }
+    }
+
+    pub fn set_running(&self, running: bool) {
+        self.running.store(running, Ordering::SeqCst);
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    pub fn remember_app(&self, uid: u32, package: String, label: String) {
+        let mut map = self.uid_to_app.lock().unwrap();
+        map.insert(uid, (package, label));
+    }
+
+    pub fn app_of(&self, uid: u32) -> Option<(String, String)> {
+        let map = self.uid_to_app.lock().unwrap();
+        map.get(&uid).cloned()
+    }
+
+    pub fn knows(&self, uid: u32) -> bool {
+        let map = self.uid_to_app.lock().unwrap();
+        map.contains_key(&uid)
+    }
+
+    pub fn label_for_package(&self, package: &str) -> Option<String> {
+        let map = self.uid_to_app.lock().unwrap();
+        let target = package.to_lowercase();
+        map.values()
+            .find(|(p, _)| p.to_lowercase() == target)
+            .map(|(_, l)| l.clone())
+    }
+
+    pub fn identity_for_uid(&self, uid: u32) -> (String, String) {
+        if let Some(pair) = self.app_of(uid) {
+            pair
+        } else if uid == 0 {
+            ("system".to_string(), "System".to_string())
+        } else {
+            (format!("uid:{uid}"), format!("uid {uid}"))
+        }
+    }
+
+    pub fn app_key_for_uid(&self, uid: u32) -> AppKey {
+        let (package, _) = self.identity_for_uid(uid);
+        app_key(&package)
+    }
+
+    pub fn is_denied(&self, uid: u32) -> bool {
+        let key = self.app_key_for_uid(uid);
+        let policy = self.policy.lock().unwrap();
+        policy.get(&key).is_some_and(|a| a.deny_out)
+    }
+
+    pub fn policy_features(&self) -> (bool, bool) {
+        let policy = self.policy.lock().unwrap();
+        let has_deny = policy.values().any(|a| a.deny_out || a.deny_in);
+        let has_limit = policy
+            .values()
+            .any(|a| a.limit_in.is_some() || a.limit_out.is_some());
+        (has_deny, has_limit)
+    }
+
+    pub fn set_policy(&self, policy: &Policy) {
+        let mut policy_map: HashMap<AppKey, AppPolicy> = HashMap::new();
+        for app in &policy.apps {
+            policy_map.insert(app.key.clone(), app.clone());
+        }
+
+        let mut clocks = self.clocks.lock().unwrap();
+        for app in &policy.apps {
+            if let Some(limit_in) = app.limit_in {
+                clocks
+                    .entry((app.key.clone(), true))
+                    .and_modify(|c| c.set_rate(limit_in))
+                    .or_insert_with(|| VirtualClock::new(limit_in));
+            }
+            if let Some(limit_out) = app.limit_out {
+                clocks
+                    .entry((app.key.clone(), false))
+                    .and_modify(|c| c.set_rate(limit_out))
+                    .or_insert_with(|| VirtualClock::new(limit_out));
+            }
+        }
+
+        clocks.retain(|(key, down), _| {
+            if let Some(app) = policy_map.get(key) {
+                if *down {
+                    app.limit_in.is_some()
+                } else {
+                    app.limit_out.is_some()
+                }
+            } else {
+                false
+            }
+        });
+
+        *self.policy.lock().unwrap() = policy_map;
+    }
+
+    pub fn delay(&self, uid: u32, down: bool, bytes: usize, now_secs: f64) -> f64 {
+        let key = self.app_key_for_uid(uid);
+        let mut clocks = self.clocks.lock().unwrap();
+        if let Some(clock) = clocks.get_mut(&(key, down)) {
+            clock.schedule(bytes, now_secs)
+        } else {
+            0.0
+        }
+    }
+
+    pub fn add_bytes(&self, uid: u32, down: bool, n: u64, remote: IpAddr) {
+        let mut c = self.counters.lock().unwrap();
+        let entry = c.by_uid.entry(uid).or_insert((0, 0));
+        if down {
+            entry.0 += n;
+        } else {
+            entry.1 += n;
+        }
+        if is_local(remote) {
+            if down {
+                c.local.0 += n;
+            } else {
+                c.local.1 += n;
+            }
+        }
+    }
+
+    pub fn open_flow(&self, uid: u32, proto: Proto, local: SocketAddr, remote: SocketAddr) -> u64 {
+        let id = self.next_flow_id.fetch_add(1, Ordering::Relaxed);
+        let mut flows = self.flows.lock().unwrap();
+        flows.insert(
+            id,
+            FlowInfo {
+                uid,
+                proto,
+                local,
+                remote,
+            },
+        );
+        id
+    }
+
+    pub fn close_flow(&self, id: u64) {
+        let mut flows = self.flows.lock().unwrap();
+        flows.remove(&id);
+    }
+
+    pub fn take_poll(&self) -> PollResult {
+        let (drained_by_uid, drained_local) = {
+            let mut c = self.counters.lock().unwrap();
+            (std::mem::take(&mut c.by_uid), std::mem::take(&mut c.local))
+        };
+
+        let mut traffic: Vec<TrafficSample> = drained_by_uid
+            .into_iter()
+            .map(|(pid, (bytes_in, bytes_out))| TrafficSample {
+                pid,
+                bytes_in,
+                bytes_out,
+            })
+            .collect();
+        traffic.sort_by_key(|t| t.pid);
+
+        let flows = {
+            let f = self.flows.lock().unwrap();
+            f.clone()
+        };
+
+        let mut active_uids: BTreeSet<u32> = BTreeSet::new();
+        for t in &traffic {
+            active_uids.insert(t.pid);
+        }
+        for flow in flows.values() {
+            active_uids.insert(flow.uid);
+        }
+
+        let processes: Vec<ProcInfo> = active_uids
+            .into_iter()
+            .map(|uid| {
+                let (package, label) = self.identity_for_uid(uid);
+                ProcInfo {
+                    pid: uid,
+                    name: label,
+                    path: Some(package),
+                }
+            })
+            .collect();
+
+        let mut connections: Vec<ConnInfo> = flows
+            .into_values()
+            .map(|flow| ConnInfo {
+                pid: flow.uid,
+                proto: flow.proto,
+                local: flow.local,
+                remote: Some(flow.remote),
+                state: "Established".to_string(),
+            })
+            .collect();
+        connections.sort_by_key(|c| (c.pid, c.local));
+
+        PollResult {
+            processes,
+            connections,
+            traffic,
+            local: drained_local,
+            adapters: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use netcore::{AppPolicy, Policy, Proto};
+    use std::net::SocketAddr;
+
+    #[test]
+    fn counters_drain_and_reset() {
+        let shared = Shared::new();
+        shared.remember_app(1001, "com.example.app".into(), "App".into());
+        let remote: IpAddr = "8.8.8.8".parse().unwrap();
+        shared.add_bytes(1001, true, 500, remote);
+        shared.add_bytes(1001, false, 200, remote);
+
+        let poll1 = shared.take_poll();
+        assert_eq!(poll1.traffic.len(), 1);
+        assert_eq!(poll1.traffic[0].pid, 1001);
+        assert_eq!(poll1.traffic[0].bytes_in, 500);
+        assert_eq!(poll1.traffic[0].bytes_out, 200);
+
+        let poll2 = shared.take_poll();
+        assert!(poll2.traffic.is_empty());
+        assert_eq!(poll2.local, (0, 0));
+    }
+
+    #[test]
+    fn local_split() {
+        let shared = Shared::new();
+        let local_ip: IpAddr = "192.168.1.100".parse().unwrap();
+        let remote_ip: IpAddr = "1.1.1.1".parse().unwrap();
+
+        shared.add_bytes(1001, true, 100, local_ip);
+        shared.add_bytes(1001, false, 50, local_ip);
+        shared.add_bytes(1001, true, 200, remote_ip);
+        shared.add_bytes(1001, false, 300, remote_ip);
+
+        let poll = shared.take_poll();
+        assert_eq!(poll.local, (100, 50));
+        assert_eq!(poll.traffic[0].bytes_in, 300);
+        assert_eq!(poll.traffic[0].bytes_out, 350);
+    }
+
+    #[test]
+    fn is_denied_follows_set_policy() {
+        let shared = Shared::new();
+        shared.remember_app(1001, "com.example.app".into(), "App".into());
+        assert!(!shared.is_denied(1001));
+
+        let policy = Policy {
+            apps: vec![AppPolicy {
+                key: "com.example.app".into(),
+                path: "com.example.app".into(),
+                limit_in: None,
+                limit_out: None,
+                deny_in: false,
+                deny_out: true,
+            }],
+        };
+        shared.set_policy(&policy);
+        assert!(shared.is_denied(1001));
+
+        // Unknown app remains not denied
+        assert!(!shared.is_denied(9999));
+
+        // Clearing policy
+        shared.set_policy(&Policy::default());
+        assert!(!shared.is_denied(1001));
+    }
+
+    #[test]
+    fn delay_limits() {
+        let shared = Shared::new();
+        shared.remember_app(1001, "com.example.app".into(), "App".into());
+        // 0 without limit
+        assert_eq!(shared.delay(1001, true, 1000, 0.0), 0.0);
+
+        let policy = Policy {
+            apps: vec![AppPolicy {
+                key: "com.example.app".into(),
+                path: "com.example.app".into(),
+                limit_in: Some(1000), // 1000 B/s down
+                limit_out: None,
+                deny_in: false,
+                deny_out: false,
+            }],
+        };
+        shared.set_policy(&policy);
+
+        let d = shared.delay(1001, true, 1000, 0.0);
+        assert!(d > 0.0, "expected delay > 0, got {d}");
+
+        // Direction without limit has 0 delay
+        assert_eq!(shared.delay(1001, false, 1000, 0.0), 0.0);
+    }
+
+    #[test]
+    fn take_poll_lists_open_flow_without_bytes() {
+        let shared = Shared::new();
+        shared.remember_app(1001, "com.example.app".into(), "App".into());
+        let local_addr: SocketAddr = "10.0.0.1:12345".parse().unwrap();
+        let remote_addr: SocketAddr = "93.184.216.34:80".parse().unwrap();
+
+        let flow_id = shared.open_flow(1001, Proto::Tcp, local_addr, remote_addr);
+        let poll = shared.take_poll();
+        assert!(poll.traffic.is_empty());
+        assert_eq!(poll.processes.len(), 1);
+        assert_eq!(poll.processes[0].pid, 1001);
+        assert_eq!(poll.processes[0].name, "App");
+        assert_eq!(poll.processes[0].path, Some("com.example.app".into()));
+        assert_eq!(poll.connections.len(), 1);
+        assert_eq!(poll.connections[0].pid, 1001);
+        assert_eq!(poll.connections[0].proto, Proto::Tcp);
+        assert_eq!(poll.connections[0].local, local_addr);
+        assert_eq!(poll.connections[0].remote, Some(remote_addr));
+        assert_eq!(poll.connections[0].state, "Established");
+
+        shared.close_flow(flow_id);
+        let poll2 = shared.take_poll();
+        assert!(poll2.processes.is_empty());
+        assert!(poll2.connections.is_empty());
+    }
+}
