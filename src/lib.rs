@@ -51,6 +51,7 @@ pub fn run() -> eframe::Result<()> {
         .with_min_inner_size([900.0, 560.0])
         // On Windows the window draws its own title bar, in the original's light style.
         .with_decorations(!cfg!(windows))
+        .with_app_id("netwarden")
         .with_resizable(true);
     // macOS takes the bundle's icon. eframe would otherwise set its own "e" icon in the Dock; an empty IconData opts out.
     #[cfg(target_os = "macos")]

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=NetWarden
+Comment=Per-app network monitor, blocker and limiter
+Exec=netwarden
+Icon=netwarden
+Terminal=false
+Categories=Network;Monitor;
+StartupWMClass=netwarden

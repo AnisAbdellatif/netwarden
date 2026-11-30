@@ -34,6 +34,7 @@ NetWarden lists every app with network connections and shows its download and up
 - Root for blocking, limiting and seeing every program's traffic. NetWarden asks for it through polkit (the desktop's password dialog, `pkexec`) when it starts; without polkit, start it with `sudo`. If you decline, it runs in limited mode: it counts only your own programs, and UDP traffic (QUIC) and other users' programs show as one **Other traffic** row.
 - As root, rules apply to connections that are already open too. They stop 30 seconds after NetWarden stops responding, and are removed when it exits.
 - App icons and names come from the desktop's menu entries (`.desktop` files); apps with SVG-only icons show none.
+- Dock and task-switcher icon (Wayland matches the window to a menu entry; the bare binary has none): put the binary on your `PATH`, then `install -Dm644 assets/netwarden.desktop ~/.local/share/applications/netwarden.desktop` and `install -Dm644 assets/icon-linux.png ~/.local/share/icons/hicolor/256x256/apps/netwarden.png`. X11 shows the icon without this.
 
 ## Usage
 
