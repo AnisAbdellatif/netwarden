@@ -56,7 +56,7 @@ Shapes: default M3, except `large = RoundedCornerShape(24.dp)` (cards), `extraLa
 - Rules card (surfaceContainer, large shape) with dividers:
   - **Block internet** (Block icon, subtitle "Wi-Fi and mobile data", switch).
   - **Download limit** / **Upload limit** (↓ / ↑ glyph, subtitle "≤ 1 MB/s", "≤ 1 MB/s · paused" when limiter off, "Off" when no limit; switch). When on: `FlowRow` of `FilterChip`s 256 KB/s · 1 MB/s · 5 MB/s · Custom (presets via `parseRate("256KB")` etc.; selected = equal to current limit; Custom selected when the limit matches no preset or the user tapped it). Custom shows an `OutlinedTextField` "Custom download/upload rate", suffix "/s", supporting text "Number plus KB or MB, e.g. 500KB, 2MB", error text on bad parse, IME Done applies, plus a trailing check `IconButton` (cd "Apply") that applies. Switching on with no value applies 1 MB/s (existing behaviour). Once a custom value is applied the Custom chip reads "Custom · 500KB" (`Tablet.png`).
-- "Open connections · N" (titleSmall): rows with remote address (Monospace bodyMedium; "Listening on :port" when remote is empty — derive port from `local` if present, else existing "listening" string) and trailing `proto · state` (labelSmall). Keep the 50-row cap + "+N more".
+- "Open connections · N" (titleSmall): rows with remote address (Monospace bodyMedium; existing "listening" string when remote is empty; `Connection` has no local port) and trailing `proto · state` (labelSmall). Keep the 50-row cap + "+N more".
 - Wide (≥ 600dp content width, use `BoxWithConstraints`): two columns — left = chart + connections, right = notice + rules (`Tablet.png`).
 
 ### Rules (`Rules.png`) — WP4
