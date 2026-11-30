@@ -33,6 +33,10 @@ pub struct MacShim {
     pub stop: extern "C" fn(),
     /// The rules for the extension, in the format of [`policy_text`].
     pub set_policy: extern "C" fn(text: *const c_char),
+    /// Removes the proxy and filter configs and deactivates the system extension (asks for an
+    /// administrator's approval). Blocks; call from a background thread. Writes a status message
+    /// into `msg`; returns 0 on success.
+    pub uninstall: extern "C" fn(msg: *mut c_char, len: usize) -> i32,
     /// Writes the app's icon as `size`×`size` straight RGBA into `rgba`; returns 1 on success.
     pub icon: extern "C" fn(path: *const c_char, size: u32, rgba: *mut u8) -> i32,
 }
@@ -245,6 +249,15 @@ fn interfaces() -> Vec<NetworkInterface> {
 }
 
 impl NetBackend for MacBackend {
+    fn uninstall(&mut self) -> Result<Vec<String>, String> {
+        let shim = SHIM.get().ok_or("needs the NetWarden app bundle (macos/build.sh)")?;
+        let mut buf = [0 as c_char; 512];
+        let code = (shim.uninstall)(buf.as_mut_ptr(), buf.len());
+        buf[buf.len() - 1] = 0;
+        let text = unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned();
+        if code == 0 { Ok(vec![text]) } else { Err(text) }
+    }
+
     fn interfaces(&self) -> Vec<NetworkInterface> {
         interfaces()
     }

@@ -56,6 +56,7 @@ Acceptance: High app at 10 Mbit/s and Normal app on a 12 Mbit/s entered line: Hi
 | Privileges | Admin via UAC relaunch (`request_elevation`); `NeedsAdmin` states without it | No admin. One-time approval of the system extension, proxy and filter configs. `elevated: true` always; `request_elevation` errors |
 | Per-feature status (`BackendStatus`: monitor, firewall, limiter, `limiter_hint`) | ETW / WFP / WinDivert errors, `NeedsAdmin` | nettop errors; extension state per provider via `MacShim.state(which)` (installing, waiting for approval, running, stopped in System Settings) |
 | Watch-only mode (`BackendOptions.passive`, screenshots) | No filters, no driver | No extension activation, no rules sent |
+| Uninstall (`NetBackend::uninstall`, `netwarden-cli uninstall`) | Stops and deletes the `WinDivert` driver service; WFP filters are dynamic and already gone | Removes the proxy and filter configs, deactivates the system extension (`MacShim.uninstall`, needs an administrator) |
 | Persisted rules | `rules.json` in `config_dir` (engine, shared) | Same |
 
 ## 5. App identity and presentation
@@ -103,6 +104,7 @@ No extra components: kernel interfaces and the standard `nft`, `tc`, `ip` tools.
 | Speed limits (`shaper.rs`) | Each interface with a default route (any routing table, so VPNs count) gets a `clsact` filter: `act_connmark` copies the conntrack mark to the packet, `mirred` redirects ingress to ifb `nw-in`, egress to `nw-out`. HTB class per limited app on each ifb (`fw` filter on tag + app id), burst ¼ s; unmarked traffic passes directly. Rate changes are `tc class replace`, applied to open connections |
 | Lifecycle | The table exists while `run` does (root, not watch-only), with or without rules, for UDP counting; ifbs and filters only while limits exist. All are removed on exit (`run`'s Ctrl-C/SIGTERM); a start after a crash replaces leftovers |
 | Lease | `heartbeat` renews the nftables set `alive` (elements time out after `LEASE`). Once it's empty the table clears our conntrack marks and accepts everything, which also ends shaping. After a crash new connections pass at once (queue `bypass`); a hung process holds the queue, so new connections stall until the lease lapses |
+| Uninstall | Nothing is installed; as root, deletes what a crashed run left: nftables table, ifb devices, tc filters |
 | `config_dir` | `$XDG_CONFIG_HOME/netwarden` (`~/.config/netwarden`; the polkit relaunch keeps the user's; under `sudo` it's root's, pass `--config-dir` to share the user's) |
 | `host_name` | `/proc/sys/kernel/hostname` |
 | CLI | Cargo bin `netwarden-cli`; `run` requires root |

@@ -63,6 +63,16 @@ enum Cmd {
         #[arg(long)]
         app: Option<String>,
     },
+    /// Remove NetWarden's system components (driver, system extension, firewall leftovers) and
+    /// its settings. The program itself is left for you to delete (the path is printed).
+    Uninstall {
+        /// Don't ask for confirmation
+        #[arg(long, short)]
+        yes: bool,
+        /// Keep rules and settings in the config folder
+        #[arg(long)]
+        keep_data: bool,
+    },
     /// Enforce the rules headless until Ctrl-C
     Run {
         /// Stop after this many seconds
@@ -210,6 +220,9 @@ pub fn main(args: Vec<String>) -> i32 {
     }
 }
 
+/// Files NetWarden keeps in its config folder.
+const CONFIG_FILES: [&str; 5] = ["rules.json", "totals.json", "views.json", "window-size.json", "enforcer.lock"];
+
 struct Ctx {
     dir: PathBuf,
     json: bool,
@@ -261,7 +274,46 @@ impl Ctx {
             Cmd::Apps { all } => self.apps(all),
             Cmd::Monitor { interval, count, app } => self.monitor(interval, count, app),
             Cmd::Run { duration } => self.run(duration),
+            Cmd::Uninstall { yes, keep_data } => self.uninstall(yes, keep_data),
         }
+    }
+
+    fn uninstall(&self, yes: bool, keep_data: bool) -> Result<(), String> {
+        if !yes {
+            if self.json {
+                return Err("--json needs --yes".into());
+            }
+            let what = if keep_data { "system components" } else { "system components and settings" };
+            eprint!("Remove NetWarden's {what}? [y/N] ");
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).map_err(|e| e.to_string())?;
+            if !line.trim().eq_ignore_ascii_case("y") {
+                return Err("cancelled".into());
+            }
+        }
+        let mut removed = create_backend(BackendOptions { passive: true }).uninstall()?;
+        if !keep_data {
+            // Known files only: --config-dir may point at a folder that holds other things.
+            for f in CONFIG_FILES {
+                if std::fs::remove_file(self.dir.join(f)).is_ok() {
+                    removed.push(f.to_string());
+                }
+            }
+            let _ = std::fs::remove_dir(&self.dir); // only when empty
+        }
+        let exe = std::env::current_exe().map(|e| e.display().to_string()).unwrap_or_default();
+        if self.json {
+            println!("{}", json!({ "ok": true, "removed": removed, "program": exe }));
+        } else {
+            for r in &removed {
+                println!("removed {r}");
+            }
+            if removed.is_empty() {
+                println!("nothing to remove");
+            }
+            println!("Delete the program to finish: {exe}");
+        }
+        Ok(())
     }
 
     fn rules(&self, cmd: RulesCmd) -> Result<(), String> {

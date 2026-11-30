@@ -99,6 +99,27 @@ impl Drop for Shaper {
     }
 }
 
+/// Removes the ifb devices and redirect filters a crashed run left behind; what it found.
+pub fn remove_leftovers() -> Vec<String> {
+    let mut found = Vec::new();
+    for dev in std::fs::read_dir("/sys/class/net").into_iter().flatten().flatten() {
+        let dev = dev.file_name().to_string_lossy().into_owned();
+        if IFB.contains(&dev.as_str()) {
+            continue;
+        }
+        let hit = HOOK.iter().filter(|hook| run("tc", &["filter", "del", "dev", &dev, hook, "prio", PRIO], None).is_ok()).count();
+        if hit > 0 {
+            found.push(format!("traffic-control filters on {dev}"));
+        }
+    }
+    for dev in IFB {
+        if run("ip", &["link", "del", dev], None).is_ok() {
+            found.push(format!("interface {dev}"));
+        }
+    }
+    found
+}
+
 fn unredirect(dev: &str, remove_clsact: bool) {
     if remove_clsact {
         let _ = run("tc", &["qdisc", "del", "dev", dev, "clsact"], None);

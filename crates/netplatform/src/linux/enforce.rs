@@ -232,6 +232,11 @@ impl Enforcer {
     }
 }
 
+/// Deletes the nftables table a crashed run left behind; whether there was one.
+pub fn remove_leftover_table() -> bool {
+    run("nft", &["delete", "table", "inet", "netwarden"], None).is_ok()
+}
+
 impl Drop for Enforcer {
     fn drop(&mut self) {
         let _ = run("nft", &["delete", "table", "inet", "netwarden"], None);
