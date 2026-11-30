@@ -287,7 +287,7 @@ fn table(
                 });
                 row.col(|ui| value_cell(ui, tin, value(tin), monitor_on, root_selected));
                 row.col(|ui| value_cell(ui, tout, value(tout), monitor_on, root_selected));
-                row.col(|ui| status_pill(ui, None, None, None, None, None, "", false, "computer", actions));
+                row.col(|ui| status_pill(ui, app.bits, None, None, None, None, None, "", false, "computer", actions));
                 for _ in 4..ncols {
                     row.col(|_| {});
                 }
@@ -322,7 +322,7 @@ fn table(
                             row.col(|ui| value_cell(ui, i, value(i), monitor_on, false));
                             row.col(|ui| value_cell(ui, o, value(o), monitor_on, false));
                             row.col(|ui| {
-                                status_pill(ui, None, None, None, None, None, "", false, "computer", actions)
+                                status_pill(ui, app.bits, None, None, None, None, None, "", false, "computer", actions)
                             });
                         }
                         _ => {
@@ -375,6 +375,7 @@ fn table(
                         hovered = ui.rect_contains_pointer(ui.max_rect().expand2(vec2(600.0, 0.0)));
                         status_pill(
                             ui,
+                            bits,
                             r.limit_in,
                             r.limit_out,
                             r.fw_in,
@@ -509,6 +510,7 @@ fn value_cell(ui: &mut egui::Ui, v: f64, text: String, measured: bool, selected:
 #[allow(clippy::too_many_arguments)]
 fn status_pill(
     ui: &mut egui::Ui,
+    bits: bool,
     limit_in: Option<(u32, bool)>,
     limit_out: Option<(u32, bool)>,
     fw_in: Option<(FwAction, bool)>,
@@ -582,7 +584,7 @@ fn status_pill(
                     Some((v, en)) => format!(
                         "{} limit {} {}",
                         if i == 1 { "Download" } else { "Upload" },
-                        units::format_rate(v as f64, false),
+                        units::format_rate(v as f64, bits),
                         if en { "(on)" } else { "(off)" }
                     ),
                     None => format!("Set a {} limit", if i == 1 { "download" } else { "upload" }),
