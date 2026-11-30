@@ -102,6 +102,8 @@ impl NetBackend for AndroidBackend {
 
     fn apply_policy(&mut self, policy: &Policy) {
         SHARED.set_policy(policy);
+        #[cfg(target_os = "android")]
+        vpn::policy_changed();
     }
 
     fn request_elevation(&mut self) -> Result<(), String> {

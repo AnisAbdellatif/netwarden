@@ -104,6 +104,19 @@ impl Shared {
         policy.get(&key).is_some_and(|a| a.deny_out)
     }
 
+    /// Read budget per loop iteration: max(512, limit/4) bytes when limited, up to 16 KiB.
+    pub fn chunk_size(&self, uid: u32, down: bool) -> usize {
+        let key = self.app_key_for_uid(uid);
+        let policy = self.policy.lock().unwrap();
+        let limit = policy
+            .get(&key)
+            .and_then(|a| if down { a.limit_in } else { a.limit_out });
+        match limit {
+            Some(l) => ((l as usize) / 4).clamp(512, 16384),
+            None => 16384,
+        }
+    }
+
     pub fn policy_features(&self) -> (bool, bool) {
         let policy = self.policy.lock().unwrap();
         let has_deny = policy.values().any(|a| a.deny_out || a.deny_in);
@@ -380,5 +393,71 @@ mod tests {
         let poll2 = shared.take_poll();
         assert!(poll2.processes.is_empty());
         assert!(poll2.connections.is_empty());
+    }
+
+    #[test]
+    fn chunk_size_limits() {
+        let shared = Shared::new();
+        shared.remember_app(1001, "com.example.app".into(), "App".into());
+
+        // no limit → 16384
+        assert_eq!(shared.chunk_size(1001, true), 16384);
+        assert_eq!(shared.chunk_size(1001, false), 16384);
+
+        let make_policy = |limit_in: Option<u32>, limit_out: Option<u32>| Policy {
+            apps: vec![AppPolicy {
+                key: "com.example.app".into(),
+                path: "com.example.app".into(),
+                limit_in,
+                limit_out,
+                deny_in: false,
+                deny_out: false,
+            }],
+        };
+
+        // 10_000 B/s → 2500
+        shared.set_policy(&make_policy(Some(10_000), None));
+        assert_eq!(shared.chunk_size(1001, true), 2500);
+        assert_eq!(shared.chunk_size(1001, false), 16384);
+
+        // 1000 B/s → 512
+        shared.set_policy(&make_policy(Some(1000), None));
+        assert_eq!(shared.chunk_size(1001, true), 512);
+
+        // 1 MB/s → 16384
+        shared.set_policy(&make_policy(Some(1_000_000), None));
+        assert_eq!(shared.chunk_size(1001, true), 16384);
+    }
+
+    #[test]
+    fn simulated_low_limit_holds_rate() {
+        let shared = Shared::new();
+        shared.remember_app(1001, "com.example.app".into(), "App".into());
+        let policy = Policy {
+            apps: vec![AppPolicy {
+                key: "com.example.app".into(),
+                path: "com.example.app".into(),
+                limit_in: Some(10_000),
+                limit_out: None,
+                deny_in: false,
+                deny_out: false,
+            }],
+        };
+        shared.set_policy(&policy);
+
+        let mut t = 0.0;
+        let mut total_bytes = 0usize;
+        while t < 5.0 {
+            let chunk = shared.chunk_size(1001, true);
+            total_bytes += chunk;
+            let d = shared.delay(1001, true, chunk, t);
+            t += d;
+        }
+
+        let rate = total_bytes as f64 / t;
+        assert!(
+            (rate - 10_000.0).abs() / 10_000.0 <= 0.10,
+            "achieved rate {rate} was not within 10% of 10000"
+        );
     }
 }

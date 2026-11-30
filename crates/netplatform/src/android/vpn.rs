@@ -4,14 +4,18 @@ use super::state::Shared;
 use super::AndroidShim;
 use netcore::Proto;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 
 static START_INSTANT: LazyLock<Instant> = LazyLock::new(Instant::now);
+static POLICY_VERSION: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
+
+pub(super) fn policy_changed() {
+    POLICY_VERSION.send_modify(|v| *v = v.wrapping_add(1));
+}
 
 fn now_secs() -> f64 {
     START_INSTANT.elapsed().as_secs_f64()
@@ -95,7 +99,6 @@ pub fn start(
     }
     let mut ip_stack = ipstack::IpStack::new(ipstack_cfg, device);
 
-
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     shared.set_running(true);
 
@@ -173,74 +176,118 @@ async fn handle_tcp(
 
     let (mut client_read, mut client_write) = tokio::io::split(client);
     let (mut remote_read, mut remote_write) = remote.into_split();
-    let done = Arc::new(AtomicBool::new(false));
+    let (done_tx, done_rx) = watch::channel(false);
+    let done_tx = Arc::new(done_tx);
 
-    let up_done = Arc::clone(&done);
-    let up_shutdown = shutdown_rx.clone();
+    let up_done_tx = Arc::clone(&done_tx);
+    let mut up_done_rx = done_rx.clone();
+    let mut up_shutdown = shutdown_rx.clone();
+    let mut up_policy = POLICY_VERSION.subscribe();
     let upstream = async move {
         let mut buf = [0u8; 16384];
         loop {
-            if up_done.load(Ordering::Relaxed) || *up_shutdown.borrow() || shared.is_denied(uid) {
-                up_done.store(true, Ordering::Relaxed);
+            if *up_done_rx.borrow() || *up_shutdown.borrow() || shared.is_denied(uid) {
                 break;
             }
-            match tokio::time::timeout(Duration::from_secs(1), client_read.read(&mut buf)).await {
-                Ok(Ok(0)) => {
-                    let _ = remote_write.shutdown().await;
-                    break;
-                }
-                Ok(Ok(n)) => {
-                    shared.add_bytes(uid, false, n as u64, dst.ip());
-                    let delay = shared.delay(uid, false, n, now_secs());
-                    if delay > 0.0 {
-                        tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+            let chunk = shared.chunk_size(uid, false);
+            tokio::select! {
+                read_res = client_read.read(&mut buf[..chunk]) => {
+                    match read_res {
+                        Ok(0) => {
+                            let _ = remote_write.shutdown().await;
+                            break;
+                        }
+                        Ok(n) => {
+                            shared.add_bytes(uid, false, n as u64, dst.ip());
+                            let delay = shared.delay(uid, false, n, now_secs());
+                            if delay > 0.0 {
+                                tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                            }
+                            if remote_write.write_all(&buf[..n]).await.is_err() {
+                                let _ = up_done_tx.send(true);
+                                break;
+                            }
+                        }
+                        Err(_) => {
+                            let _ = up_done_tx.send(true);
+                            break;
+                        }
                     }
-                    if remote_write.write_all(&buf[..n]).await.is_err() {
-                        up_done.store(true, Ordering::Relaxed);
+                }
+                res = up_shutdown.changed() => {
+                    if res.is_err() || *up_shutdown.borrow() {
+                        let _ = up_done_tx.send(true);
                         break;
                     }
                 }
-                Ok(Err(_)) => {
-                    up_done.store(true, Ordering::Relaxed);
-                    break;
+                res = up_policy.changed() => {
+                    if res.is_ok() && shared.is_denied(uid) {
+                        let _ = up_done_tx.send(true);
+                        break;
+                    }
                 }
-                Err(_) => {}
+                res = up_done_rx.changed() => {
+                    if res.is_ok() && *up_done_rx.borrow() {
+                        break;
+                    }
+                }
             }
         }
     };
 
-    let down_done = Arc::clone(&done);
-    let down_shutdown = shutdown_rx.clone();
+    let down_done_tx = Arc::clone(&done_tx);
+    let mut down_done_rx = done_rx;
+    let mut down_shutdown = shutdown_rx;
+    let mut down_policy = POLICY_VERSION.subscribe();
     let downstream = async move {
         let mut buf = [0u8; 16384];
         loop {
-            if down_done.load(Ordering::Relaxed) || *down_shutdown.borrow() || shared.is_denied(uid)
-            {
-                down_done.store(true, Ordering::Relaxed);
+            if *down_done_rx.borrow() || *down_shutdown.borrow() || shared.is_denied(uid) {
                 break;
             }
-            match tokio::time::timeout(Duration::from_secs(1), remote_read.read(&mut buf)).await {
-                Ok(Ok(0)) => {
-                    let _ = client_write.shutdown().await;
-                    down_done.store(true, Ordering::Relaxed);
-                    break;
-                }
-                Ok(Ok(n)) => {
-                    shared.add_bytes(uid, true, n as u64, dst.ip());
-                    let delay = shared.delay(uid, true, n, now_secs());
-                    if delay > 0.0 {
-                        tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+            let chunk = shared.chunk_size(uid, true);
+            tokio::select! {
+                read_res = remote_read.read(&mut buf[..chunk]) => {
+                    match read_res {
+                        Ok(0) => {
+                            let _ = client_write.shutdown().await;
+                            let _ = down_done_tx.send(true);
+                            break;
+                        }
+                        Ok(n) => {
+                            shared.add_bytes(uid, true, n as u64, dst.ip());
+                            let delay = shared.delay(uid, true, n, now_secs());
+                            if delay > 0.0 {
+                                tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                            }
+                            if client_write.write_all(&buf[..n]).await.is_err() {
+                                let _ = down_done_tx.send(true);
+                                break;
+                            }
+                        }
+                        Err(_) => {
+                            let _ = down_done_tx.send(true);
+                            break;
+                        }
                     }
-                    if client_write.write_all(&buf[..n]).await.is_err() {
-                        down_done.store(true, Ordering::Relaxed);
+                }
+                res = down_shutdown.changed() => {
+                    if res.is_err() || *down_shutdown.borrow() {
+                        let _ = down_done_tx.send(true);
                         break;
                     }
                 }
-                Ok(Err(_)) => {
-                    down_done.store(true, Ordering::Relaxed);
-                    break;
+                res = down_policy.changed() => {
+                    if res.is_ok() && shared.is_denied(uid) {
+                        let _ = down_done_tx.send(true);
+                        break;
+                    }
                 }
-                Err(_) => {}
+                res = down_done_rx.changed() => {
+                    if res.is_ok() && *down_done_rx.borrow() {
+                        break;
+                    }
+                }
             }
         }
     };
@@ -284,119 +331,151 @@ async fn handle_udp(
 
     let (mut client_read, mut client_write) = tokio::io::split(client);
     let remote = Arc::new(remote);
-    let now_ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let last_activity = Arc::new(AtomicU64::new(now_ts));
-    let done = Arc::new(AtomicBool::new(false));
+    let (done_tx, done_rx) = watch::channel(false);
+    let done_tx = Arc::new(done_tx);
+    let activity = Arc::new(Notify::new());
 
-    let update_activity = {
-        let last_activity = Arc::clone(&last_activity);
-        move || {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            last_activity.store(now, Ordering::Relaxed);
-        }
-    };
-
-    let is_idle = {
-        let last_activity = Arc::clone(&last_activity);
-        move || {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            now.saturating_sub(last_activity.load(Ordering::Relaxed)) >= 60
-        }
-    };
-
+    let up_done_tx = Arc::clone(&done_tx);
+    let mut up_done_rx = done_rx.clone();
+    let mut up_shutdown = shutdown_rx.clone();
+    let mut up_policy = POLICY_VERSION.subscribe();
+    let up_activity = Arc::clone(&activity);
     let up_remote = Arc::clone(&remote);
-    let up_done = Arc::clone(&done);
-    let up_activity = update_activity.clone();
-    let up_is_idle = is_idle.clone();
-    let up_shutdown = shutdown_rx.clone();
     let upstream = async move {
         let mut buf = [0u8; 16384];
         loop {
-            if up_done.load(Ordering::Relaxed)
-                || *up_shutdown.borrow()
-                || shared.is_denied(uid)
-                || up_is_idle()
-            {
-                up_done.store(true, Ordering::Relaxed);
+            if *up_done_rx.borrow() || *up_shutdown.borrow() || shared.is_denied(uid) {
                 break;
             }
-            match tokio::time::timeout(Duration::from_secs(1), client_read.read(&mut buf)).await {
-                Ok(Ok(0)) => {
-                    up_done.store(true, Ordering::Relaxed);
-                    break;
-                }
-                Ok(Ok(n)) => {
-                    up_activity();
-                    shared.add_bytes(uid, false, n as u64, dst.ip());
-                    let delay = shared.delay(uid, false, n, now_secs());
-                    if delay > 0.0 {
-                        tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+            let chunk = shared.chunk_size(uid, false);
+            tokio::select! {
+                read_res = client_read.read(&mut buf[..chunk]) => {
+                    match read_res {
+                        Ok(0) => {
+                            let _ = up_done_tx.send(true);
+                            break;
+                        }
+                        Ok(n) => {
+                            up_activity.notify_one();
+                            shared.add_bytes(uid, false, n as u64, dst.ip());
+                            let delay = shared.delay(uid, false, n, now_secs());
+                            if delay > 0.0 {
+                                tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                            }
+                            if up_remote.send(&buf[..n]).await.is_err() {
+                                let _ = up_done_tx.send(true);
+                                break;
+                            }
+                        }
+                        Err(_) => {
+                            let _ = up_done_tx.send(true);
+                            break;
+                        }
                     }
-                    if up_remote.send(&buf[..n]).await.is_err() {
-                        up_done.store(true, Ordering::Relaxed);
+                }
+                res = up_shutdown.changed() => {
+                    if res.is_err() || *up_shutdown.borrow() {
+                        let _ = up_done_tx.send(true);
                         break;
                     }
                 }
-                Ok(Err(_)) => {
-                    up_done.store(true, Ordering::Relaxed);
-                    break;
+                res = up_policy.changed() => {
+                    if res.is_ok() && shared.is_denied(uid) {
+                        let _ = up_done_tx.send(true);
+                        break;
+                    }
                 }
-                Err(_) => {}
+                res = up_done_rx.changed() => {
+                    if res.is_ok() && *up_done_rx.borrow() {
+                        break;
+                    }
+                }
             }
         }
     };
 
+    let down_done_tx = Arc::clone(&done_tx);
+    let mut down_done_rx = done_rx.clone();
+    let mut down_shutdown = shutdown_rx;
+    let mut down_policy = POLICY_VERSION.subscribe();
+    let down_activity = Arc::clone(&activity);
     let down_remote = Arc::clone(&remote);
-    let down_done = Arc::clone(&done);
-    let down_activity = update_activity.clone();
-    let down_is_idle = is_idle.clone();
-    let down_shutdown = shutdown_rx.clone();
     let downstream = async move {
         let mut buf = [0u8; 16384];
         loop {
-            if down_done.load(Ordering::Relaxed)
-                || *down_shutdown.borrow()
-                || shared.is_denied(uid)
-                || down_is_idle()
-            {
-                down_done.store(true, Ordering::Relaxed);
+            if *down_done_rx.borrow() || *down_shutdown.borrow() || shared.is_denied(uid) {
                 break;
             }
-            match tokio::time::timeout(Duration::from_secs(1), down_remote.recv(&mut buf)).await {
-                Ok(Ok(0)) => {
-                    down_done.store(true, Ordering::Relaxed);
-                    break;
-                }
-                Ok(Ok(n)) => {
-                    down_activity();
-                    shared.add_bytes(uid, true, n as u64, dst.ip());
-                    let delay = shared.delay(uid, true, n, now_secs());
-                    if delay > 0.0 {
-                        tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+            let chunk = shared.chunk_size(uid, true);
+            tokio::select! {
+                recv_res = down_remote.recv(&mut buf[..chunk]) => {
+                    match recv_res {
+                        Ok(0) => {
+                            let _ = down_done_tx.send(true);
+                            break;
+                        }
+                        Ok(n) => {
+                            down_activity.notify_one();
+                            shared.add_bytes(uid, true, n as u64, dst.ip());
+                            let delay = shared.delay(uid, true, n, now_secs());
+                            if delay > 0.0 {
+                                tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                            }
+                            if client_write.write_all(&buf[..n]).await.is_err() {
+                                let _ = down_done_tx.send(true);
+                                break;
+                            }
+                        }
+                        Err(_) => {
+                            let _ = down_done_tx.send(true);
+                            break;
+                        }
                     }
-                    if client_write.write_all(&buf[..n]).await.is_err() {
-                        down_done.store(true, Ordering::Relaxed);
+                }
+                res = down_shutdown.changed() => {
+                    if res.is_err() || *down_shutdown.borrow() {
+                        let _ = down_done_tx.send(true);
                         break;
                     }
                 }
-                Ok(Err(_)) => {
-                    down_done.store(true, Ordering::Relaxed);
-                    break;
+                res = down_policy.changed() => {
+                    if res.is_ok() && shared.is_denied(uid) {
+                        let _ = down_done_tx.send(true);
+                        break;
+                    }
                 }
-                Err(_) => {}
+                res = down_done_rx.changed() => {
+                    if res.is_ok() && *down_done_rx.borrow() {
+                        break;
+                    }
+                }
             }
         }
     };
 
-    tokio::join!(upstream, downstream);
+    let idle_done_tx = Arc::clone(&done_tx);
+    let mut idle_done_rx = done_rx;
+    let idle_timer = async move {
+        let sleep = tokio::time::sleep(Duration::from_secs(60));
+        tokio::pin!(sleep);
+        loop {
+            tokio::select! {
+                _ = &mut sleep => {
+                    let _ = idle_done_tx.send(true);
+                    break;
+                }
+                _ = activity.notified() => {
+                    sleep.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(60));
+                }
+                res = idle_done_rx.changed() => {
+                    if res.is_ok() && *idle_done_rx.borrow() {
+                        break;
+                    }
+                }
+            }
+        }
+    };
+
+    tokio::join!(upstream, downstream, idle_timer);
     shared.close_flow(flow_id);
 }
