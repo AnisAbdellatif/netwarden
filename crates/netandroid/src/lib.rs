@@ -66,6 +66,21 @@ pub struct Snapshot {
     pub last_error: Option<String>,
 }
 
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct Connection {
+    pub proto: String,
+    /// "ip:port", or "" when not connected.
+    pub remote: String,
+    pub state: String,
+}
+
+/// One history bucket (`netcore::meter::HISTORY_BUCKET_SECONDS` long), bytes/s.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct RatePoint {
+    pub down: f32,
+    pub up: f32,
+}
+
 #[uniffi::export(with_foreign)]
 pub trait PlatformShim: Send + Sync {
     fn owner_uid(
@@ -107,7 +122,7 @@ impl NetCore {
             while let Some(engine) = weak.upgrade() {
                 engine.lock().unwrap_or_else(|e| e.into_inner()).tick();
                 drop(engine);
-                std::thread::sleep(std::time::Duration::from_millis(250));
+                std::thread::sleep(netcore::engine::TICK);
             }
         });
         Arc::new(Self { engine })
@@ -279,6 +294,32 @@ impl NetCore {
         engine.reset_totals(key.as_deref());
     }
 
+    pub fn connections(&self, key: String) -> Vec<Connection> {
+        let engine = self.lock();
+        let Some(a) = engine.apps.get(&key) else { return Vec::new() };
+        a.connections
+            .iter()
+            .map(|c| Connection {
+                proto: c.proto.label().to_string(),
+                remote: c.remote.map(|r| r.to_string()).unwrap_or_default(),
+                state: c.state.clone(),
+            })
+            .collect()
+    }
+
+    /// Oldest first; the whole device when `key` is None.
+    pub fn history(&self, key: Option<String>) -> Vec<RatePoint> {
+        let engine = self.lock();
+        let h = match &key {
+            Some(k) => match engine.apps.get(k) {
+                Some(a) => &a.history,
+                None => return Vec::new(),
+            },
+            None => &engine.total_history,
+        };
+        h.rates().into_iter().map(|(down, up)| RatePoint { down, up }).collect()
+    }
+
     pub fn save(&self) {
         let mut engine = self.lock();
         engine.save();
@@ -296,7 +337,9 @@ fn vpn_running() -> bool {
 
 #[uniffi::export]
 pub fn format_rate(bytes_per_sec: f64) -> String {
-    netcore::units::format_rate(bytes_per_sec, false)
+    // netcore leaves zero blank for the desktop's quiet rows; on Android it read as missing data.
+    let s = netcore::units::format_rate(bytes_per_sec, false);
+    if s.is_empty() { "0 B/s".into() } else { s }
 }
 
 #[uniffi::export]
@@ -342,6 +385,9 @@ mod tests {
 
         assert!(parse_rate("500KB".into()).is_some());
         assert!(!format_rate(1000.0).is_empty());
+        assert_eq!(format_rate(0.0), "0 B/s");
+        assert!(core.connections("nope".into()).is_empty());
+        let _ = core.history(None);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
