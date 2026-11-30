@@ -48,7 +48,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
-    implementation(libs.jna)
+    implementation(libs.jna) { artifact { type = "aar" } } // the jar lacks the Android libjnidispatch.so
     implementation(libs.kotlinx.coroutines.android)
 }
 
