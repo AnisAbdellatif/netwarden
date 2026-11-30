@@ -21,7 +21,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: v
@@ -31,7 +31,7 @@ jobs:
     needs: version
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       # The app compares its own version (Cargo.toml) with the latest release tag.
       - name: Set version
@@ -43,7 +43,7 @@ jobs:
           sed -i.bak "s/^version = .*/version = \"$VERSION\"/" Cargo.toml
       - run: cargo test --workspace
       - run: cargo build --release --workspace --bins
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: netwarden-windows
           path: |
@@ -54,7 +54,7 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       # The app compares its own version (Cargo.toml) with the latest release tag.
       - name: Set version
@@ -71,7 +71,7 @@ jobs:
           cargo build -p netcli
           sudo unshare -n --fork bash scripts/linux-e2e.sh
       - run: cargo build --release --workspace --bins
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: netwarden-linux
           path: |
@@ -86,7 +86,7 @@ jobs:
     env:
       SIGNED: ${{ secrets.MACOS_CERT_P12 != '' && needs.version.outputs.version != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       # The app compares its own version (Cargo.toml) with the latest release tag.
       - name: Set version
@@ -141,7 +141,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: macos/release.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: env.SIGNED == 'true'
         with:
           name: netwarden-macos
@@ -164,14 +164,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: netwarden-macos
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: netwarden-windows
           path: win
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: netwarden-linux
           path: lin
