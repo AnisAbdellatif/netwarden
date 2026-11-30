@@ -82,9 +82,9 @@ deny / limit, `Idle` when running without, `Unavailable("Start the VPN")` when s
 ```rust
 #[derive(uniffi::Enum)] pub enum Direction { Down, Up, Both }            // → netcore::Dir In/Out/Both
 #[derive(uniffi::Enum)] pub enum Feature { Active, Idle, NeedsAdmin, Unavailable { reason: String } }
-#[derive(uniffi::Record)] pub struct AppInfo { pub package: String, pub label: String }
+#[derive(uniffi::Record)] pub struct AppInfo { pub package_name: String, pub label: String }
 #[derive(uniffi::Record)] pub struct AppRow {
-    pub key: String, pub name: String, pub package: String,           // package = AppStats.path
+    pub key: String, pub name: String, pub package_name: String,      // = AppStats.path
     pub rate_down: f64, pub rate_up: f64,                              // bytes/s
     pub total_down: u64, pub total_up: u64, pub connections: u32, pub running: bool,
     pub blocked: bool,                                                 // effective_fw(key, Out) == Deny

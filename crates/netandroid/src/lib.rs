@@ -32,7 +32,7 @@ impl From<&netcore::FeatureState> for Feature {
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct AppInfo {
-    pub package: String,
+    pub package_name: String,
     pub label: String,
 }
 
@@ -40,7 +40,7 @@ pub struct AppInfo {
 pub struct AppRow {
     pub key: String,
     pub name: String,
-    pub package: String,
+    pub package_name: String,
     pub rate_down: f64,
     pub rate_up: f64,
     pub total_down: u64,
@@ -143,7 +143,7 @@ impl NetCore {
                 fn app_for_uid(&self, uid: u32) -> Option<(String, String)> {
                     self.0
                         .app_for_uid(uid)
-                        .map(|info| (info.package, info.label))
+                        .map(|info| (info.package_name, info.label))
                 }
             }
             netplatform::set_android_shim(Arc::new(AndroidShimAdapter(shim)));
@@ -184,7 +184,7 @@ impl NetCore {
             .map(|a| AppRow {
                 key: a.key.clone(),
                 name: a.name.clone(),
-                package: a.path.clone(),
+                package_name: a.path.clone(),
                 rate_down: a.rate_in,
                 rate_up: a.rate_out,
                 total_down: a.total_in,
