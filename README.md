@@ -87,6 +87,12 @@ swiftc macos/Proxy/Rules.swift macos/tests/main.swift -o /tmp/t && /tmp/t   # ex
 
 Extension logs: `log show --info --last 5m --predicate 'subsystem == "me.anisabdellatif.netwarden.proxy"'`.
 
+Android (work in progress, design in [android/PLAN.md](android/PLAN.md)): needs JDK 21, the Android SDK with NDK r30 (`ANDROID_HOME` or `android/local.properties`), `rustup target add aarch64-linux-android` and `cargo install cargo-ndk`. Gradle builds the Rust library and its Kotlin bindings itself:
+
+```sh
+cd android && ./gradlew :app:installDebug   # arm64 phone or emulator
+```
+
 If Windows denies access when Cargo tries to replace `netwarden.exe`, close any open NetWarden window and build again.
 
 ## CI
