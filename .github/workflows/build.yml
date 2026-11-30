@@ -80,7 +80,7 @@ jobs:
 
   macos:
     needs: version
-    runs-on: macos-15
+    runs-on: macos-26
     # Signing secrets live in the "release" environment, deployable from v* tags and the dev branch only.
     environment: ${{ needs.version.outputs.version != '' && 'release' || '' }}
     env:
