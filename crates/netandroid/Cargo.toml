@@ -10,3 +10,7 @@ crate-type = ["cdylib", "lib"]
 netcore = { path = "../netcore" }
 netplatform = { path = "../netplatform" }
 uniffi = "0.33"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+log = "0.4"

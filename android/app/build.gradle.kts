@@ -1,10 +1,23 @@
 import org.gradle.process.ExecOperations
+import java.io.File
 import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+val abisProperty = providers.gradleProperty("netwarden.abis")
+val targetAbis: List<String> = abisProperty.orNull
+    ?.split(",")
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+    ?.takeIf { it.isNotEmpty() }
+    ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+
+val keystorePath = System.getenv("NETWARDEN_KEYSTORE")
+    ?: providers.gradleProperty("NETWARDEN_KEYSTORE").orNull
+val hasReleaseSigning = !keystorePath.isNullOrBlank()
 
 android {
     namespace = "me.anisabdellatif.netwarden"
@@ -21,9 +34,42 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            abiFilters.add("arm64-v8a")
+            abiFilters.addAll(targetAbis)
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                val keystoreFile = File(keystorePath!!)
+                storeFile = if (keystoreFile.isAbsolute) keystoreFile else rootProject.file(keystorePath)
+                storePassword = System.getenv("NETWARDEN_KEYSTORE_PASSWORD")
+                    ?: providers.gradleProperty("NETWARDEN_KEYSTORE_PASSWORD").orNull
+                keyAlias = System.getenv("NETWARDEN_KEY_ALIAS")
+                    ?: providers.gradleProperty("NETWARDEN_KEY_ALIAS").orNull
+                keyPassword = System.getenv("NETWARDEN_KEY_PASSWORD")
+                    ?: providers.gradleProperty("NETWARDEN_KEY_PASSWORD").orNull
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
+                logger.warn("release APK signed with the debug key")
+            }
         }
     }
 
@@ -43,6 +89,9 @@ dependencies {
     implementation(libs.compose.material.icons.core)
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.compose.adaptive)
+    implementation(libs.compose.adaptive.layout)
+    implementation(libs.compose.adaptive.navigation3)
     implementation(libs.activity.compose)
     implementation(libs.core.ktx)
     implementation(libs.lifecycle.runtime.compose)
@@ -51,6 +100,16 @@ dependencies {
     implementation(libs.navigation3.ui)
     implementation(libs.jna) { artifact { type = "aar" } } // the jar lacks the Android libjnidispatch.so
     implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+
+    debugImplementation(libs.compose.ui.test.manifest)
 }
 
 abstract class CargoBuildTask @Inject constructor(
@@ -59,6 +118,9 @@ abstract class CargoBuildTask @Inject constructor(
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val cargoFiles: ConfigurableFileCollection
+
+    @get:Input
+    abstract val abis: ListProperty<String>
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -70,18 +132,28 @@ abstract class CargoBuildTask @Inject constructor(
         val ndkDir = File(androidHome, "ndk/30.0.16248370")
         val out = outputDir.get().asFile
 
-        exec.exec {
-            workingDir = repoRoot
-            environment("ANDROID_HOME", androidHome)
-            environment("ANDROID_NDK_HOME", ndkDir.absolutePath)
-            commandLine(
-                "cargo", "ndk",
-                "-t", "arm64-v8a",
+        out.deleteRecursively()
+        out.mkdirs()
+
+        val cmd = mutableListOf("cargo", "ndk")
+        abis.get().forEach { abi ->
+            cmd.add("-t")
+            cmd.add(abi)
+        }
+        cmd.addAll(
+            listOf(
                 "--platform", "29",
                 "-o", out.absolutePath,
                 "build", "--release",
                 "-p", "netandroid"
             )
+        )
+
+        exec.exec {
+            workingDir = repoRoot
+            environment("ANDROID_HOME", androidHome)
+            environment("ANDROID_NDK_HOME", ndkDir.absolutePath)
+            commandLine(cmd)
         }
     }
 }
@@ -92,13 +164,22 @@ abstract class UniffiBindingsTask @Inject constructor(
     @get:InputDirectory
     abstract val jniLibsDir: DirectoryProperty
 
+    @get:Input
+    abstract val abis: ListProperty<String>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun generate() {
         val repoRoot = project.rootDir.parentFile
-        val libPath = jniLibsDir.get().file("arm64-v8a/libnetandroid.so").asFile
+        val arm64Lib = jniLibsDir.get().file("arm64-v8a/libnetandroid.so").asFile
+        val libPath = if (arm64Lib.exists()) {
+            arm64Lib
+        } else {
+            val firstAbi = abis.get().firstOrNull() ?: "arm64-v8a"
+            jniLibsDir.get().file("$firstAbi/libnetandroid.so").asFile
+        }
         val out = outputDir.get().asFile
         out.mkdirs()
 
@@ -119,6 +200,7 @@ abstract class UniffiBindingsTask @Inject constructor(
 }
 
 val cargoBuild = tasks.register<CargoBuildTask>("cargoBuild") {
+    abis.set(targetAbis)
     outputDir.set(layout.buildDirectory.dir("rustJniLibs"))
     val repoRootDir = rootDir.parentFile
     cargoFiles.from(
@@ -130,6 +212,7 @@ val cargoBuild = tasks.register<CargoBuildTask>("cargoBuild") {
 
 val uniffiBindings = tasks.register<UniffiBindingsTask>("uniffiBindings") {
     dependsOn(cargoBuild)
+    abis.set(targetAbis)
     jniLibsDir.set(cargoBuild.flatMap { it.outputDir })
     outputDir.set(layout.buildDirectory.dir("generated/uniffi"))
 }

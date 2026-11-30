@@ -1,5 +1,6 @@
 uniffi::setup_scaffolding!();
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +53,16 @@ pub struct AppRow {
     pub limit_up: Option<u32>,
 }
 
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct RuleRow {
+    pub key: String,
+    pub name: String,
+    pub package_name: String,
+    pub blocked: bool,
+    pub limit_down: Option<u32>,
+    pub limit_up: Option<u32>,
+}
+
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub apps: Vec<AppRow>,
@@ -64,6 +75,10 @@ pub struct Snapshot {
     pub blocker_on: bool,
     pub limiter_on: bool,
     pub last_error: Option<String>,
+    pub internet_down: f64,
+    pub internet_up: f64,
+    pub local_down: f64,
+    pub local_up: f64,
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
@@ -139,6 +154,20 @@ impl NetCore {
     pub fn new(config_dir: String, shim: Arc<dyn PlatformShim>) -> Arc<Self> {
         #[cfg(target_os = "android")]
         {
+            static INIT: std::sync::Once = std::sync::Once::new();
+            INIT.call_once(|| {
+                android_logger::init_once(
+                    android_logger::Config::default()
+                        .with_max_level(log::LevelFilter::Info)
+                        .with_tag("NetWarden"),
+                );
+                let prev_hook = std::panic::take_hook();
+                std::panic::set_hook(Box::new(move |info| {
+                    log::error!("panic: {info}");
+                    prev_hook(info);
+                }));
+            });
+
             struct AndroidShimAdapter(Arc<dyn PlatformShim>);
             impl netplatform::AndroidShim for AndroidShimAdapter {
                 fn owner_uid(
@@ -233,7 +262,80 @@ impl NetCore {
             blocker_on: engine.rules.blocker_on,
             limiter_on: engine.rules.limiter_on,
             last_error: engine.last_error.clone(),
+            internet_down: engine.internet_rate.0,
+            internet_up: engine.internet_rate.1,
+            local_down: engine.local_rate.0,
+            local_up: engine.local_rate.1,
         }
+    }
+
+    pub fn rules(&self) -> Vec<RuleRow> {
+        let engine = self.lock();
+        let mut seen = std::collections::HashSet::new();
+        let mut rows = Vec::new();
+
+        for r in &engine.rules.rules {
+            if !r.enabled
+                || !matches!(
+                    r.kind,
+                    netcore::RuleKind::Limit { .. } | netcore::RuleKind::Firewall { .. }
+                )
+            {
+                continue;
+            }
+            let key = r.key();
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            let package_name = r.app_path.clone();
+            let rule_name = engine
+                .rules
+                .rules
+                .iter()
+                .filter(|rule| rule.key() == key)
+                .find_map(|rule| {
+                    if !rule.app_name.is_empty() {
+                        Some(rule.app_name.clone())
+                    } else {
+                        None
+                    }
+                });
+            let name = rule_name
+                .or_else(|| {
+                    engine
+                        .apps
+                        .get(&key)
+                        .filter(|a| !a.name.is_empty())
+                        .map(|a| a.name.clone())
+                })
+                .unwrap_or_else(|| package_name.clone());
+
+            let blocked =
+                engine.rules.effective_fw(&key, netcore::Dir::Out) == Some(netcore::FwAction::Deny);
+            let limit_down = engine.rules.effective_limit(&key, netcore::Dir::In);
+            let limit_up = engine.rules.effective_limit(&key, netcore::Dir::Out);
+
+            if !blocked && limit_down.is_none() && limit_up.is_none() {
+                continue;
+            }
+
+            rows.push(RuleRow {
+                key,
+                name,
+                package_name,
+                blocked,
+                limit_down,
+                limit_up,
+            });
+        }
+
+        rows.sort_by_cached_key(|r| (r.name.to_lowercase(), r.key.clone()));
+        rows
+    }
+
+    pub fn clear_rules(&self, key: String) {
+        let mut engine = self.lock();
+        engine.delete_rules(&key);
     }
 
     pub fn set_blocked(&self, key: String, blocked: bool) {
@@ -296,7 +398,9 @@ impl NetCore {
 
     pub fn connections(&self, key: String) -> Vec<Connection> {
         let engine = self.lock();
-        let Some(a) = engine.apps.get(&key) else { return Vec::new() };
+        let Some(a) = engine.apps.get(&key) else {
+            return Vec::new();
+        };
         a.connections
             .iter()
             .map(|c| Connection {
@@ -317,7 +421,10 @@ impl NetCore {
             },
             None => &engine.total_history,
         };
-        h.rates().into_iter().map(|(down, up)| RatePoint { down, up }).collect()
+        h.rates()
+            .into_iter()
+            .map(|(down, up)| RatePoint { down, up })
+            .collect()
     }
 
     pub fn save(&self) {
@@ -335,16 +442,31 @@ fn vpn_running() -> bool {
     false
 }
 
+static BITS: AtomicBool = AtomicBool::new(false);
+
+#[uniffi::export]
+pub fn set_units_bits(bits: bool) {
+    BITS.store(bits, Ordering::Relaxed);
+}
+
 #[uniffi::export]
 pub fn format_rate(bytes_per_sec: f64) -> String {
-    // netcore leaves zero blank for the desktop's quiet rows; on Android it read as missing data.
-    let s = netcore::units::format_rate(bytes_per_sec, false);
-    if s.is_empty() { "0 B/s".into() } else { s }
+    let bits = BITS.load(Ordering::Relaxed);
+    let s = netcore::units::format_rate(bytes_per_sec, bits);
+    if s.is_empty() {
+        if bits {
+            "0 b/s".into()
+        } else {
+            "0 B/s".into()
+        }
+    } else {
+        s
+    }
 }
 
 #[uniffi::export]
 pub fn format_bytes(bytes: f64) -> String {
-    netcore::units::format_bytes(bytes, false)
+    netcore::units::format_bytes(bytes, BITS.load(Ordering::Relaxed))
 }
 
 #[uniffi::export]
@@ -366,26 +488,69 @@ mod tests {
         let engine = netcore::Engine::with_config_dir(backend, false, temp_dir.clone());
         let core = NetCore::with_engine(engine);
 
-        let key = "com.example.app";
-        core.set_limit(key.into(), Direction::Down, Some(1000));
-        core.set_blocked(key.into(), true);
+        let key_b = "com.example.beta";
+        let key_a = "com.example.alpha";
+        core.set_limit(key_b.into(), Direction::Down, Some(1000));
+        core.set_blocked(key_a.into(), true);
 
         {
             let engine = core.lock();
             assert_eq!(
-                engine.rules.effective_limit(key, netcore::Dir::In),
+                engine.rules.effective_limit(key_b, netcore::Dir::In),
                 Some(1000)
             );
             assert_eq!(
-                engine.rules.effective_fw(key, netcore::Dir::Out),
+                engine.rules.effective_fw(key_a, netcore::Dir::Out),
                 Some(netcore::FwAction::Deny)
             );
             assert!(engine.rules.blocker_on);
         }
 
+        let rules = core.rules();
+        assert_eq!(rules.len(), 2);
+        assert_eq!(
+            rules[0],
+            RuleRow {
+                key: key_a.into(),
+                name: key_a.into(),
+                package_name: key_a.into(),
+                blocked: true,
+                limit_down: None,
+                limit_up: None,
+            }
+        );
+        assert_eq!(
+            rules[1],
+            RuleRow {
+                key: key_b.into(),
+                name: key_b.into(),
+                package_name: key_b.into(),
+                blocked: false,
+                limit_down: Some(1000),
+                limit_up: None,
+            }
+        );
+
+        core.clear_rules(key_a.into());
+        let rules_after = core.rules();
+        assert_eq!(rules_after.len(), 1);
+        assert_eq!(rules_after[0].key, key_b);
+
+        let snap = core.snapshot();
+        assert_eq!(snap.internet_down, 0.0);
+        assert_eq!(snap.internet_up, 0.0);
+        assert_eq!(snap.local_down, 0.0);
+        assert_eq!(snap.local_up, 0.0);
+
+        set_units_bits(true);
+        let rate_bits = format_rate(1000.0);
+        assert!(rate_bits.contains("bit"));
+        assert_eq!(format_rate(0.0), "0 b/s");
+        set_units_bits(false);
+        assert_eq!(format_rate(0.0), "0 B/s");
+
         assert!(parse_rate("500KB".into()).is_some());
         assert!(!format_rate(1000.0).is_empty());
-        assert_eq!(format_rate(0.0), "0 B/s");
         assert!(core.connections("nope".into()).is_empty());
         let _ = core.history(None);
 

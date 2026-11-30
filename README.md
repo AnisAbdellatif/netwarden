@@ -87,7 +87,7 @@ swiftc macos/Proxy/Rules.swift macos/tests/main.swift -o /tmp/t && /tmp/t   # ex
 
 Extension logs: `log show --info --last 5m --predicate 'subsystem == "me.anisabdellatif.netwarden.proxy"'`.
 
-Android (work in progress, design in [android/PLAN.md](android/PLAN.md)): needs JDK 21, the Android SDK with NDK r30 (`ANDROID_HOME` or `android/local.properties`), `rustup target add aarch64-linux-android` and `cargo install cargo-ndk`. Gradle builds the Rust library and its Kotlin bindings itself:
+Android (work in progress, design in [android/PLAN.md](android/PLAN.md)): needs JDK 21, the Android SDK with NDK r30 (`ANDROID_HOME` or `android/local.properties`), `rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android` and `cargo install cargo-ndk`. Pass `-Pnetwarden.abis=arm64-v8a` for quicker builds. Release builds (`./gradlew :app:assembleRelease`) are signed with the `NETWARDEN_*` variables, else the debug key. Gradle builds the Rust library and its Kotlin bindings itself:
 
 ```sh
 cd android && ./gradlew :app:installDebug   # arm64 phone or emulator

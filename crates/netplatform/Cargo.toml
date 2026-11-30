@@ -18,6 +18,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
 ipstack = "1.0"
 tun = { version = "0.8", features = ["async"] }
+socket2 = "0.6"
+log = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 ferrisetw = "1.2"

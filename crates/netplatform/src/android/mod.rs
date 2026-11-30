@@ -1,5 +1,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
+#[cfg(any(target_os = "android", test))]
+mod icmp;
 mod state;
 #[cfg(target_os = "android")]
 mod vpn;

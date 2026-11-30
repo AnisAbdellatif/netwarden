@@ -1,29 +1,41 @@
 package me.anisabdellatif.netwarden.vpn
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.service.quicksettings.TileService
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import me.anisabdellatif.netwarden.NetWardenApp
 import me.anisabdellatif.netwarden.R
+import me.anisabdellatif.netwarden.tile.VpnTileService
 import me.anisabdellatif.netwarden.ui.MainActivity
+import uniffi.netandroid.formatRate
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 class NetWardenVpnService : VpnService() {
 
     private val executor = Executors.newSingleThreadExecutor()
+    private var notificationUpdateExecutor: ScheduledExecutorService? = null
     private var isRunning = false
     private var currentDns: List<InetAddress>? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -31,6 +43,7 @@ class NetWardenVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         if (action == ACTION_STOP) {
+            VpnPrefs.setWanted(this, false)
             stopVpn()
             return START_NOT_STICKY
         }
@@ -40,8 +53,8 @@ class NetWardenVpnService : VpnService() {
         return START_STICKY
     }
 
-    private fun startVpn() {
-        val notification = NotificationCompat.Builder(this, NetWardenApp.NOTIFICATION_CHANNEL_VPN)
+    private fun buildNotification(contentText: String? = null): Notification {
+        val builder = NotificationCompat.Builder(this, NetWardenApp.NOTIFICATION_CHANNEL_VPN)
             .setSmallIcon(R.drawable.ic_stat_vpn)
             .setContentTitle("NetWarden is monitoring traffic")
             .setContentIntent(
@@ -67,13 +80,92 @@ class NetWardenVpnService : VpnService() {
                 )
             )
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+
+        if (contentText != null) {
+            builder.setContentText(contentText)
+        }
+
+        return builder.build()
+    }
+
+    private fun startNotificationUpdates() {
+        stopNotificationUpdates()
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        notificationUpdateExecutor = executor
+        executor.scheduleWithFixedDelay({
+            try {
+                if (!isRunning) return@scheduleWithFixedDelay
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    return@scheduleWithFixedDelay
+                }
+                val app = application as? NetWardenApp ?: return@scheduleWithFixedDelay
+                val snapshot = app.core.snapshot()
+                val text = "↓ ${formatRate(snapshot.rateDown)}  ↑ ${formatRate(snapshot.rateUp)}"
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.notify(NOTIFICATION_ID, buildNotification(text))
+            } catch (e: Exception) {
+                Log.d(TAG, "Notification rate update failed", e)
+            }
+        }, 2, 2, TimeUnit.SECONDS)
+    }
+
+    private fun stopNotificationUpdates() {
+        notificationUpdateExecutor?.shutdownNow()
+        notificationUpdateExecutor = null
+    }
+
+    private fun notifyRevoked() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val notification = NotificationCompat.Builder(this, NetWardenApp.NOTIFICATION_CHANNEL_VPN)
+            .setSmallIcon(R.drawable.ic_stat_vpn)
+            .setContentTitle(getString(R.string.notification_revoked_title))
+            .setContentText(getString(R.string.notification_revoked_text))
+            .setAutoCancel(true)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    REVOKED_NOTIFICATION_ID,
+                    Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    },
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+            )
             .build()
 
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.notify(REVOKED_NOTIFICATION_ID, notification)
+    }
+
+    private fun requestTileStateUpdate() {
+        try {
+            TileService.requestListeningState(this, ComponentName(this, VpnTileService::class.java))
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to request tile listening state", e)
+        }
+    }
+
+    private fun startVpn() {
+        val notification = buildNotification()
+
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
             notification,
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            fgsType
         )
         // A repeated START (UI tap, always-on restart) must not replace a running tunnel.
         if ((application as? NetWardenApp)?.core?.snapshot()?.vpnRunning == true) return
@@ -110,6 +202,9 @@ class NetWardenVpnService : VpnService() {
                 core.startVpn(pfd.detachFd())
                 currentDns = dnsServers
                 isRunning = true
+                VpnPrefs.setWanted(this@NetWardenVpnService, true)
+                startNotificationUpdates()
+                requestTileStateUpdate()
                 if (activeNet != null) {
                     try {
                         setUnderlyingNetworks(arrayOf(activeNet))
@@ -258,6 +353,8 @@ class NetWardenVpnService : VpnService() {
     }
 
     private fun stopVpnInternal() {
+        stopNotificationUpdates()
+        requestTileStateUpdate()
         if (!isRunning) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -298,11 +395,14 @@ class NetWardenVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        VpnPrefs.setWanted(this, false)
+        notifyRevoked()
         stopVpn()
         super.onRevoke()
     }
 
     override fun onDestroy() {
+        stopNotificationUpdates()
         stopVpn()
         executor.shutdown()
         super.onDestroy()
@@ -313,6 +413,7 @@ class NetWardenVpnService : VpnService() {
         const val ACTION_START = "me.anisabdellatif.netwarden.vpn.START"
         const val ACTION_STOP = "me.anisabdellatif.netwarden.vpn.STOP"
         private const val NOTIFICATION_ID = 1
+        private const val REVOKED_NOTIFICATION_ID = 2
 
         fun start(context: Context) {
             val intent = Intent(context, NetWardenVpnService::class.java).apply {

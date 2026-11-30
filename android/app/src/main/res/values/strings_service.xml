@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_revoked_title">NetWarden stopped</string>
+    <string name="notification_revoked_text">Another VPN app took over, or VPN permission was revoked. Android runs one VPN at a time.</string>
+</resources>

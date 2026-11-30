@@ -22,6 +22,7 @@ fn now_secs() -> f64 {
 }
 
 pub struct Handle {
+    fd: i32,
     shutdown_tx: Option<watch::Sender<bool>>,
     runtime: Option<tokio::runtime::Runtime>,
     shared: &'static Shared,
@@ -29,6 +30,9 @@ pub struct Handle {
 
 impl Handle {
     pub fn stop(&mut self) {
+        if self.runtime.is_none() && self.shutdown_tx.is_none() {
+            return;
+        }
         self.shared.set_running(false);
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(true);
@@ -40,6 +44,7 @@ impl Handle {
             .join()
             .ok();
         }
+        log::info!("Android VPN relay stopped (fd {})", self.fd);
     }
 }
 
@@ -49,7 +54,7 @@ impl Drop for Handle {
     }
 }
 
-fn resolve_app(uid: u32, shared: &'static Shared, shim: &dyn AndroidShim) {
+pub(super) fn resolve_app(uid: u32, shared: &'static Shared, shim: &dyn AndroidShim) {
     if !shared.knows(uid) {
         let (pkg, label) = if uid == 0 {
             ("system".to_string(), "System".to_string())
@@ -68,6 +73,7 @@ pub fn start(
     shared: &'static Shared,
     shim: Arc<dyn AndroidShim>,
 ) -> Result<Handle, String> {
+    log::info!("Android VPN relay starting on fd {fd}");
     unsafe {
         let flags = libc::fcntl(fd, libc::F_GETFL);
         if flags >= 0 {
@@ -75,11 +81,17 @@ pub fn start(
         }
     }
 
-    let rt = tokio::runtime::Builder::new_multi_thread()
+    let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
-        .map_err(|e| format!("failed to build tokio runtime: {e}"))?;
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            log::warn!("failed to build tokio runtime: {e}");
+            return Err(format!("failed to build tokio runtime: {e}"));
+        }
+    };
     // The async tun device and ipstack register with / spawn on the current runtime.
     let _guard = rt.enter();
 
@@ -88,6 +100,7 @@ pub fn start(
     let device = match tun::create_as_async(&tun_cfg) {
         Ok(d) => d,
         Err(e) => {
+            log::warn!("failed to create tun async device: {e}");
             unsafe { libc::close(fd) };
             return Err(format!("failed to create tun async device: {e}"));
         }
@@ -95,6 +108,7 @@ pub fn start(
 
     let mut ipstack_cfg = ipstack::IpStackConfig::default();
     if let Err(e) = ipstack_cfg.mtu(1500) {
+        log::warn!("failed to configure ipstack mtu: {e}");
         return Err(format!("failed to configure ipstack mtu: {e}"));
     }
     let mut ip_stack = ipstack::IpStack::new(ipstack_cfg, device);
@@ -104,6 +118,7 @@ pub fn start(
 
     let accept_shutdown = shutdown_rx.clone();
     let accept_shim = Arc::clone(&shim);
+    let icmp_limit = Arc::new(tokio::sync::Semaphore::new(64));
 
     rt.spawn(async move {
         let mut shutdown_rx = accept_shutdown;
@@ -131,11 +146,28 @@ pub fn start(
                                 handle_udp(udp, shared, shim, shutdown_rx).await;
                             });
                         }
+                        Ok(ipstack::IpStackStream::UnknownTransport(u)) => {
+                            let proto = u.ip_protocol().0;
+                            let v6 = u.dst_addr().is_ipv6();
+                            let is_icmp = (v6 && u.src_addr().is_ipv6() && proto == 58)
+                                || (!v6 && !u.src_addr().is_ipv6() && proto == 1);
+                            if is_icmp && super::icmp::is_echo_request(v6, u.payload()) {
+                                if let Ok(permit) = icmp_limit.clone().try_acquire_owned() {
+                                    let shutdown_rx = shutdown_rx.clone();
+                                    let shim = Arc::clone(&shim);
+                                    tokio::spawn(async move {
+                                        let _permit = permit;
+                                        super::icmp::relay(u, shared, shim, shutdown_rx).await;
+                                    });
+                                }
+                            }
+                        }
                         Ok(_) => {}
-                        Err(_) => {
+                        Err(e) => {
                             if *shutdown_rx.borrow() {
                                 break;
                             }
+                            log::warn!("ipstack accept error: {e}");
                         }
                     }
                 }
@@ -144,6 +176,7 @@ pub fn start(
     });
 
     Ok(Handle {
+        fd,
         shutdown_tx: Some(shutdown_tx),
         runtime: Some(rt),
         shared,
@@ -169,7 +202,14 @@ async fn handle_tcp(
     let remote = match tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(dst)).await
     {
         Ok(Ok(s)) => s,
-        _ => return,
+        Ok(Err(e)) => {
+            log::debug!("TCP connect to {dst} failed: {e}");
+            return;
+        }
+        Err(_) => {
+            log::debug!("TCP connect to {dst} timed out");
+            return;
+        }
     };
 
     let flow_id = shared.open_flow(uid, Proto::Tcp, src, dst);
@@ -320,10 +360,14 @@ async fn handle_udp(
 
     let remote = match UdpSocket::bind(bind_addr).await {
         Ok(s) => s,
-        Err(_) => return,
+        Err(e) => {
+            log::debug!("UDP bind failed for {dst}: {e}");
+            return;
+        }
     };
 
-    if remote.connect(dst).await.is_err() {
+    if let Err(e) = remote.connect(dst).await {
+        log::debug!("UDP connect to {dst} failed: {e}");
         return;
     }
 
