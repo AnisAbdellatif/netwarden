@@ -180,6 +180,10 @@ class MainViewModel(
         settings.setOnboarded(done)
     }
 
+    fun setStartOnBoot(start: Boolean) {
+        settings.setStartOnBoot(start)
+    }
+
     fun refresh() {
         refreshTrigger.trySend(Unit)
     }

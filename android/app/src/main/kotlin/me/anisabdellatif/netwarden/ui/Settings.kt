@@ -11,7 +11,8 @@ import uniffi.netandroid.setUnitsBits
 data class AppSettings(
     val bits: Boolean = false,
     val hideSystem: Boolean = false,
-    val onboarded: Boolean = false
+    val onboarded: Boolean = false,
+    val startOnBoot: Boolean = true
 )
 
 interface SettingsRepository {
@@ -19,6 +20,7 @@ interface SettingsRepository {
     fun setBits(bits: Boolean)
     fun setHideSystem(hide: Boolean)
     fun setOnboarded(done: Boolean)
+    fun setStartOnBoot(start: Boolean)
 }
 
 class SettingsStore(context: Context) : SettingsRepository {
@@ -28,7 +30,8 @@ class SettingsStore(context: Context) : SettingsRepository {
         AppSettings(
             bits = prefs.getBoolean(KEY_BITS, false),
             hideSystem = prefs.getBoolean(KEY_HIDE_SYSTEM, false),
-            onboarded = prefs.getBoolean(KEY_ONBOARDED, false)
+            onboarded = prefs.getBoolean(KEY_ONBOARDED, false),
+            startOnBoot = prefs.getBoolean(KEY_START_ON_BOOT, true)
         )
     )
     override val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -53,9 +56,15 @@ class SettingsStore(context: Context) : SettingsRepository {
         _settings.update { it.copy(onboarded = done) }
     }
 
+    override fun setStartOnBoot(start: Boolean) {
+        prefs.edit { putBoolean(KEY_START_ON_BOOT, start) }
+        _settings.update { it.copy(startOnBoot = start) }
+    }
+
     private companion object {
         const val KEY_BITS = "bits"
         const val KEY_HIDE_SYSTEM = "hide_system"
         const val KEY_ONBOARDED = "onboarded"
+        const val KEY_START_ON_BOOT = "start_on_boot"
     }
 }

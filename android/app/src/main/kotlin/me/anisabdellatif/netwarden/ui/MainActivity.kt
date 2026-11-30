@@ -2,32 +2,59 @@ package me.anisabdellatif.netwarden.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -35,6 +62,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
+import androidx.window.core.layout.WindowSizeClass
+import kotlinx.coroutines.flow.MutableStateFlow
 import me.anisabdellatif.netwarden.NetWardenApp
 import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.stats.UsageStatsReader
@@ -50,10 +79,13 @@ data object SettingsRoute
 
 class MainActivity : ComponentActivity() {
 
+    private val startVpnTrigger = MutableStateFlow(false)
+
     @OptIn(ExperimentalMaterial3AdaptiveApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIntent(intent)
 
         val app = application as NetWardenApp
         val initialOnboarded = app.settings.settings.value.onboarded
@@ -93,17 +125,88 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                var showConsentDialog by remember { mutableStateOf(false) }
+
                 fun onStartVpn() {
                     val prepareIntent = VpnService.prepare(context)
                     if (prepareIntent == null) {
                         NetWardenVpnService.start(context)
                     } else {
-                        vpnConsentLauncher.launch(prepareIntent)
+                        showConsentDialog = true
                     }
+                }
+
+                val shouldStartVpn by startVpnTrigger.collectAsStateWithLifecycle()
+                LaunchedEffect(shouldStartVpn) {
+                    if (shouldStartVpn) {
+                        startVpnTrigger.value = false
+                        onStartVpn()
+                    }
+                }
+
+                if (showConsentDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showConsentDialog = false },
+                        text = {
+                            Text(stringResource(R.string.vpn_consent_dialog_text))
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showConsentDialog = false
+                                    val prepareIntent = VpnService.prepare(context)
+                                    if (prepareIntent == null) {
+                                        NetWardenVpnService.start(context)
+                                    } else {
+                                        vpnConsentLauncher.launch(prepareIntent)
+                                    }
+                                }
+                            ) {
+                                Text(stringResource(R.string.action_continue))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showConsentDialog = false }) {
+                                Text(stringResource(R.string.action_cancel))
+                            }
+                        }
+                    )
                 }
 
                 val backStack = remember { mutableStateListOf<Any>(initialRoute) }
                 val sceneStrategy = rememberListDetailSceneStrategy<Any>()
+
+                val windowAdaptiveInfo = currentWindowAdaptiveInfo()
+                val isCompact = !windowAdaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+
+                val currentRoute = backStack.lastOrNull()
+                val isDetailAlone = isCompact && currentRoute is AppDetailRoute
+                val isOnboarding = currentRoute is OnboardingRoute || backStack.firstOrNull() is OnboardingRoute
+                val showNav = !isOnboarding && !isDetailAlone
+
+                val activeTab: Any = when {
+                    backStack.any { it is RulesRoute } -> RulesRoute
+                    backStack.any { it is StatusRoute || it is SettingsRoute } -> StatusRoute
+                    else -> AppsRoute
+                }
+
+                fun selectTab(tab: Any) {
+                    if (activeTab == tab) {
+                        while (backStack.size > 1) {
+                            backStack.removeLastOrNull()
+                        }
+                    } else {
+                        backStack.clear()
+                        backStack.add(tab)
+                    }
+                }
+
+                BackHandler(
+                    enabled = backStack.size == 1 && backStack.firstOrNull() != AppsRoute && backStack.firstOrNull() !is OnboardingRoute
+                ) {
+                    backStack.clear()
+                    backStack.add(AppsRoute)
+                }
 
                 fun navigateToDetail(key: String) {
                     if (backStack.lastOrNull() is AppDetailRoute) {
@@ -113,107 +216,264 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                NavDisplay(
-                    backStack = backStack,
-                    onBack = { backStack.removeLastOrNull() },
-                    sceneStrategies = listOf(sceneStrategy),
-                    entryProvider = entryProvider {
-                        entry<OnboardingRoute> {
-                            OnboardingScreen(
-                                onContinue = {
-                                    if (!uiState.settings.onboarded) {
-                                        viewModel.setOnboarded(true)
-                                        backStack.clear()
-                                        backStack.add(AppsRoute)
-                                    } else {
-                                        backStack.removeLastOrNull()
+                val navContent: @Composable () -> Unit = {
+                    NavDisplay(
+                        backStack = backStack,
+                        onBack = {
+                            if (backStack.size > 1) {
+                                backStack.removeLastOrNull()
+                            } else if (backStack.firstOrNull() != AppsRoute && backStack.firstOrNull() !is OnboardingRoute) {
+                                backStack.clear()
+                                backStack.add(AppsRoute)
+                            }
+                        },
+                        sceneStrategies = listOf(sceneStrategy),
+                        entryProvider = entryProvider {
+                            entry<OnboardingRoute> {
+                                OnboardingScreen(
+                                    onContinue = {
+                                        if (!uiState.settings.onboarded) {
+                                            viewModel.setOnboarded(true)
+                                            backStack.clear()
+                                            backStack.add(AppsRoute)
+                                        } else {
+                                            backStack.removeLastOrNull()
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
+                            entry<AppsRoute>(
+                                metadata = ListDetailSceneStrategy.listPane(
+                                    detailPlaceholder = {
+                                        EmptyDetailPlaceholder()
+                                    }
+                                )
+                            ) {
+                                AppsScreen(
+                                    snapshot = uiState.snapshot,
+                                    history = uiState.deviceHistory,
+                                    visibleApps = uiState.visibleApps,
+                                    hasUsageAccess = uiState.hasUsageAccess,
+                                    usage = uiState.usage,
+                                    query = uiState.query,
+                                    sort = uiState.sort,
+                                    onQueryChange = { viewModel.setQuery(it) },
+                                    onSortChange = { viewModel.setSort(it) },
+                                    onAppClick = { key -> navigateToDetail(key) },
+                                    onRulesClick = { selectTab(RulesRoute) },
+                                    onStatusClick = { selectTab(StatusRoute) },
+                                    onSettingsClick = { backStack.add(SettingsRoute) },
+                                    onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
+                                    onStartVpn = { onStartVpn() },
+                                    onStopVpn = { NetWardenVpnService.stop(context) },
+                                    onSetBlockerOn = { viewModel.setBlockerOn(it) },
+                                    onSetLimiterOn = { viewModel.setLimiterOn(it) }
+                                )
+                            }
+                            entry<AppDetailRoute>(
+                                metadata = ListDetailSceneStrategy.detailPane()
+                            ) { route ->
+                                AppDetailScreen(
+                                    key = route.key,
+                                    snapshot = uiState.snapshot,
+                                    rules = uiState.rules,
+                                    loadHistory = { viewModel.appHistory(route.key) },
+                                    loadConnections = { viewModel.connections(route.key) },
+                                    onBack = { backStack.removeLastOrNull() },
+                                    onSetBlocked = { viewModel.setBlocked(route.key, it) },
+                                    onSetLimit = { dir, limit -> viewModel.setLimit(route.key, dir, limit) },
+                                    onResetTotals = { viewModel.resetTotals(route.key) }
+                                )
+                            }
+                            entry<RulesRoute>(
+                                metadata = ListDetailSceneStrategy.listPane(
+                                    detailPlaceholder = {
+                                        EmptyDetailPlaceholder()
+                                    }
+                                )
+                            ) {
+                                RulesScreen(
+                                    rules = uiState.rules,
+                                    onRuleClick = { key -> navigateToDetail(key) },
+                                    onClear = { key -> viewModel.clearRules(key) },
+                                    onBack = {}
+                                )
+                            }
+                            entry<StatusRoute> {
+                                StatusScreen(
+                                    snapshot = uiState.snapshot,
+                                    onBack = {}
+                                )
+                            }
+                            entry<SettingsRoute> {
+                                SettingsScreen(
+                                    settings = uiState.settings,
+                                    hasUsageAccess = uiState.hasUsageAccess,
+                                    onSetBits = { viewModel.setBits(it) },
+                                    onSetHideSystem = { viewModel.setHideSystem(it) },
+                                    onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
+                                    onShowOnboarding = { backStack.add(OnboardingRoute) },
+                                    onBack = { backStack.removeLastOrNull() }
+                                )
+                            }
                         }
-                        entry<AppsRoute>(
-                            metadata = ListDetailSceneStrategy.listPane(
-                                detailPlaceholder = {
-                                    EmptyDetailPlaceholder()
+                    )
+                }
+
+                if (isCompact) {
+                    Scaffold(
+                        bottomBar = {
+                            if (showNav) {
+                                NavigationBar {
+                                    NavigationBarItem(
+                                        selected = activeTab == AppsRoute,
+                                        onClick = { selectTab(AppsRoute) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (activeTab == AppsRoute) Icons.Filled.GridView else Icons.Outlined.GridView,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        label = { Text(stringResource(R.string.nav_apps)) }
+                                    )
+                                    NavigationBarItem(
+                                        selected = activeTab == RulesRoute,
+                                        onClick = { selectTab(RulesRoute) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (activeTab == RulesRoute) Icons.Filled.Checklist else Icons.Outlined.Checklist,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        label = { Text(stringResource(R.string.nav_rules)) }
+                                    )
+                                    NavigationBarItem(
+                                        selected = activeTab == StatusRoute,
+                                        onClick = { selectTab(StatusRoute) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (activeTab == StatusRoute) Icons.Filled.MonitorHeart else Icons.Outlined.MonitorHeart,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        label = { Text(stringResource(R.string.nav_status)) }
+                                    )
                                 }
-                            )
+                            }
+                        }
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = innerPadding.calculateBottomPadding())
                         ) {
-                            AppsScreen(
-                                snapshot = uiState.snapshot,
-                                history = uiState.deviceHistory,
-                                visibleApps = uiState.visibleApps,
-                                hasUsageAccess = uiState.hasUsageAccess,
-                                usage = uiState.usage,
-                                query = uiState.query,
-                                sort = uiState.sort,
-                                onQueryChange = { viewModel.setQuery(it) },
-                                onSortChange = { viewModel.setSort(it) },
-                                onAppClick = { key -> navigateToDetail(key) },
-                                onRulesClick = { backStack.add(RulesRoute) },
-                                onStatusClick = { backStack.add(StatusRoute) },
-                                onSettingsClick = { backStack.add(SettingsRoute) },
-                                onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
-                                onStartVpn = { onStartVpn() },
-                                onStopVpn = { NetWardenVpnService.stop(context) },
-                                onSetBlockerOn = { viewModel.setBlockerOn(it) },
-                                onSetLimiterOn = { viewModel.setLimiterOn(it) }
-                            )
-                        }
-                        entry<AppDetailRoute>(
-                            metadata = ListDetailSceneStrategy.detailPane()
-                        ) { route ->
-                            AppDetailScreen(
-                                key = route.key,
-                                snapshot = uiState.snapshot,
-                                rules = uiState.rules,
-                                loadHistory = { viewModel.appHistory(route.key) },
-                                loadConnections = { viewModel.connections(route.key) },
-                                onBack = { backStack.removeLastOrNull() },
-                                onSetBlocked = { viewModel.setBlocked(route.key, it) },
-                                onSetLimit = { dir, limit -> viewModel.setLimit(route.key, dir, limit) },
-                                onResetTotals = { viewModel.resetTotals(route.key) }
-                            )
-                        }
-                        entry<RulesRoute>(
-                            metadata = ListDetailSceneStrategy.listPane(
-                                detailPlaceholder = {
-                                    EmptyDetailPlaceholder()
-                                }
-                            )
-                        ) {
-                            RulesScreen(
-                                rules = uiState.rules,
-                                onRuleClick = { key -> navigateToDetail(key) },
-                                onClear = { key -> viewModel.clearRules(key) },
-                                onBack = { backStack.removeLastOrNull() }
-                            )
-                        }
-                        entry<StatusRoute> {
-                            StatusScreen(
-                                snapshot = uiState.snapshot,
-                                onBack = { backStack.removeLastOrNull() }
-                            )
-                        }
-                        entry<SettingsRoute> {
-                            SettingsScreen(
-                                settings = uiState.settings,
-                                hasUsageAccess = uiState.hasUsageAccess,
-                                onSetBits = { viewModel.setBits(it) },
-                                onSetHideSystem = { viewModel.setHideSystem(it) },
-                                onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
-                                onShowOnboarding = { backStack.add(OnboardingRoute) },
-                                onBack = { backStack.removeLastOrNull() }
-                            )
+                            navContent()
                         }
                     }
-                )
+                } else {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (showNav) {
+                            val vpnRunning = uiState.snapshot?.vpnRunning == true
+                            NavigationRail(
+                                header = {
+                                    FloatingActionButton(
+                                        onClick = {
+                                            if (vpnRunning) {
+                                                NetWardenVpnService.stop(context)
+                                            } else {
+                                                onStartVpn()
+                                            }
+                                        },
+                                        containerColor = if (vpnRunning) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        },
+                                        contentColor = if (vpnRunning) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.padding(bottom = 12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PowerSettingsNew,
+                                            contentDescription = stringResource(
+                                                if (vpnRunning) R.string.cd_stop_monitoring else R.string.cd_start_monitoring
+                                            )
+                                        )
+                                    }
+                                }
+                            ) {
+                                NavigationRailItem(
+                                    selected = activeTab == AppsRoute,
+                                    onClick = { selectTab(AppsRoute) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (activeTab == AppsRoute) Icons.Filled.GridView else Icons.Outlined.GridView,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    label = { Text(stringResource(R.string.nav_apps)) }
+                                )
+                                NavigationRailItem(
+                                    selected = activeTab == RulesRoute,
+                                    onClick = { selectTab(RulesRoute) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (activeTab == RulesRoute) Icons.Filled.Checklist else Icons.Outlined.Checklist,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    label = { Text(stringResource(R.string.nav_rules)) }
+                                )
+                                NavigationRailItem(
+                                    selected = activeTab == StatusRoute,
+                                    onClick = { selectTab(StatusRoute) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (activeTab == StatusRoute) Icons.Filled.MonitorHeart else Icons.Outlined.MonitorHeart,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    label = { Text(stringResource(R.string.nav_status)) }
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        ) {
+                            navContent()
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.action == ACTION_START_VPN) {
+            intent.action = null
+            startVpnTrigger.value = true
         }
     }
 
     override fun onStop() {
         super.onStop()
         (application as NetWardenApp).core.save()
+    }
+
+    companion object {
+        const val ACTION_START_VPN = "me.anisabdellatif.netwarden.action.START_VPN"
     }
 }
 

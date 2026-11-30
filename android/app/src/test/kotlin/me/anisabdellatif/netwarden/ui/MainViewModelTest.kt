@@ -186,6 +186,28 @@ class MainViewModelTest {
         viewModel.setOnboarded(true)
         testScheduler.runCurrent()
         assertTrue(viewModel.state.value.settings.onboarded)
+
+        viewModel.setStartOnBoot(false)
+        testScheduler.runCurrent()
+        assertFalse(viewModel.state.value.settings.startOnBoot)
+    }
+
+    @Test
+    fun setStartOnBootUpdatesSettingsInState() = runTest(testDispatcher) {
+        val core = FakeNetCore()
+        val settings = FakeSettings(AppSettings(startOnBoot = true))
+        val device = FakeDeviceInfo()
+        val viewModel = MainViewModel(core, settings, device, testDispatcher, clock = { 0L })
+
+        backgroundScope.launch { viewModel.state.collect {} }
+        testScheduler.runCurrent()
+
+        assertTrue(viewModel.state.value.settings.startOnBoot)
+
+        viewModel.setStartOnBoot(false)
+        testScheduler.runCurrent()
+
+        assertFalse(viewModel.state.value.settings.startOnBoot)
     }
 
     @Test

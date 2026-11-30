@@ -149,6 +149,10 @@ class FakeSettings(
     override fun setOnboarded(done: Boolean) {
         _settings.update { it.copy(onboarded = done) }
     }
+
+    override fun setStartOnBoot(start: Boolean) {
+        _settings.update { it.copy(startOnBoot = start) }
+    }
 }
 
 class FakeDeviceInfo(
