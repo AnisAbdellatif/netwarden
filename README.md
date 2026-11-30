@@ -122,6 +122,12 @@ Then delete the local `.p12` and `.p8` copies (or keep them somewhere safe), and
 
 The app checks GitHub Releases daily. macOS (Homebrew): "Update" runs `brew upgrade --cask netwarden` and relaunches; the network extension is replaced without a new approval (the build number grows with every release). Windows and Linux: the new binaries are downloaded in the background, verified against an ed25519 signature, and swapped in on "Restart to update"; the app is already elevated, so there is no second prompt. The release job signs them with the `UPDATE_SIGN_KEY` secret (PEM of an Ed25519 private key); the matching public key is `PUBKEY` in `src/ui/update.rs`. Without the secret those assets aren't published and the banner opens the release page instead. Make a key pair with `openssl genpkey -algorithm ed25519`; the public key is the last 32 bytes of `openssl pkey -pubout -outform DER`.
 
+### Beta builds
+
+Development happens on `dev`. Every push to `dev` that passes CI is built, signed and notarized as `X.Y.(Z+1)-beta.<run number>` (above the latest stable tag) and published as a GitHub **pre-release**; the Homebrew `netwarden@beta` cask is updated to it. Stable releases are `vX.Y.Z` tags on `main` (the `netwarden` cask; the two casks conflict). Betas are not "latest", so only apps with **Window ▸ Beta updates** switched on are offered them. Windows and Linux update themselves; macOS runs `brew upgrade --cask netwarden@beta`, or opens the release page if that cask isn't installed (`brew install --cask anisabdellatif/tap/netwarden@beta`). Switching back to stable doesn't downgrade: the next stable release above your version updates normally, and on macOS you move between the casks by hand.
+
+Pushes to `dev` can use the signing secrets (the `release` environment allows the `dev` branch and `v*` tags), so restrict who can push to it.
+
 ## License
 
 [MIT](LICENSE)

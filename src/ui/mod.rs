@@ -250,7 +250,7 @@ impl NetWardenApp {
             window_size,
             size_changed: None,
             views,
-            updater: update::Updater::new(),
+            updater: update::Updater::new(ui_settings.beta),
         };
         // Dev aid: `NETWARDEN_SHOT_OPTIONS=<page>` with --screenshot captures the Options dialog on that page.
         if let Some(page) = app
@@ -276,6 +276,7 @@ impl NetWardenApp {
             chart_buckets: self.chart_buckets,
             chart_stream: self.chart_stream,
             chart_shared_axis: self.chart_shared_axis,
+            beta: self.updater.beta(),
         }
     }
 
@@ -637,6 +638,12 @@ impl NetWardenApp {
                 }
                 ui.separator();
                 if ui.checkbox(&mut self.with_chart, "Traffic chart").changed() {
+                    self.ui_settings().save(self.engine.config_dir());
+                }
+                ui.separator();
+                let mut beta = self.updater.beta();
+                if ui.checkbox(&mut beta, "Beta updates").changed() {
+                    self.updater.set_beta(beta);
                     self.ui_settings().save(self.engine.config_dir());
                 }
                 ui.separator();

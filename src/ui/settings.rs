@@ -19,6 +19,8 @@ pub struct UiSettings {
     pub chart_buckets: usize,
     pub chart_stream: ChartStream,
     pub chart_shared_axis: bool,
+    /// Update channel: also offer beta (pre-release) versions.
+    pub beta: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +51,7 @@ impl Default for UiSettings {
             chart_buckets: 300,
             chart_stream: ChartStream::Both,
             chart_shared_axis: false,
+            beta: false,
         }
     }
 }

@@ -45,6 +45,8 @@ pub struct Updater {
     rx: Receiver<Msg>,
     next_check: Instant,
     checking: bool,
+    /// Update channel: also offer pre-releases.
+    beta: bool,
 }
 
 fn cmd(prog: impl AsRef<std::ffi::OsStr>) -> Command {
@@ -55,13 +57,19 @@ fn cmd(prog: impl AsRef<std::ffi::OsStr>) -> Command {
     c
 }
 
-/// "v1.2.3" / "1.2.3-rc1" -> (1, 2, 3); None if it doesn't start with three numbers.
-fn parse(v: &str) -> Option<(u64, u64, u64)> {
-    let mut it = v
-        .trim_start_matches('v')
-        .split(['.', '-', '+'])
-        .map(|p| p.parse().ok());
-    Some((it.next()??, it.next()??, it.next()??))
+/// "v1.2.3" -> (1, 2, 3, MAX); "1.2.3-beta.4" -> (1, 2, 3, 4): a stable release outranks its betas.
+/// None if it doesn't start with three numbers.
+fn parse(v: &str) -> Option<(u64, u64, u64, u64)> {
+    let v = v.trim_start_matches('v');
+    let (core, pre) = match v.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (v, None),
+    };
+    let mut it = core.split(['.', '+']).map(|p| p.parse().ok());
+    let pre = pre.map_or(u64::MAX, |p| {
+        p.rsplit('.').next().and_then(|n| n.parse().ok()).unwrap_or(0)
+    });
+    Some((it.next()??, it.next()??, it.next()??, pre))
 }
 
 fn newer(latest: &str, current: &str) -> bool {
@@ -80,18 +88,23 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-fn latest_tag() -> Option<String> {
-    let json = fetch(&format!(
-        "https://api.github.com/repos/{REPO}/releases/latest"
-    ))
-    .ok()?;
-    let json: serde_json::Value = serde_json::from_slice(&json).ok()?;
-    Some(
-        json["tag_name"]
-            .as_str()?
-            .trim_start_matches('v')
-            .to_string(),
-    )
+/// Newest release tag: the latest stable one, or with `beta` the newest of all (pre-releases too).
+fn latest_tag(beta: bool) -> Option<String> {
+    let url = if beta {
+        format!("https://api.github.com/repos/{REPO}/releases?per_page=20")
+    } else {
+        format!("https://api.github.com/repos/{REPO}/releases/latest")
+    };
+    let json: serde_json::Value = serde_json::from_slice(&fetch(&url).ok()?).ok()?;
+    let tags = match json.as_array() {
+        Some(list) => list.iter().filter_map(|r| r["tag_name"].as_str()).collect(),
+        None => vec![json["tag_name"].as_str()?],
+    };
+    tags.into_iter()
+        .map(|t| t.trim_start_matches('v'))
+        .filter(|t| parse(t).is_some())
+        .max_by_key(|t| parse(t))
+        .map(String::from)
 }
 
 /// Release asset name of a binary, e.g. `netwarden-cli-windows-x86_64.exe`.
@@ -201,25 +214,36 @@ fn clean() {
     }
 }
 
-/// The Homebrew binary, when the cask is installed through it.
+/// Cask of an update channel: the beta channel has its own (see the release job in build.yml).
 #[cfg(target_os = "macos")]
-fn brew() -> Option<&'static str> {
+fn cask(beta: bool) -> &'static str {
+    if beta {
+        "netwarden@beta"
+    } else {
+        "netwarden"
+    }
+}
+
+/// The Homebrew binary, when `cask` is installed through it.
+#[cfg(target_os = "macos")]
+fn brew(cask: &str) -> Option<&'static str> {
     ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
         .into_iter()
         .find(|b| {
             Path::new(b).exists()
                 && cmd(b)
-                    .args(["list", "--cask", "netwarden"])
+                    .args(["list", "--cask", cask])
                     .output()
                     .is_ok_and(|o| o.status.success())
         })
 }
 
 #[cfg(target_os = "macos")]
-fn upgrade() -> Result<(), String> {
-    let brew = brew().ok_or("not installed with Homebrew")?;
+fn upgrade(beta: bool) -> Result<(), String> {
+    let cask = cask(beta);
+    let brew = brew(cask).ok_or_else(|| format!("{cask} isn't installed with Homebrew"))?;
     let out = cmd(brew)
-        .args(["upgrade", "--cask", "netwarden"])
+        .args(["upgrade", "--cask", cask])
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
@@ -245,14 +269,14 @@ fn upgrade() -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn upgrade() -> Result<(), String> {
+fn upgrade(_beta: bool) -> Result<(), String> {
     Err("no automatic install here".into())
 }
 
 /// Opens the page in the user's browser, never in an elevated one: Windows through Explorer (the
 /// unelevated shell), Linux as the user who started NetWarden through pkexec/sudo.
-fn open_release_page() {
-    let url = format!("https://github.com/{REPO}/releases/latest");
+fn open_release_page(beta: bool) {
+    let url = format!("https://github.com/{REPO}/releases{}", if beta { "" } else { "/latest" });
     #[cfg(target_os = "macos")]
     let _ = cmd("open").arg(url).spawn();
     #[cfg(windows)]
@@ -272,7 +296,7 @@ fn open_release_page() {
 }
 
 impl Updater {
-    pub fn new() -> Self {
+    pub fn new(beta: bool) -> Self {
         clean();
         let (tx, rx) = channel();
         Updater {
@@ -283,6 +307,22 @@ impl Updater {
             rx,
             next_check: Instant::now(),
             checking: false,
+            beta,
+        }
+    }
+
+    pub fn beta(&self) -> bool {
+        self.beta
+    }
+
+    /// Switches the channel and checks again right away.
+    pub fn set_beta(&mut self, beta: bool) {
+        if self.beta != beta {
+            self.beta = beta;
+            self.next_check = Instant::now();
+            if matches!(self.state, State::Available(_)) {
+                self.state = State::Idle;
+            }
         }
     }
 
@@ -325,8 +365,9 @@ impl Updater {
             self.checking = true;
             self.next_check = Instant::now() + EVERY;
             let tx = self.tx.clone();
+            let beta = self.beta;
             std::thread::spawn(move || {
-                let _ = tx.send(Msg::Latest(latest_tag()));
+                let _ = tx.send(Msg::Latest(latest_tag(beta)));
             });
         }
     }
@@ -340,10 +381,11 @@ impl Updater {
             State::Available(_) if cfg!(target_os = "macos") => {
                 self.state = State::Installing;
                 let tx = self.tx.clone();
+                let beta = self.beta;
                 std::thread::spawn(move || {
-                    let r = upgrade();
+                    let r = upgrade(beta);
                     if r.is_err() {
-                        open_release_page(); // not Homebrew-managed (or brew failed): by hand
+                        open_release_page(beta); // not Homebrew-managed (or brew failed): by hand
                     }
                     let _ = tx.send(Msg::Installed(
                         r.map_err(|e| format!("{e}; opened the release page")),
@@ -351,7 +393,7 @@ impl Updater {
                 });
             }
             State::Available(_) => {
-                open_release_page();
+                open_release_page(self.beta);
                 self.state = State::Idle;
             }
             _ => {}
@@ -374,6 +416,10 @@ mod tests {
         assert!(!newer("0.1.0", "0.1.0"));
         assert!(!newer("0.1.0", "0.1.1"));
         assert!(!newer("garbage", "0.1.0"));
+        assert!(newer("0.2.0-beta.2", "0.2.0-beta.1"));
+        assert!(newer("0.2.0", "0.2.0-beta.9"));
+        assert!(!newer("0.2.0-beta.1", "0.2.0"));
+        assert!(newer("0.2.0-beta.1", "0.1.9"));
     }
 
     #[test]

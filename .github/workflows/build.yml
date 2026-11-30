@@ -6,7 +6,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -15,18 +15,32 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # One version for every job: a v* tag's, or for a push to dev the next beta (scripts/ci-version.sh).
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: echo "version=$(scripts/ci-version.sh)" >> "$GITHUB_OUTPUT"
+
   windows:
+    needs: version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       # The app compares its own version (Cargo.toml) with the latest release tag.
-      - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Set version
+        if: needs.version.outputs.version != ''
         shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::bad tag $GITHUB_REF_NAME"; exit 1; }
-          sed -i.bak "s/^version = .*/version = \"${GITHUB_REF_NAME#v}\"/" Cargo.toml
+          sed -i.bak "s/^version = .*/version = \"$VERSION\"/" Cargo.toml
       - run: cargo test --workspace
       - run: cargo build --release --workspace --bins
       - uses: actions/upload-artifact@v4
@@ -37,17 +51,19 @@ jobs:
             target/release/netwarden-cli.exe
 
   linux:
+    needs: version
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       # The app compares its own version (Cargo.toml) with the latest release tag.
-      - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Set version
+        if: needs.version.outputs.version != ''
         shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::bad tag $GITHUB_REF_NAME"; exit 1; }
-          sed -i.bak "s/^version = .*/version = \"${GITHUB_REF_NAME#v}\"/" Cargo.toml
+          sed -i.bak "s/^version = .*/version = \"$VERSION\"/" Cargo.toml
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nftables bc
       - run: cargo test --workspace
       - name: Acceptance test
@@ -63,22 +79,25 @@ jobs:
             target/release/netwarden-cli
 
   macos:
+    needs: version
     runs-on: macos-15
-    # Signing secrets live in the "release" environment, deployable from v* tags only.
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
+    # Signing secrets live in the "release" environment, deployable from v* tags and the dev branch only.
+    environment: ${{ needs.version.outputs.version != '' && 'release' || '' }}
     env:
-      SIGNED: ${{ secrets.MACOS_CERT_P12 != '' && startsWith(github.ref, 'refs/tags/v') }}
+      SIGNED: ${{ secrets.MACOS_CERT_P12 != '' && needs.version.outputs.version != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       # The app compares its own version (Cargo.toml) with the latest release tag.
-      - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Set version
+        if: needs.version.outputs.version != ''
         shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::bad tag $GITHUB_REF_NAME"; exit 1; }
-          sed -i.bak "s/^version = .*/version = \"${GITHUB_REF_NAME#v}\"/" Cargo.toml
-          sed -i.bak "s/MARKETING_VERSION: .*/MARKETING_VERSION: ${GITHUB_REF_NAME#v}/" macos/project.yml
+          sed -i.bak "s/^version = .*/version = \"$VERSION\"/" Cargo.toml
+          # CFBundleShortVersionString takes digits and dots only: no -beta.N.
+          sed -i.bak "s/MARKETING_VERSION: .*/MARKETING_VERSION: ${VERSION%%-*}/" macos/project.yml
       - run: brew install xcodegen
       - run: echo "NW_CARGO=$(command -v cargo)" >> "$GITHUB_ENV"
       - run: rustup target add x86_64-apple-darwin
@@ -135,10 +154,11 @@ jobs:
           rm -f "$RUNNER_TEMP/asc_key.p8"
 
   # On a v* tag: publish the notarized macOS zip as a GitHub release and bump the Homebrew cask in
-  # AnisAbdellatif/homebrew-tap (needs the TAP_TOKEN secret: a PAT with contents:write on that repo).
+  # AnisAbdellatif/homebrew-tap. A beta tag (v1.2.3-beta.1) is published as a pre-release instead and
+  # leaves the cask alone; only apps on the beta channel see it (needs the TAP_TOKEN secret: a PAT with contents:write on that repo).
   release:
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-    needs: [windows, linux, macos]
+    if: needs.version.outputs.version != ''
+    needs: [version, windows, linux, macos]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -160,11 +180,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
           UPDATE_SIGN_KEY: ${{ secrets.UPDATE_SIGN_KEY }}
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad tag $TAG"; exit 1; }
-          version=${TAG#v}
+          version=$VERSION
+          TAG=v$version
           zip="NetWarden-$version-macos.zip"
           mv NetWarden.zip "$zip"
           sha=$(sha256sum "$zip" | cut -d' ' -f1)
@@ -188,10 +208,17 @@ jobs:
           else
             echo "::warning::UPDATE_SIGN_KEY is not set: Windows and Linux binaries are not published for auto-update"
           fi
-          gh release create "$TAG" "$zip" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --title "NetWarden $version" --generate-notes --verify-tag
+          # A push to dev has no tag yet: --target makes it at the built commit.
+          if [[ $version == *-* ]]; then
+            token='netwarden@beta'; other='netwarden'
+            gh release create "$TAG" "$zip" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --title "NetWarden $version (beta)" --prerelease --generate-notes --target "$GITHUB_SHA"
+          else
+            token='netwarden'; other='netwarden@beta'
+            gh release create "$TAG" "$zip" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --title "NetWarden $version" --generate-notes --verify-tag
+          fi
           git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/AnisAbdellatif/homebrew-tap.git" tap
-          cat > tap/Casks/netwarden.rb <<CASK
-          cask "netwarden" do
+          cat > "tap/Casks/$token.rb" <<CASK
+          cask "$token" do
             version "$version"
             sha256 "$sha"
 
@@ -200,6 +227,7 @@ jobs:
             desc "Per-app network monitor, firewall and bandwidth limiter"
             homepage "https://github.com/AnisAbdellatif/netwarden"
 
+            conflicts_with cask: "$other"
             depends_on macos: ">= :ventura"
 
             app "NetWarden.app"
@@ -211,7 +239,7 @@ jobs:
           end
           CASK
           cd tap
-          git add Casks/netwarden.rb
-          git diff --cached --quiet && { echo "cask already at $version"; exit 0; }
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "netwarden $version"
+          git add "Casks/$token.rb"
+          git diff --cached --quiet && { echo "$token already at $version"; exit 0; }
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "$token $version"
           git push
