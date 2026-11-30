@@ -211,8 +211,7 @@ impl NetCore {
             apps,
             rate_down: engine.total_rate.0,
             rate_up: engine.total_rate.1,
-            vpn_running: cfg!(target_os = "android")
-                && engine.status().monitor == netcore::FeatureState::Active,
+            vpn_running: vpn_running(),
             monitor: Feature::from(&engine.status().monitor),
             firewall: Feature::from(&engine.status().firewall),
             limiter: Feature::from(&engine.status().limiter),
@@ -284,6 +283,15 @@ impl NetCore {
         let mut engine = self.lock();
         engine.save();
     }
+}
+
+#[cfg(target_os = "android")]
+fn vpn_running() -> bool {
+    netplatform::vpn_running()
+}
+#[cfg(not(target_os = "android"))]
+fn vpn_running() -> bool {
+    false
 }
 
 #[uniffi::export]

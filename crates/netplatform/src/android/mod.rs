@@ -53,6 +53,12 @@ pub fn stop_vpn() {
     }
 }
 
+/// Live tunnel state (the engine's status lags up to a tick).
+#[cfg(target_os = "android")]
+pub fn vpn_running() -> bool {
+    SHARED.is_running()
+}
+
 pub struct AndroidBackend;
 
 impl NetBackend for AndroidBackend {

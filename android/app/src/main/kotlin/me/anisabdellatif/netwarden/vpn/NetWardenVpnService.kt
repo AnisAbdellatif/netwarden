@@ -65,6 +65,8 @@ class NetWardenVpnService : VpnService() {
             notification,
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         )
+        // A repeated START (UI tap, always-on restart) must not replace a running tunnel.
+        if ((application as NetWardenApp).core.snapshot().vpnRunning) return
 
         val builder = Builder()
             .setSession("NetWarden")
