@@ -147,16 +147,16 @@ fn info(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
             a.path,
             rate_or_zero(a.rate_in, bits),
             rate_or_zero(a.rate_out, bits),
-            units::format_bytes(a.total_in as f64, false),
-            units::format_bytes(a.total_out as f64, false),
+            units::format_bytes(a.total_in as f64, app.bits),
+            units::format_bytes(a.total_out as f64, app.bits),
             a.connections.len()
         ),
         None => {
             let (si, so) = app.engine.session_total;
             format!(
                 "This session: received {} · sent {}",
-                units::format_bytes(si as f64, false),
-                units::format_bytes(so as f64, false)
+                units::format_bytes(si as f64, app.bits),
+                units::format_bytes(so as f64, app.bits)
             )
         }
     };
@@ -310,7 +310,7 @@ fn rules_grid(
                     let l = if enabled { lim(d) } else { None };
                     let text = match l {
                         Some((v, _)) => {
-                            let u = units::auto_unit(v as f64, false);
+                            let u = units::auto_unit(v as f64, app.bits);
                             format!("{} {}/s", units::limit_in_unit(v, u), u.label())
                         }
                         None => "Not set".into(),
@@ -403,6 +403,7 @@ fn traffic_chart(app: &mut NetWardenApp, ui: &mut egui::Ui) {
                 h,
                 (app.chart_stream, app.chart_shared_axis),
                 &mut next_span,
+                app.bits,
             );
         });
     if toggle_pause {

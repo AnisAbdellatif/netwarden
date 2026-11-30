@@ -110,8 +110,8 @@ pub fn applications(
                         )
                         .on_hover_text(format!(
                             "Received {} · Sent {}",
-                            units::format_bytes(it.total_in as f64, false),
-                            units::format_bytes(it.total_out as f64, false)
+                            units::format_bytes(it.total_in as f64, app.bits),
+                            units::format_bytes(it.total_out as f64, app.bits)
                         ));
                     });
                     if row.response().clicked() {

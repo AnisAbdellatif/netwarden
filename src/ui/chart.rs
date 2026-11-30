@@ -21,6 +21,7 @@ pub fn draw(
     height: f32,
     (stream, shared): (super::settings::ChartStream, bool),
     next_span: &mut Option<usize>,
+    bits: bool,
 ) -> bool {
     use super::settings::ChartStream;
     let download = stream != ChartStream::Upload;
@@ -51,7 +52,7 @@ pub fn draw(
         p.text(
             pos2(rect.left() + 6.0, ly),
             Align2::LEFT_CENTER,
-            format!("Download ({})", units::format_bytes(tot_in, false)),
+            format!("Download ({})", units::format_bytes(tot_in, bits)),
             small.clone(),
             theme::IN,
         );
@@ -67,7 +68,7 @@ pub fn draw(
         p.text(
             pos2(rect.right() - 6.0, ly),
             Align2::RIGHT_CENTER,
-            format!("Upload ({})", units::format_bytes(tot_out, false)),
+            format!("Upload ({})", units::format_bytes(tot_out, bits)),
             small.clone(),
             theme::OUT,
         );
@@ -105,7 +106,7 @@ pub fn draw(
             p.text(
                 pos2(plot.left() - 6.0, y),
                 Align2::RIGHT_CENTER,
-                axis_label(max_in * f),
+                axis_label(max_in * f, bits),
                 small.clone(),
                 theme::DIM,
             );
@@ -114,7 +115,7 @@ pub fn draw(
             p.text(
                 pos2(plot.right() + 6.0, y),
                 Align2::LEFT_CENTER,
-                axis_label(max_out * f),
+                axis_label(max_out * f, bits),
                 small.clone(),
                 theme::OUT,
             );
@@ -209,11 +210,11 @@ pub fn draw(
     r1.clicked()
 }
 
-fn axis_label(bytes_per_sec: f32) -> String {
+fn axis_label(bytes_per_sec: f32, bits: bool) -> String {
     if bytes_per_sec <= 0.0 {
         return "0".into();
     }
-    units::format_bytes(bytes_per_sec as f64, false)
+    units::format_bytes(bytes_per_sec as f64, bits)
 }
 
 /// "1m 40s", "5m", "40s".

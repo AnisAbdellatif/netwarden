@@ -454,8 +454,8 @@ pub(super) fn quotas(app: &mut NetWardenApp, ui: &mut egui::Ui) {
                             egui::ProgressBar::new((used as f64 / budget as f64).min(1.0) as f32)
                                 .text(format!(
                                     "{} / {}{status}",
-                                    units::format_bytes(used as f64, false),
-                                    units::format_bytes(budget as f64, false)
+                                    units::format_bytes(used as f64, app.bits),
+                                    units::format_bytes(budget as f64, app.bits)
                                 )),
                         );
                     } else {

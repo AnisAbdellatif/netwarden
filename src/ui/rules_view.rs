@@ -272,8 +272,8 @@ fn start_edit(app: &mut NetWardenApp, r: &netcore::Rule) {
     f.dir = r.dir;
     f.kind = match r.kind {
         RuleKind::Limit { bytes_per_sec } => {
-            f.unit = ByteUnit::Byte;
-            f.value = bytes_per_sec.to_string();
+            f.unit = units::auto_unit(bytes_per_sec as f64, app.bits);
+            f.value = units::limit_in_unit(bytes_per_sec, f.unit);
             NewKind::Limit
         }
         RuleKind::Firewall {

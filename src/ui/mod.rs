@@ -498,7 +498,7 @@ impl NetWardenApp {
                 _ => None,
             })
             .unwrap_or(DEFAULT_LIMIT_BPS);
-        let unit = units::auto_unit(value as f64, false);
+        let unit = units::auto_unit(value as f64, self.bits);
         self.limit_editor = Some(LimitEditor {
             key: key.to_string(),
             name,
@@ -611,7 +611,7 @@ impl NetWardenApp {
                         ("5 MB/s", 5 * 1024 * 1024),
                     ] {
                         if ui.small_button(label).clicked() {
-                            ed.unit = units::auto_unit(v as f64, false);
+                            ed.unit = units::auto_unit(v as f64, self.bits);
                             ed.text = units::limit_in_unit(v, ed.unit);
                         }
                     }
