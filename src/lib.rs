@@ -52,7 +52,11 @@ pub fn run() -> eframe::Result<()> {
         // On Windows the window draws its own title bar, in the original's light style.
         .with_decorations(!cfg!(windows))
         .with_resizable(true);
-    // macOS takes the bundle's icon; setting one here would replace it in the Dock.
+    // macOS takes the bundle's icon. eframe would otherwise set its own "e" icon in the Dock; an empty IconData opts out.
+    #[cfg(target_os = "macos")]
+    {
+        viewport = viewport.with_icon(egui::IconData::default());
+    }
     #[cfg(not(target_os = "macos"))]
     {
         let png: &[u8] = if cfg!(windows) { include_bytes!("../assets/icon.png") } else { include_bytes!("../assets/icon-linux.png") };
