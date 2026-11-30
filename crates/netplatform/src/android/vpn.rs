@@ -347,9 +347,8 @@ async fn handle_udp(
             if *up_done_rx.borrow() || *up_shutdown.borrow() || shared.is_denied(uid) {
                 break;
             }
-            let chunk = shared.chunk_size(uid, false);
             tokio::select! {
-                read_res = client_read.read(&mut buf[..chunk]) => {
+                read_res = client_read.read(&mut buf) => {
                     match read_res {
                         Ok(0) => {
                             let _ = up_done_tx.send(true);
@@ -406,9 +405,8 @@ async fn handle_udp(
             if *down_done_rx.borrow() || *down_shutdown.borrow() || shared.is_denied(uid) {
                 break;
             }
-            let chunk = shared.chunk_size(uid, true);
             tokio::select! {
-                recv_res = down_remote.recv(&mut buf[..chunk]) => {
+                recv_res = down_remote.recv(&mut buf) => {
                     match recv_res {
                         Ok(0) => {
                             let _ = down_done_tx.send(true);
@@ -455,8 +453,10 @@ async fn handle_udp(
 
     let idle_done_tx = Arc::clone(&done_tx);
     let mut idle_done_rx = done_rx;
+    // DNS is one query and one answer: don't hold a flow per lookup for a minute.
+    let idle = Duration::from_secs(if dst.port() == 53 { 5 } else { 60 });
     let idle_timer = async move {
-        let sleep = tokio::time::sleep(Duration::from_secs(60));
+        let sleep = tokio::time::sleep(idle);
         tokio::pin!(sleep);
         loop {
             tokio::select! {
@@ -465,7 +465,7 @@ async fn handle_udp(
                     break;
                 }
                 _ = activity.notified() => {
-                    sleep.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(60));
+                    sleep.as_mut().reset(tokio::time::Instant::now() + idle);
                 }
                 res = idle_done_rx.changed() => {
                     if res.is_ok() && *idle_done_rx.borrow() {

@@ -2,7 +2,7 @@
 
 use netcore::backend::{ConnInfo, PollResult, ProcInfo, Proto, TrafficSample};
 use netcore::rules::{app_key, AppKey, AppPolicy, Policy};
-use netcore::shaper::VirtualClock;
+use netcore::shaper::{MAX_CREDIT, MIN_DELAY};
 use netcore::zones::is_local;
 use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, SocketAddr};
@@ -26,7 +26,7 @@ struct FlowInfo {
 pub struct Shared {
     running: AtomicBool,
     policy: Mutex<HashMap<AppKey, AppPolicy>>,
-    clocks: Mutex<HashMap<(AppKey, bool), VirtualClock>>,
+    clocks: Mutex<HashMap<(AppKey, bool), Pacer>>,
     uid_to_app: Mutex<HashMap<u32, (String, String)>>,
     counters: Mutex<Counters>,
     flows: Mutex<HashMap<u64, FlowInfo>>,
@@ -138,13 +138,13 @@ impl Shared {
                 clocks
                     .entry((app.key.clone(), true))
                     .and_modify(|c| c.set_rate(limit_in))
-                    .or_insert_with(|| VirtualClock::new(limit_in));
+                    .or_insert_with(|| Pacer::new(limit_in));
             }
             if let Some(limit_out) = app.limit_out {
                 clocks
                     .entry((app.key.clone(), false))
                     .and_modify(|c| c.set_rate(limit_out))
-                    .or_insert_with(|| VirtualClock::new(limit_out));
+                    .or_insert_with(|| Pacer::new(limit_out));
             }
         }
 
@@ -270,6 +270,32 @@ impl Shared {
             local: drained_local,
             adapters: None,
         }
+    }
+}
+
+/// netcore's `VirtualClock` without its 1 s backlog cap: a packet driver drops what's over
+/// the cap, but relay readers wait, so forgiving it let the rate grow with the flow count.
+struct Pacer {
+    rate: f64,
+    next: Option<f64>,
+}
+
+impl Pacer {
+    fn new(rate: u32) -> Self {
+        Pacer { rate: rate.max(1) as f64, next: None }
+    }
+
+    fn set_rate(&mut self, rate: u32) {
+        self.rate = rate.max(1) as f64;
+    }
+
+    /// Accounts `bytes` read at `now`; returns how long the reader must wait.
+    fn schedule(&mut self, bytes: usize, now: f64) -> f64 {
+        let base = self.next.map_or(now, |n| n.max(now - MAX_CREDIT));
+        let next = base + bytes as f64 / self.rate;
+        self.next = Some(next);
+        let lag = next - now;
+        if lag >= MIN_DELAY { lag } else { 0.0 }
     }
 }
 
@@ -459,5 +485,35 @@ mod tests {
             (rate - 10_000.0).abs() / 10_000.0 <= 0.10,
             "achieved rate {rate} was not within 10% of 10000"
         );
+    }
+
+    #[test]
+    fn many_flows_hold_rate() {
+        // 30 flows each read a chunk, then wait their delay: the total must stay at the limit.
+        let shared = Shared::new();
+        shared.remember_app(1001, "com.example.app".into(), "App".into());
+        shared.set_policy(&Policy {
+            apps: vec![AppPolicy {
+                key: "com.example.app".into(),
+                path: "com.example.app".into(),
+                limit_in: Some(100_000),
+                limit_out: None,
+                deny_in: false,
+                deny_out: false,
+            }],
+        });
+        let mut ready = vec![0.0f64; 30];
+        let mut total = 0usize;
+        loop {
+            let (i, &t) = ready.iter().enumerate().min_by(|a, b| a.1.total_cmp(b.1)).unwrap();
+            if t >= 10.0 {
+                break;
+            }
+            let chunk = shared.chunk_size(1001, true);
+            total += chunk;
+            ready[i] = t + shared.delay(1001, true, chunk, t).max(0.001);
+        }
+        let rate = total as f64 / 10.0;
+        assert!(rate < 110_000.0 + 30.0 * 16384.0 / 10.0, "rate {rate} far above 100000");
     }
 }
