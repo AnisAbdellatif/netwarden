@@ -11,9 +11,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -24,12 +30,18 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import uniffi.netandroid.Connection
 import uniffi.netandroid.Direction
+import uniffi.netandroid.RatePoint
 import uniffi.netandroid.Snapshot
 import uniffi.netandroid.formatBytes
 import uniffi.netandroid.formatRate
@@ -40,6 +52,8 @@ import uniffi.netandroid.parseRate
 fun AppDetailScreen(
     key: String,
     snapshot: Snapshot?,
+    loadHistory: suspend () -> List<RatePoint>,
+    loadConnections: suspend () -> List<Connection>,
     onBack: () -> Unit,
     onSetBlocked: (Boolean) -> Unit,
     onSetLimit: (Direction, UInt?) -> Unit,
@@ -53,8 +67,11 @@ fun AppDetailScreen(
                 TopAppBar(
                     title = { Text("App Details") },
                     navigationIcon = {
-                        TextButton(onClick = onBack) {
-                            Text("Back")
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back"
+                            )
                         }
                     }
                 )
@@ -72,13 +89,29 @@ fun AppDetailScreen(
         return
     }
 
+    val history by produceState<List<RatePoint>>(initialValue = emptyList(), key) {
+        while (true) {
+            value = loadHistory()
+            delay(1000)
+        }
+    }
+    val connections by produceState<List<Connection>>(initialValue = emptyList(), key) {
+        while (true) {
+            value = loadConnections()
+            delay(1000)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(app.name) },
                 navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text("Back")
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back"
+                        )
                     }
                 }
             )
@@ -94,19 +127,47 @@ fun AppDetailScreen(
             Text("Package: ${app.packageName}", style = MaterialTheme.typography.bodyMedium)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                "Rates: ↓ ${formatRate(app.rateDown)} ↑ ${formatRate(app.rateUp)}",
+                "Rates: ↓ ${formatRate(app.rateDown)} ↑ ${formatRate(app.rateUp)}\nTotals: ↓ ${formatBytes(app.totalDown.toDouble())} ↑ ${formatBytes(app.totalUp.toDouble())}",
                 style = MaterialTheme.typography.bodyMedium
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            TrafficChart(
+                points = history,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                "Connections (${connections.size})",
+                style = MaterialTheme.typography.titleMedium
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                "Totals: ↓ ${formatBytes(app.totalDown.toDouble())} ↑ ${formatBytes(app.totalUp.toDouble())}",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                "Active connections: ${app.connections}",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            if (connections.isEmpty()) {
+                Text(
+                    "None",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                connections.take(50).forEach { conn ->
+                    val remote = if (conn.remote.isEmpty()) "listening" else conn.remote
+                    Text(
+                        text = "${conn.proto} $remote · ${conn.state}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                }
+                if (connections.size > 50) {
+                    Text(
+                        text = "+${connections.size - 50} more",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
             Row(
@@ -165,6 +226,18 @@ private fun LimitRow(
         mutableStateOf(currentLimit?.let { formatRate(it.toDouble()) } ?: "")
     }
     var isError by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+
+    val apply = {
+        val parsed = parseRate(text.trim())
+        if (parsed != null) {
+            isError = false
+            onSetLimit(parsed)
+            focusManager.clearFocus()
+        } else {
+            isError = true
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -216,19 +289,13 @@ private fun LimitRow(
                     { Text("Use e.g. 500KB or 2MB") }
                 } else null,
                 modifier = Modifier.weight(1f),
-                singleLine = true
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { apply() })
             )
             Spacer(modifier = Modifier.width(8.dp))
             Button(
-                onClick = {
-                    val parsed = parseRate(text.trim())
-                    if (parsed != null) {
-                        isError = false
-                        onSetLimit(parsed)
-                    } else {
-                        isError = true
-                    }
-                }
+                onClick = { apply() }
             ) {
                 Text("Apply")
             }

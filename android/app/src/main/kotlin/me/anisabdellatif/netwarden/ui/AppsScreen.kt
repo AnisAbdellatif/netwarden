@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import uniffi.netandroid.AppRow
 import uniffi.netandroid.Feature
+import uniffi.netandroid.RatePoint
 import uniffi.netandroid.Snapshot
 import uniffi.netandroid.formatBytes
 import uniffi.netandroid.formatRate
@@ -45,6 +46,7 @@ import uniffi.netandroid.formatRate
 @Composable
 fun AppsScreen(
     snapshot: Snapshot?,
+    history: List<RatePoint> = emptyList(),
     onAppClick: (String) -> Unit,
     onStartVpn: () -> Unit,
     onStopVpn: () -> Unit,
@@ -82,6 +84,7 @@ fun AppsScreen(
             item {
                 StatusCard(
                     snapshot = snapshot,
+                    history = history,
                     onStartVpn = onStartVpn,
                     onStopVpn = onStopVpn,
                     onSetBlockerOn = onSetBlockerOn,
@@ -128,6 +131,7 @@ fun AppsScreen(
 @Composable
 private fun StatusCard(
     snapshot: Snapshot?,
+    history: List<RatePoint>,
     onStartVpn: () -> Unit,
     onStopVpn: () -> Unit,
     onSetBlockerOn: (Boolean) -> Unit,
@@ -189,6 +193,12 @@ private fun StatusCard(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            TrafficChart(
+                points = history,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

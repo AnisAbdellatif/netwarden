@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
             NetWardenTheme {
                 val context = LocalContext.current
                 val viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory)
-                val snapshot by viewModel.state.collectAsStateWithLifecycle()
+                val uiState by viewModel.state.collectAsStateWithLifecycle()
 
                 val vpnConsentLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.StartActivityForResult()
@@ -81,7 +81,8 @@ class MainActivity : ComponentActivity() {
                     entryProvider = entryProvider {
                         entry<AppsRoute> {
                             AppsScreen(
-                                snapshot = snapshot,
+                                snapshot = uiState.snapshot,
+                                history = uiState.deviceHistory,
                                 onAppClick = { key -> backStack.add(AppDetailRoute(key)) },
                                 onStartVpn = { onStartVpn() },
                                 onStopVpn = { NetWardenVpnService.stop(context) },
@@ -92,7 +93,9 @@ class MainActivity : ComponentActivity() {
                         entry<AppDetailRoute> { route ->
                             AppDetailScreen(
                                 key = route.key,
-                                snapshot = snapshot,
+                                snapshot = uiState.snapshot,
+                                loadHistory = { viewModel.appHistory(route.key) },
+                                loadConnections = { viewModel.connections(route.key) },
                                 onBack = { backStack.removeLastOrNull() },
                                 onSetBlocked = { viewModel.setBlocked(route.key, it) },
                                 onSetLimit = { dir, limit -> viewModel.setLimit(route.key, dir, limit) },
