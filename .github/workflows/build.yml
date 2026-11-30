@@ -228,7 +228,7 @@ jobs:
             homepage "https://github.com/AnisAbdellatif/netwarden"
 
             conflicts_with cask: "$other"
-            depends_on macos: ">= :ventura"
+            depends_on macos: :ventura
 
             app "NetWarden.app"
 
