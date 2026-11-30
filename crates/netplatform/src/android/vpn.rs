@@ -71,6 +71,14 @@ pub fn start(
         }
     }
 
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|e| format!("failed to build tokio runtime: {e}"))?;
+    // The async tun device and ipstack register with / spawn on the current runtime.
+    let _guard = rt.enter();
+
     let mut tun_cfg = tun::Configuration::default();
     tun_cfg.raw_fd(fd);
     let device = match tun::create_as_async(&tun_cfg) {
@@ -87,11 +95,6 @@ pub fn start(
     }
     let mut ip_stack = ipstack::IpStack::new(ipstack_cfg, device);
 
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .map_err(|e| format!("failed to build tokio runtime: {e}"))?;
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     shared.set_running(true);
