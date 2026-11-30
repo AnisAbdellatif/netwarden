@@ -406,6 +406,19 @@ impl NetBackend for LinuxBackend {
         self.apps.display_name(path)
     }
 
+    fn uninstall(&mut self) -> Result<Vec<String>, String> {
+        if !self.root {
+            return Err("removing leftover firewall rules needs root (run with sudo)".into());
+        }
+        // Nothing is installed: the nftables table and ifb devices exist only while a run does.
+        // Clear what a crashed run left behind.
+        let mut gone = shaper::remove_leftovers();
+        if enforce::remove_leftover_table() {
+            gone.push("nftables table inet netwarden".into());
+        }
+        Ok(gone)
+    }
+
     fn shutdown(&mut self) {
         self.shaper.stop();
         self.enforcer = None;

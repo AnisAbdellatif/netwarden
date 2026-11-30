@@ -12,6 +12,9 @@ typedef struct {
     void (*stop)(void);
     // The rules for the extension (see policy_text on the Rust side).
     void (*set_policy)(const char *text);
+    // Removes the proxy and filter configs and deactivates the system extension; blocks (call off
+    // the main thread). Writes a message into msg; returns 0 on success.
+    int (*uninstall)(char *msg, size_t len);
     // Writes the app's icon as size x size straight RGBA; returns 1 on success.
     int (*icon)(const char *path, unsigned size, unsigned char *rgba);
 } NWShim;

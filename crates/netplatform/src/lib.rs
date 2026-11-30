@@ -49,6 +49,25 @@ pub fn create_backend(options: BackendOptions) -> Box<dyn NetBackend> {
     }
 }
 
+/// Files NetWarden keeps in its config folder.
+const CONFIG_FILES: [&str; 6] = ["rules.json", "totals.json", "views.json", "window-size.json", "ui.json", "enforcer.lock"];
+
+/// Removes the OS-level components (see [`NetBackend::uninstall`]) and, unless `keep_data`, the
+/// known files of `config_dir`. Returns what it removed.
+pub fn uninstall(config_dir: &std::path::Path, keep_data: bool) -> Result<Vec<String>, String> {
+    let mut removed = create_backend(BackendOptions { passive: true }).uninstall()?;
+    if !keep_data {
+        // Known files only: --config-dir may point at a folder that holds other things.
+        for f in CONFIG_FILES {
+            if std::fs::remove_file(config_dir.join(f)).is_ok() {
+                removed.push(f.to_string());
+            }
+        }
+        let _ = std::fs::remove_dir(config_dir); // only when empty
+    }
+    Ok(removed)
+}
+
 /// The system's interface font file, so the window looks native (Segoe UI on Windows).
 pub fn system_ui_font() -> Option<Vec<u8>> {
     #[cfg(windows)]

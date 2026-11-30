@@ -19,6 +19,8 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
     private var heartbeat: Timer?
     private var policy = ""
     private var stopping = 0
+    /// Set while a deactivation request runs; gets nil on success, else the failure.
+    private var removal: ((String?) -> Void)?
 
     private func set(_ c: Int32, _ m: String) {
         lock.lock(); code = c; message = m; lock.unlock()
@@ -63,6 +65,10 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
     }
 
     func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
+        if let done = removal {
+            removal = nil
+            return done(result == .willCompleteAfterReboot ? "restart your Mac to finish removing the network extension" : nil)
+        }
         if result == .willCompleteAfterReboot {
             let m = "restart your Mac to finish updating the network extension"
             set(1, m)
@@ -74,6 +80,10 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
     }
 
     func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
+        if let done = removal {
+            removal = nil
+            return done("couldn't remove the network extension: \(error.localizedDescription)")
+        }
         let m = "couldn't install the network extension: \(error.localizedDescription)"
         set(3, m)
         setFilter(3, m)
@@ -136,6 +146,37 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
             f.isEnabled = false
             f.saveToPreferences { _ in self.stopping -= 1 }
         }
+    }
+
+    /// `NetWarden uninstall`: removes the proxy and filter configs, then deactivates the system
+    /// extension (macOS asks an administrator to approve). Blocks; call off the main thread.
+    func uninstall() -> (Int32, String) {
+        guard isAdmin() else { return (1, "uninstalling needs an administrator account") }
+        let done = DispatchSemaphore(value: 0)
+        var failure: String?
+        DispatchQueue.main.async {
+            self.heartbeat?.invalidate()  // or it would restart the proxy we remove
+            let step = DispatchGroup()
+            NETransparentProxyManager.loadAllFromPreferences { managers, _ in
+                for m in managers ?? [] {
+                    step.enter()
+                    m.connection.stopVPNTunnel()
+                    m.removeFromPreferences { _ in step.leave() }
+                }
+                let f = NEFilterManager.shared()
+                step.enter()
+                f.loadFromPreferences { _ in f.removeFromPreferences { _ in step.leave() } }
+                step.notify(queue: .main) {
+                    self.removal = { failure = $0; done.signal() }
+                    let r = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: extensionID, queue: .main)
+                    r.delegate = self
+                    OSSystemExtensionManager.shared.submitRequest(r)
+                }
+            }
+        }
+        // Approval can take a person a while.
+        if done.wait(timeout: .now() + 300) == .timedOut { return (1, "timed out waiting for the network extension removal") }
+        return failure.map { (1, $0) } ?? (0, "network extension, proxy and filter settings")
     }
 
     /// CLI mode: reads the system's proxy and filter state without activating anything, so
@@ -269,6 +310,14 @@ let shim = NWShim(
     set_policy: { text in
         let s = text.map { String(cString: $0) } ?? ""
         DispatchQueue.main.async { Extension.shared.setPolicy(s) }
+    },
+    uninstall: { msg, len in
+        let (code, text) = Extension.shared.uninstall()
+        if let msg, len > 0 {
+            _ = text.withCString { strncpy(msg, $0, len - 1) }
+            msg[len - 1] = 0
+        }
+        return code
     },
     icon: { path, size, rgba in
         guard let path, let rgba else { return 0 }

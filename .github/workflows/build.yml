@@ -232,6 +232,14 @@ jobs:
 
             app "NetWarden.app"
 
+            # Deactivates the system extension and removes the proxy/filter configs; the app's own
+            # data is left to `zap`. Doesn't fail the uninstall if the person declines approval.
+            uninstall script: {
+              executable: "#{appdir}/NetWarden.app/Contents/MacOS/NetWarden",
+              args:       ["uninstall", "--yes", "--keep-data"],
+              must_succeed: false,
+            }
+
             zap trash: [
               "~/Library/Application Support/NetWarden",
               "~/Library/Caches/me.anisabdellatif.netwarden",

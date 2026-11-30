@@ -123,6 +123,11 @@ pub trait NetBackend: Send {
     /// Where settings and statistics are kept.
     fn config_dir(&self) -> PathBuf;
     fn shutdown(&mut self) {}
+    /// Removes what the app left in the OS outside its own folder and config (drivers, system
+    /// extension, firewall leftovers), for `netwarden-cli uninstall`. Returns what it removed.
+    fn uninstall(&mut self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
     /// The computer's name, shown at the top of the app list.
     fn host_name(&self) -> String {
         "This computer".into()

@@ -309,6 +309,25 @@ impl NetBackend for WindowsBackend {
         icons::file_description(path)
     }
 
+    fn uninstall(&mut self) -> Result<Vec<String>, String> {
+        // WinDivert.dll registers the driver as service "WinDivert" on first use and leaves it
+        // registered; the WFP filters live in a dynamic session and are already gone.
+        let sc = |arg: &str| std::process::Command::new("sc").args([arg, "WinDivert"]).output().map_err(|e| format!("couldn't run sc: {e}"));
+        let q = sc("query")?;
+        if !q.status.success() {
+            return Ok(Vec::new()); // 1060: service not installed
+        }
+        if !self.elevated {
+            return Err("removing the WinDivert driver service needs administrator rights".into());
+        }
+        let _ = sc("stop")?;
+        let d = sc("delete")?;
+        if !d.status.success() {
+            return Err(format!("sc delete WinDivert: {}", String::from_utf8_lossy(&d.stdout).trim()));
+        }
+        Ok(vec!["WinDivert driver service".into()])
+    }
+
     fn shutdown(&mut self) {
         self.lease.stop.store(true, Ordering::Release);
         if let Some(l) = self.limiter.lock().unwrap().take() {
