@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -15,8 +17,16 @@ import me.anisabdellatif.netwarden.NetWardenApp
 import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.ui.MainActivity
 import java.net.Inet6Address
+import java.net.InetAddress
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 class NetWardenVpnService : VpnService() {
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private var isRunning = false
+    private var currentDns: List<InetAddress>? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
@@ -66,8 +76,56 @@ class NetWardenVpnService : VpnService() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         )
         // A repeated START (UI tap, always-on restart) must not replace a running tunnel.
-        if ((application as NetWardenApp).core.snapshot().vpnRunning) return
+        if ((application as? NetWardenApp)?.core?.snapshot()?.vpnRunning == true) return
 
+        runOnExecutor {
+            if (isRunning || (application as? NetWardenApp)?.core?.snapshot()?.vpnRunning == true) {
+                return@runOnExecutor
+            }
+
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val activeNet = cm.activeNetwork
+            val linkProps = activeNet?.let { cm.getLinkProperties(it) }
+            val dnsServers = linkProps?.dnsServers.orEmpty()
+
+            val pfd = establishTunnel(dnsServers)
+            if (pfd == null) {
+                Log.e(TAG, "VpnService.Builder.establish() returned null")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return@runOnExecutor
+            }
+
+            val app = application as? NetWardenApp
+            val core = app?.core
+            if (core == null) {
+                Log.e(TAG, "NetWardenApp or core is null")
+                pfd.close()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return@runOnExecutor
+            }
+
+            try {
+                core.startVpn(pfd.detachFd())
+                currentDns = dnsServers
+                isRunning = true
+                if (activeNet != null) {
+                    try {
+                        setUnderlyingNetworks(arrayOf(activeNet))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to set underlying network at start", e)
+                    }
+                }
+                registerNetworkCallback(cm)
+            } catch (e: Exception) {
+                Log.e(TAG, "core.startVpn failed", e)
+                stopVpnInternal()
+            }
+        }
+    }
+
+    private fun establishTunnel(dnsServers: List<InetAddress>): ParcelFileDescriptor? {
         val builder = Builder()
             .setSession("NetWarden")
             .addAddress("10.111.222.1", 30)
@@ -85,10 +143,6 @@ class NetWardenVpnService : VpnService() {
             Log.w(TAG, "IPv6 route setup failed, skipping IPv6", e)
         }
 
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val activeNet = cm.activeNetwork
-        val linkProps = activeNet?.let { cm.getLinkProperties(it) }
-        val dnsServers = linkProps?.dnsServers.orEmpty()
         var dnsAdded = false
         for (dns in dnsServers) {
             if (dns is Inet6Address && !hasIpv6) {
@@ -105,23 +159,116 @@ class NetWardenVpnService : VpnService() {
             builder.addDnsServer("1.1.1.1")
         }
 
-        val pfd: ParcelFileDescriptor? = builder.establish()
+        return builder.establish()
+    }
+
+    private fun rebuildTunnel(newDns: List<InetAddress>) {
+        Log.i(TAG, "Rebuilding VPN tunnel with new DNS: $newDns")
+        val app = application as? NetWardenApp ?: return
+        try {
+            app.core.stopVpn()
+        } catch (e: Exception) {
+            Log.w(TAG, "core.stopVpn error during rebuild", e)
+        }
+
+        val pfd = establishTunnel(newDns)
         if (pfd == null) {
-            Log.e(TAG, "VpnService.Builder.establish() returned null")
-            stopSelf()
+            Log.e(TAG, "VpnService.Builder.establish() returned null during rebuild")
+            stopVpnInternal()
             return
         }
 
-        val core = (application as NetWardenApp).core
         try {
-            core.startVpn(pfd.detachFd())
+            app.core.startVpn(pfd.detachFd())
+            currentDns = newDns
         } catch (e: Exception) {
-            Log.e(TAG, "core.startVpn failed", e)
-            stopVpn()
+            Log.e(TAG, "core.startVpn failed during rebuild", e)
+            stopVpnInternal()
+        }
+    }
+
+    private fun registerNetworkCallback(cm: ConnectivityManager) {
+        if (networkCallback != null) return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runOnExecutor {
+                    if (!isRunning) return@runOnExecutor
+                    try {
+                        setUnderlyingNetworks(arrayOf(network))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to set underlying network", e)
+                    }
+                    val linkProps = cm.getLinkProperties(network)
+                    val dns = linkProps?.dnsServers
+                    if (dns != null && dns != currentDns) {
+                        rebuildTunnel(dns)
+                    }
+                }
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                runOnExecutor {
+                    if (!isRunning) return@runOnExecutor
+                    try {
+                        setUnderlyingNetworks(arrayOf(network))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to set underlying network", e)
+                    }
+                    val dns = linkProperties.dnsServers
+                    if (dns != currentDns) {
+                        rebuildTunnel(dns)
+                    }
+                }
+            }
+
+            override fun onLost(network: Network) {
+                runOnExecutor {
+                    if (!isRunning) return@runOnExecutor
+                    try {
+                        setUnderlyingNetworks(null)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to clear underlying network", e)
+                    }
+                }
+            }
+        }
+        networkCallback = callback
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to register default network callback", e)
+        }
+    }
+
+    private fun unregisterNetworkCallback(cm: ConnectivityManager) {
+        networkCallback?.let {
+            try {
+                cm.unregisterNetworkCallback(it)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to unregister network callback", e)
+            }
+            networkCallback = null
         }
     }
 
     private fun stopVpn() {
+        runOnExecutor {
+            stopVpnInternal()
+        }
+    }
+
+    private fun stopVpnInternal() {
+        if (!isRunning) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        isRunning = false
+        currentDns = null
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm != null) {
+            unregisterNetworkCallback(cm)
+        }
         val app = application as? NetWardenApp
         try {
             app?.core?.stopVpn()
@@ -133,8 +280,21 @@ class NetWardenVpnService : VpnService() {
         } catch (e: Exception) {
             Log.w(TAG, "core.save error", e)
         }
+        try {
+            setUnderlyingNetworks(null)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to clear underlying networks", e)
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun runOnExecutor(block: () -> Unit) {
+        try {
+            executor.execute(block)
+        } catch (e: RejectedExecutionException) {
+            Log.d(TAG, "Executor rejected task", e)
+        }
     }
 
     override fun onRevoke() {
@@ -144,6 +304,7 @@ class NetWardenVpnService : VpnService() {
 
     override fun onDestroy() {
         stopVpn()
+        executor.shutdown()
         super.onDestroy()
     }
 
