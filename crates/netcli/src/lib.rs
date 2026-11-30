@@ -220,9 +220,6 @@ pub fn main(args: Vec<String>) -> i32 {
     }
 }
 
-/// Files NetWarden keeps in its config folder.
-const CONFIG_FILES: [&str; 5] = ["rules.json", "totals.json", "views.json", "window-size.json", "enforcer.lock"];
-
 struct Ctx {
     dir: PathBuf,
     json: bool,
@@ -291,16 +288,7 @@ impl Ctx {
                 return Err("cancelled".into());
             }
         }
-        let mut removed = create_backend(BackendOptions { passive: true }).uninstall()?;
-        if !keep_data {
-            // Known files only: --config-dir may point at a folder that holds other things.
-            for f in CONFIG_FILES {
-                if std::fs::remove_file(self.dir.join(f)).is_ok() {
-                    removed.push(f.to_string());
-                }
-            }
-            let _ = std::fs::remove_dir(&self.dir); // only when empty
-        }
+        let removed = netplatform::uninstall(&self.dir, keep_data)?;
         let exe = std::env::current_exe().map(|e| e.display().to_string()).unwrap_or_default();
         if self.json {
             println!("{}", json!({ "ok": true, "removed": removed, "program": exe }));

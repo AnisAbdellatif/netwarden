@@ -81,6 +81,12 @@ pub enum Visibility {
 }
 
 /// Something the person did, applied after drawing (so the engine isn't borrowed twice).
+enum Uninstall {
+    Confirm,
+    Running(std::sync::mpsc::Receiver<Result<Vec<String>, String>>),
+    Done(Result<Vec<String>, String>),
+}
+
 pub enum Action {
     /// None selects the computer row.
     Select(Option<AppKey>),
@@ -175,6 +181,7 @@ pub struct NetWardenApp {
     limit_editor: Option<LimitEditor>,
     new_rule: rules_view::NewRuleForm,
     notice: Option<String>,
+    uninstall: Option<Uninstall>,
     screenshot: Option<Screenshot>,
     /// 2-second history buckets shown across the chart.
     chart_buckets: usize,
@@ -232,6 +239,7 @@ impl NetWardenApp {
             chart_paused: None,
             limit_editor: None,
             new_rule: Default::default(),
+            uninstall: None,
             notice: watch_only.map(|m| format!("{m}.\nThis window only watches; rule changes are disabled.")),
             screenshot: screenshot.map(|path| Screenshot {
                 path,
@@ -501,6 +509,60 @@ impl NetWardenApp {
         });
     }
 
+    /// File > Uninstall…: confirm, remove the system components and settings on a worker
+    /// thread, then close without saving (a normal exit would write the settings back).
+    fn uninstall_window(&mut self, ctx: &egui::Context) {
+        let Some(state) = self.uninstall.take() else { return };
+        let dir = self.engine.config_dir().to_path_buf();
+        let mut next = Some(state);
+        egui::Window::new("Uninstall NetWarden").collapsible(false).resizable(false).show(ctx, |ui| {
+            match next.take().unwrap() {
+                Uninstall::Confirm => {
+                    ui.label("Remove NetWarden's system components (driver, network extension,\nfirewall rules) and its settings?");
+                    ui.horizontal(|ui| {
+                        if ui.button("Uninstall").clicked() {
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            let dir = dir.clone();
+                            std::thread::spawn(move || {
+                                let _ = tx.send(netplatform::uninstall(&dir, false));
+                            });
+                            next = Some(Uninstall::Running(rx));
+                        } else if ui.button("Cancel").clicked() {
+                            next = None;
+                        } else {
+                            next = Some(Uninstall::Confirm);
+                        }
+                    });
+                }
+                Uninstall::Running(rx) => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Removing… (macOS may ask you to approve)");
+                    });
+                    next = Some(match rx.try_recv() {
+                        Ok(r) => Uninstall::Done(r),
+                        Err(_) => Uninstall::Running(rx),
+                    });
+                }
+                Uninstall::Done(Ok(removed)) => {
+                    let exe = std::env::current_exe().map(|e| e.display().to_string()).unwrap_or_default();
+                    ui.label(format!("Removed: {}.\nNow delete the program: {exe}", if removed.is_empty() { "nothing to remove".into() } else { removed.join(", ") }));
+                    if ui.button("Close NetWarden").clicked() {
+                        std::process::exit(0);
+                    }
+                    next = Some(Uninstall::Done(Ok(removed)));
+                }
+                Uninstall::Done(Err(e)) => {
+                    ui.label(format!("Couldn't uninstall: {e}"));
+                    if !ui.button("OK").clicked() {
+                        next = Some(Uninstall::Done(Err(e)));
+                    }
+                }
+            }
+        });
+        self.uninstall = next;
+    }
+
     fn limit_editor_window(&mut self, ctx: &egui::Context) {
         let Some(ed) = &mut self.limit_editor else {
             return;
@@ -605,6 +667,10 @@ impl NetWardenApp {
                 if !self.engine.status().elevated && ui.button("Restart as administrator").clicked()
                 {
                     actions.push(Action::Elevate);
+                    ui.close();
+                }
+                if ui.button("Uninstall…").clicked() {
+                    self.uninstall = Some(Uninstall::Confirm);
                     ui.close();
                 }
                 if ui.button("Exit").clicked() {
@@ -1013,6 +1079,7 @@ impl eframe::App for NetWardenApp {
                 self.notice = None;
             }
         }
+        self.uninstall_window(ctx);
         self.limit_editor_window(ctx);
         settings_dialog::show(self, ctx);
         if self.screenshot.is_none() && self.settings_dialog.is_none() {

@@ -155,6 +155,7 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
         let done = DispatchSemaphore(value: 0)
         var failure: String?
         DispatchQueue.main.async {
+            self.heartbeat?.invalidate()  // or it would restart the proxy we remove
             let step = DispatchGroup()
             NETransparentProxyManager.loadAllFromPreferences { managers, _ in
                 for m in managers ?? [] {
