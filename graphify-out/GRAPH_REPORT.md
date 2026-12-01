@@ -1,692 +1,715 @@
 # Graph Report - graphify-update  (2026-12-01)
 
 ## Corpus Check
-- 190 files · ~121,864 words
+- 241 files · ~121,864 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 53 file(s) not represented in the graph (top: .xml 28, (none) 6, .properties 3)
 
 ## Summary
-- 3068 nodes · 6564 edges · 187 communities (112 shown, 75 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 218 edges (avg confidence: 0.8)
+- 3122 nodes · 6612 edges · 191 communities (117 shown, 74 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 215 edges (avg confidence: 0.81)
 - Token cost: 0 input · 0 output
 
-## Graph Freshness
-- Built from commit: `17e4d97d`
-- Run `git rev-parse HEAD` and compare to check if the graph is stale.
-- Run `graphify update .` after code changes (no API cost).
-
 ## Community Hubs (Navigation)
-- divert.rs
-- Dir
-- update.rs
-- procs.rs
-- enforce.rs
-- theme.rs
-- Extension
-- ByteUnit
-- apps.rs
-- priority.rs
-- Action
-- netcli/src/lib.rs
-- activity.rs
-- conns.rs
-- ui/mod.rs
-- linux/mod.rs
-- Engine
-- windows/mod.rs
-- icons.rs
-- diag.rs
-- settings_dialog.rs
-- NetBackend
-- etw.rs
-- Ctx
-- engine.rs
-- nl.rs
-- Filter
-- info_view.rs
-- rules_view.rs
-- extra_views.rs
-- macos/mod.rs
-- state.rs
-- DomainsViewModel
-- Cmd
-- FakeNetCore
-- Policy
-- nettop.rs
-- TCPRelay
-- Provider
-- android/mod.rs
-- UDPRelay
-- with
-- base
-- asc.py
-- lists.rs
-- AddConditionSheet.kt
-- ConditionsText.kt
-- properties
-- meter.rs
-- jobs
-- env
-- domains.rs
-- Mode
-- MainViewModel
-- adapters.rs
-- TokenBucket
-- NetWarden
-- SortCol
-- vpn.rs
-- NetWardenProxy
-- OnboardingScreen.kt
-- linux-e2e.sh
-- Level
-- egui
-- release
-- project.yml
-- macos
-- on
-- StatusScreen.kt
-- NetWarden Linux Icon
-- NetWarden icon: turquoise shield with pulse waveform on dark background
-- paced
-- NEProviderClasses
-- settings.rs
-- steps
-- dependencies
-- Cross-user policy overwrite
-- netcore
-- NetWarden macOS app icon
-- Conntrack mark generation
-- macos/build.sh
-- release.sh
-- icons.sh
-- Backlog scratchpad
-- Shared CLI architecture
-- stream.sh
-- Always-on relay outage
-- Other traffic row
-- Android port plan
-- ci-version.sh
-- Live rule edits and single enforcer
-- Enforcement policy lease
-- Relay file descriptor limit
-- Non-admin extension disable
-- Two network extension providers and nettop bridge
-- Beta release channel
-- HostListDownloader.kt
-- MainActivity.kt
-- ScreenshotTest.kt
-- Components.kt
-- conditions.rs
-- FakeDeviceInfo
-- AppDetailScreen.kt
-- ContextReporter.kt
-- StatusScreen
-- AppsScreen.kt
-- netandroid/src/lib.rs
-- AppsScreen
-- BudgetNotifier.kt
-- RulesScreen
-- UsageHistoryCard
-- UsageRow
-- NetWardenVpnService.kt
-- mutations_context_and_expiry_update_the_overlay_and_store
-- ConditionsSection.kt
-- AndroidDeviceInfo
-- NetWardenVpnService
-- NetCore
-- CargoBuildTask
-- WHAT
-- linux/shaper.rs
-- AppDetailScreenTest.kt
-- emu.sh
-- dns.rs
-- hashmap
-- StatusWidget.kt
-- icmp.rs
-- NewAppWatcher.kt
-- VpnPrefs
-- Google Play Console Declarations & Justifications
-- NetWardenApp
-- super
-- DailyLedger
-- cli.rs
-- VpnTileService.kt
-- Kind
-- NetCore
-- AndroidBackend
-- OnboardingScreenTest.kt
-- .onCreate
-- ForegroundWatcher.kt
-- FeatureRow
-- Emulator: `scripts/emu.sh`
-- AndroidShim
-- BootReceiver.kt
-- Maestro flows (Android)
-- Feature
-- Priority
-- sni.rs
-- Android pass 3: plan and parallel groups
-- RuleFilter
-- run.sh
-- AppIcon
-- android-port.md
-- a-onboarding.yaml
-- b-vpn-tile-notification.yaml
-- c-revoked.yaml
-- d-new-app-alert.yaml
-- e-backup-restore.yaml
-- f-conditions.yaml
-- g-domains.yaml
-- h-widget.yaml
-- VPN
-- dummy-app/build.sh
-- 194848_d3db.md
-- 211138_d257.md
-- 225115_659e.md
-- 235939_9917.md
-- 013541_f4ae.md
-- 035444_95e5.md
-- 041335_bb86.md
-- 122928_39bf.md
-- uniffi-bindgen
+- Rules Screen Sections
+- Budget Notifier
+- UI Test Fakes
+- Conditions Text Formatting
+- Enforcer Decisions
+- Backup Export/Import
+- Windows App Icons
+- Android Backend
+- Main ViewModel
+- App Domains UI
+- Main Activity Routes
+- Desktop Theme
+- Onboarding Screen
+- Android Port Plan
+- Desktop UI Frame
+- AppDetail Screen Tests
+- Maestro Flows
+- Controller Engine Caps
+- Connection Labels
+- macOS AppKit Extension
+- Budget Conditions
+- Snapshot UI Tests
+- Desktop History Chart
+- Android VPN Packets
+- Rule Actions
+- Byte Units
+- macOS Backend
+- Settings Dialog
+- Fake Device Info
+- WinDivert Backend
+- Community 30
+- Community 31
+- Community 32
+- Community 33
+- Community 34
+- Community 35
+- Community 36
+- Community 37
+- Community 38
+- Community 39
+- Community 40
+- Community 41
+- Community 43
+- Community 44
+- Community 45
+- Community 46
+- Community 48
+- Community 49
+- Community 50
+- Community 51
+- Community 52
+- Community 53
+- Community 54
+- Community 55
+- Community 56
+- Community 57
+- Community 58
+- Community 59
+- Community 60
+- Community 61
+- Community 62
+- Community 63
+- Community 64
+- Community 65
+- Community 66
+- Community 67
+- Community 68
+- Community 69
+- Community 70
+- Community 71
+- Community 72
+- Community 73
+- Community 74
+- Community 75
+- Community 76
+- Community 77
+- Community 78
+- Community 79
+- Community 80
+- Community 81
+- Community 82
+- Community 83
+- Community 84
+- Community 85
+- Community 86
+- Community 87
+- Community 88
+- Community 89
+- Community 90
+- Community 92
+- Community 93
+- Community 94
+- Community 95
+- Community 96
+- Community 97
+- Community 98
+- Community 99
+- Community 100
+- Community 101
+- Community 102
+- Community 103
+- Community 104
+- Community 105
+- Community 106
+- Community 107
+- Community 108
+- Community 109
+- Community 110
+- Community 111
+- Community 112
+- Community 113
+- Community 114
+- Community 115
+- Community 116
+- Community 117
+- Community 118
+- Community 119
+- Community 120
+- Community 121
+- Community 122
+- Community 123
+- Community 124
+- Community 125
+- Community 126
+- Community 127
+- Community 128
+- Community 129
+- Community 130
+- Community 131
+- Community 132
+- Community 133
+- Community 134
+- Community 135
+- Community 136
+- Community 137
+- Community 138
+- Community 139
+- Community 140
+- Community 141
+- Community 142
+- Community 143
+- Community 145
+- Community 146
+- Community 147
+- Community 148
+- Community 149
+- Community 150
+- Community 151
+- Community 152
+- Community 153
+- Community 154
+- Community 155
+- Community 156
+- Community 157
+- Community 158
+- Community 159
+- Community 160
+- Community 161
+- Community 162
+- Community 166
+- Community 168
+- Community 169
+- Community 170
+- Community 171
+- Community 172
+- Community 173
+- Community 174
+- Community 175
+- Community 176
+- Community 177
+- Community 178
+- Community 179
+- Community 184
+- Community 185
+- Community 186
+- Community 187
+- Community 188
+- Community 189
+- Community 190
 
 ## God Nodes (most connected - your core abstractions)
-1. `FakeNetCore` - 53 edges
-2. `Engine` - 50 edges
-3. `Action` - 49 edges
-4. `Shared` - 44 edges
+1. `Shared` - 56 edges
+2. `FakeNetCore` - 53 edges
+3. `Engine` - 50 edges
+4. `Action` - 49 edges
 5. `MainViewModel` - 43 edges
 6. `AppKey` - 38 edges
 7. `Policy` - 34 edges
-8. `Dir` - 33 edges
-9. `NetWardenApp` - 33 edges
+8. `NetWardenApp` - 33 edges
+9. `Dir` - 33 edges
 10. `NetWardenVpnService` - 32 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `Android feature expansion: 11 features planned in 4 batches` --references--> `ContextReporter`  [INFERRED]
+  .memories/2026-12-01/033721_e177.md → android/app/src/main/kotlin/me/anisabdellatif/netwarden/vpn/ContextReporter.kt
+- `Android UI: Redesign Fix Round 1` --references--> `RulesBanner()`  [INFERRED]
+  .memories/2026-12-01/013333_cd86.md → android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/RulesScreen.kt
 - `WHAT` --references--> `CargoBuildTask`  [INFERRED]
   .memories/2026-11-30/192242_c3a7.md → android/app/build.gradle.kts
 - `WHAT` --references--> `UniffiBindingsTask`  [INFERRED]
   .memories/2026-11-30/192242_c3a7.md → android/app/build.gradle.kts
 - `WHAT` --references--> `NetWardenApp`  [INFERRED]
   .memories/2026-11-30/192242_c3a7.md → android/app/src/main/kotlin/me/anisabdellatif/netwarden/NetWardenApp.kt
-- `WHAT` --references--> `MainActivity`  [INFERRED]
-  .memories/2026-11-30/192242_c3a7.md → android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/MainActivity.kt
-- `Android UI: Redesign Fix Round 1` --references--> `EmptyDetailPlaceholder()`  [INFERRED]
-  .memories/2026-12-01/013333_cd86.md → android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/MainActivity.kt
 
 ## Import Cycles
-- 2-file cycle: `crates/netplatform/src/lib.rs -> crates/netplatform/src/macos/mod.rs -> crates/netplatform/src/lib.rs`
 - 2-file cycle: `crates/netandroid/src/domains.rs -> crates/netandroid/src/lib.rs -> crates/netandroid/src/domains.rs`
 
-## Communities (187 total, 75 thin omitted)
+## Hyperedges (group relationships)
+- **Android test stack** — android_testing_roborazzi, android_scripts_emu, android_testing_snapshot, android_flows_readme_flows [INFERRED 0.85]
+- **Play submission declarations** — android_play_vpn_decl, android_play_qap, android_play_fgs, android_play_data_safety [INFERRED 0.85]
 
-### Community 0 - "divert.rs"
+## Communities (191 total, 74 thin omitted)
+
+### Community 0 - "Rules Screen Sections"
 Cohesion: 0.06
-Nodes (38): Bucket, CloseFn, describe_open_error(), DLL_NAME, EVENT_FLOW_DELETED, EVENT_FLOW_ESTABLISHED, FLAG_RECV_ONLY, FLAG_SNIFF (+30 more)
+Nodes (3): RulesBanner(), RulesScreen(), RulesScreenPreview()
 
-### Community 1 - "Dir"
-Cohesion: 0.12
-Nodes (13): app_key(), Dir, Both, In, Out, higher_weight_changes_the_policy_for_overlapping_rules(), limits_and_firewall(), merge_overlay() (+5 more)
-
-### Community 2 - "update.rs"
+### Community 1 - "Budget Notifier"
 Cohesion: 0.06
-Nodes (39): as_user(), Fs, invoking_user(), is_roots(), passwd(), apply(), asset(), brew() (+31 more)
+Nodes (14): BudgetAlert, BudgetEvaluation, BudgetLevel, Reached, Warn, BudgetNotifier, evaluateBudgets(), ContextReporter (+6 more)
 
-### Community 3 - "procs.rs"
-Cohesion: 0.12
-Nodes (3): PATH_TTL, PathCache, process_path()
+### Community 2 - "UI Test Fakes"
+Cohesion: 0.05
+Nodes (4): State, FakeNetCore, SetBlockedCall, SetLimitCall
 
-### Community 4 - "enforce.rs"
+### Community 3 - "Conditions Text Formatting"
+Cohesion: 0.07
+Nodes (11): AndroidCondFormat, CondFormat, conditionSummary(), daysText(), formatMinute(), limitText(), parseBytes(), ConditionsTextTest (+3 more)
+
+### Community 4 - "Enforcer Decisions"
 Cohesion: 0.05
 Nodes (40): alive(), CTA_MARK, Decisions, DENY, Enforcer, FIRST, FREE, ids_stay_stable_across_rule_changes() (+32 more)
 
-### Community 5 - "theme.rs"
-Cohesion: 0.08
-Nodes (34): ACCENT, app_color(), apply(), BG, CELL, CELL_HI, DENY, DIM (+26 more)
-
-### Community 6 - "Extension"
-Cohesion: 0.09
-Nodes (6): AppKit, appIcon(), Extension, isAdmin(), onMain(), SystemExtensions
-
-### Community 7 - "ByteUnit"
-Cohesion: 0.08
-Nodes (24): auto_unit(), ByteUnit, .ALL, Bit, .BITS, Byte, .BYTES, Gbit (+16 more)
-
-### Community 8 - "apps.rs"
-Cohesion: 0.21
-Nodes (17): Apps, best(), BIN_DIRS, btop_if_installed(), data_dirs(), Entry, entry(), exec_program() (+9 more)
-
-### Community 9 - "priority.rs"
-Cohesion: 0.12
-Nodes (18): ACTIVE, allocate(), Caps, Controller, differs(), differs_ignores_small_moves(), dns_rtt(), FLOOR (+10 more)
-
-### Community 10 - "Action"
-Cohesion: 0.09
-Nodes (21): Action, AddRule, DeleteRules, EditLimit, EditRule, Elevate, EnableRule, NewRuleFor (+13 more)
-
-### Community 11 - "netcli/src/lib.rs"
-Cohesion: 0.06
-Nodes (31): AddCmd, Allow, Block, Limit, Priority, AppRow, ConnDir, Both (+23 more)
-
-### Community 12 - "activity.rs"
-Cohesion: 0.23
-Nodes (14): app_icon(), bytes_or_blank(), dot(), filter_row(), header(), INDENT, Row, ROW_H (+6 more)
-
-### Community 13 - "conns.rs"
-Cohesion: 0.10
-Nodes (9): parse_ip(), connections(), ERROR_INSUFFICIENT_BUFFER, NO_ERROR, port(), read_table(), rows(), tcp_state() (+1 more)
-
-### Community 14 - "ui/mod.rs"
-Cohesion: 0.08
-Nodes (20): DEFAULT_LIMIT_BPS, ICONS_PER_FRAME, LimitEditor, NetWardenApp, priority_tip(), resize_window_at_edge(), Screenshot, SCREENSHOT_FRAMES (+12 more)
-
-### Community 15 - "linux/mod.rs"
-Cohesion: 0.13
-Nodes (9): NetworkInterface, is_local(), adapter_totals(), counts_own_download_after_baseline(), interfaces(), net_devices(), OTHER_PID, own_lan_ip() (+1 more)
-
-### Community 16 - "Engine"
-Cohesion: 0.17
-Nodes (8): clock_seconds(), daily_usage_survives_totals_reset_and_reload(), Engine, engine(), heartbeats_only_when_enforcing_and_every_heartbeat_period(), periodic_save_keeps_outside_edits(), reloads_rules_edited_outside(), temp()
-
-### Community 17 - "windows/mod.rs"
-Cohesion: 0.11
-Nodes (4): BackendOptions, Lease, watchdog(), WindowsBackend
-
-### Community 18 - "icons.rs"
-Cohesion: 0.09
-Nodes (3): app_icon(), file_description(), is_remote()
-
-### Community 19 - "diag.rs"
-Cohesion: 0.13
-Nodes (14): Proto, Tcp, Udp, find(), INET_DIAG_INFO, owners(), owners_in(), parse() (+6 more)
-
-### Community 20 - "settings_dialog.rs"
-Cohesion: 0.13
-Nodes (23): caption(), caption_bar(), check(), CLIENT, FIELD_H, fixed_button(), fixed_combo(), fixed_field() (+15 more)
-
-### Community 21 - "NetBackend"
-Cohesion: 0.07
-Nodes (22): feature_json(), feature_text(), status_text(), BackendStatus, ConnInfo, FeatureState, Active, Idle (+14 more)
-
-### Community 22 - "etw.rs"
-Cohesion: 0.11
-Nodes (8): Counters, EtwMonitor, IN_EVENTS, KERNEL_NETWORK, KEYWORDS, LOCAL_PSEUDO_PID, OUT_EVENTS, SESSION_NAME
-
-### Community 23 - "Ctx"
-Cohesion: 0.24
-Nodes (3): app_rows(), Ctx, create_backend()
-
-### Community 24 - "engine.rs"
-Cohesion: 0.14
-Nodes (12): AppStats, CLOSED, enforcer_lock_is_exclusive(), EnforcerLock, LINGER, SAVE_EVERY, SavedApp, SavedTotals (+4 more)
-
-### Community 25 - "nl.rs"
-Cohesion: 0.18
-Nodes (9): open(), align(), attr(), attrs(), message(), messages(), round_trip(), Socket (+1 more)
-
-### Community 27 - "info_view.rs"
-Cohesion: 0.25
-Nodes (13): cell(), CELL_H, CELL_W, CellMark, Shape, Text, info(), LABEL_W (+5 more)
-
-### Community 28 - "rules_view.rs"
-Cohesion: 0.15
-Nodes (10): next_priority(), add_form(), NewKind, Allow, Deny, Limit, Priority, NewRuleForm (+2 more)
-
-### Community 29 - "extra_views.rs"
-Cohesion: 0.13
-Nodes (19): filters(), mib_bytes(), network_traffic(), networks(), priorities(), quotas(), SavedViews, Views (+11 more)
-
-### Community 30 - "macos/mod.rs"
-Cohesion: 0.09
-Nodes (15): bundle_name(), bundle_names(), EXTENSION_ID, extension_state(), ICON_SIZE, interfaces(), is_admin(), line_counters() (+7 more)
-
-### Community 31 - "state.rs"
-Cohesion: 0.08
-Nodes (18): chunk_size_limits(), Counters, counters_drain_and_reset(), delay_limits(), domain_rules_respect_app_and_label_boundaries(), DomainPolicy, flow_bytes_tracks_open_flow(), FlowInfo (+10 more)
-
-### Community 32 - "DomainsViewModel"
-Cohesion: 0.05
-Nodes (6): ConditionsViewModel, State, DomainsViewModel, State, SettingsRepository, SettingsStore
-
-### Community 33 - "Cmd"
-Cohesion: 0.08
-Nodes (25): Cli, Cmd, Apps, Monitor, Policy, Priority, Rules, Run (+17 more)
-
-### Community 34 - "FakeNetCore"
-Cohesion: 0.05
-Nodes (3): FakeNetCore, SetBlockedCall, SetLimitCall
-
-### Community 35 - "Policy"
-Cohesion: 0.14
-Nodes (3): AppPolicy, Policy, LinuxBackend
-
-### Community 36 - "nettop.rs"
-Cohesion: 0.26
-Nodes (10): counter_drop_is_not_a_spike(), Differ, diffs_counters(), OUT, parse(), parse_addr(), parse_conn(), parses_processes_and_connections() (+2 more)
-
-### Community 38 - "TCPRelay"
-Cohesion: 0.19
-Nodes (5): flowError(), Interfaces, TCPRelay, Network, os.log
-
-### Community 40 - "android/mod.rs"
-Cohesion: 0.15
-Nodes (13): dns_counters(), domain_blocked(), flow_bytes(), host_for_flow(), recent_hosts(), set_domain_policy(), set_upstream_dns(), SHARED (+5 more)
-
-### Community 42 - "with"
-Cohesion: 0.22
-Nodes (18): steps, steps, steps, steps, if, name, run, shell (+10 more)
-
-### Community 43 - "base"
-Cohesion: 0.12
-Nodes (16): CODE_SIGN_ENTITLEMENTS, CODE_SIGN_STYLE, CURRENT_PROJECT_VERSION, DEVELOPMENT_TEAM, ENABLE_HARDENED_RUNTIME, ENABLE_USER_SCRIPT_SANDBOXING, LIBRARY_SEARCH_PATHS, MARKETING_VERSION (+8 more)
-
-### Community 44 - "asc.py"
-Cohesion: 0.13
-Nodes (6): H, b64(), call(), der_to_raw(), profiles(), token()
-
-### Community 45 - "lists.rs"
-Cohesion: 0.15
-Nodes (10): axis_label(), draw(), nice_max(), SPANS, time_label(), applications(), blocker(), Item (+2 more)
-
-### Community 46 - "AddConditionSheet.kt"
-Cohesion: 0.06
-Nodes (8): AddConditionSheet(), ChoiceChip(), RateField(), TimeButton(), AppDomainsSection(), DomainAction(), DomainInput(), nextClockTimeUnix()
-
-### Community 47 - "ConditionsText.kt"
-Cohesion: 0.08
-Nodes (11): AndroidCondFormat, CondFormat, conditionSummary(), daysText(), formatMinute(), limitText(), parseBytes(), ConditionsTextTest (+3 more)
-
-### Community 48 - "properties"
-Cohesion: 0.17
-Nodes (13): path, properties, info, info, CFBundleDisplayName, CFBundleIconFile, CFBundlePackageType, CFBundleShortVersionString (+5 more)
-
-### Community 49 - "meter.rs"
-Cohesion: 0.25
-Nodes (6): HISTORY_BUCKET_SECONDS, HISTORY_BUCKETS, history_buckets_are_two_seconds(), meter_averages_closed_slots(), METER_SLOT_SECONDS, METER_SLOTS
-
-### Community 50 - "jobs"
-Cohesion: 0.15
-Nodes (12): runs-on, env, CARGO_TERM_COLOR, jobs, android, linux, windows, needs (+4 more)
-
-### Community 51 - "env"
-Cohesion: 0.18
-Nodes (11): ASC_ISSUER_ID, ASC_KEY_ID, ASC_KEY_P8, ASC_KEY_PATH, CERT_P12, CERT_PASSWORD, GH_TOKEN, TAP_TOKEN (+3 more)
-
-### Community 52 - "domains.rs"
+### Community 5 - "Backup Export/Import"
 Cohesion: 0.09
 Nodes (18): Backup, core(), export_import_round_trip(), invalid(), NetCore, VERSION, atomic_write(), DnsStats (+10 more)
 
-### Community 53 - "Mode"
-Cohesion: 0.25
-Nodes (8): CapacityMode, Mode, Delay, Manual, Peak, PrioCmd, Mode, Show
+### Community 6 - "Windows App Icons"
+Cohesion: 0.07
+Nodes (21): AppIcon, Apps, best(), BIN_DIRS, btop_if_installed(), data_dirs(), Entry, entry() (+13 more)
 
-### Community 54 - "MainViewModel"
+### Community 7 - "Android Backend"
+Cohesion: 0.07
+Nodes (21): android_backend_basics(), AndroidBackend, AndroidShim, dns_counters(), domain_blocked(), DummyShim, flow_bytes(), host_for_flow() (+13 more)
+
+### Community 8 - "Main ViewModel"
 Cohesion: 0.06
 Nodes (7): AppSort, Name, Rate, Total, MainUiState, MainViewModel, PollData
 
-### Community 56 - "TokenBucket"
-Cohesion: 0.35
-Nodes (5): Darwin, AppRule, Rules, TokenBucket, .currentRate
+### Community 9 - "App Domains UI"
+Cohesion: 0.09
+Nodes (18): AppDomainsSection(), DomainAction(), DomainInput(), AppIcon(), AppIconCache, AppIconKey, BadgeTone, Blocked (+10 more)
 
-### Community 57 - "NetWarden"
-Cohesion: 0.22
-Nodes (9): platform, preBuildScripts, scheme, settings, type, basedOnDependencyAnalysis, name, script (+1 more)
+### Community 10 - "Main Activity Routes"
+Cohesion: 0.05
+Nodes (10): AppDetailRoute, AppsRoute, EmptyDetailPlaceholder(), ListDetailPlaceholderPreview(), NavDestination, OnboardingRoute, RulesRoute, StatusRoute (+2 more)
 
-### Community 58 - "SortCol"
-Cohesion: 0.22
-Nodes (9): SortCol, Conns, Name, RateIn, RateOut, RuleStatus, Status, TotalIn (+1 more)
+### Community 11 - "Desktop Theme"
+Cohesion: 0.08
+Nodes (34): ACCENT, app_color(), apply(), BG, CELL, CELL_HI, DENY, DIM (+26 more)
 
-### Community 59 - "vpn.rs"
-Cohesion: 0.11
-Nodes (24): account_dns(), close_tcp(), dns_exchange(), dns_servers(), FALLBACK, Handle, handle_tcp(), handle_udp() (+16 more)
-
-### Community 60 - "NetWardenProxy"
-Cohesion: 0.29
-Nodes (8): sources, platform, settings, sources, type, buildPhase, path, NetWardenProxy
-
-### Community 61 - "OnboardingScreen.kt"
+### Community 12 - "Onboarding Screen"
 Cohesion: 0.08
 Nodes (6): OnboardingFeatureRow(), OnboardingIllustration(), OnboardingScreen(), OnboardingScreenPreview(), TrafficChart(), TrafficChartPreview()
 
-### Community 62 - "linux-e2e.sh"
-Cohesion: 0.43
-Nodes (7): check(), down(), inb(), NETWARDEN_CONFIG_DIR, say(), linux-e2e.sh script, up()
-
-### Community 63 - "Level"
-Cohesion: 0.33
-Nodes (6): Level, Critical, High, Low, Normal, Priority
-
-### Community 64 - "egui"
-Cohesion: 0.19
-Nodes (6): netwarden_cli(), netwarden_main(), run(), feature_badge(), card(), show()
-
-### Community 65 - "release"
-Cohesion: 0.29
-Nodes (7): release, contents, environment, if, needs, permissions, runs-on
-
-### Community 66 - "project.yml"
-Cohesion: 0.29
-Nodes (6): macOS, name, options, deploymentTarget, settings, targets
-
-### Community 67 - "macos"
-Cohesion: 0.33
-Nodes (6): SIGNED, macos, env, environment, needs, runs-on
-
-### Community 68 - "on"
-Cohesion: 0.33
-Nodes (6): on, pull_request, push, workflow_dispatch, branches, tags
-
-### Community 70 - "NetWarden Linux Icon"
-Cohesion: 0.40
-Nodes (5): NetWarden Linux Icon, Pulse Waveform, Pulse Waveform, Turquoise Shield, Shield and Pulse Icon
-
-### Community 71 - "NetWarden icon: turquoise shield with pulse waveform on dark background"
-Cohesion: 0.50
-Nodes (5): NetWarden icon: turquoise shield with pulse waveform on dark background, Pulse trace inside shield, Activity-monitoring pulse waveform, Protective shield motif, Teal shield outline
-
-### Community 72 - "paced"
-Cohesion: 0.22
-Nodes (3): Foundation, paced(), NetworkExtension
-
-### Community 73 - "NEProviderClasses"
-Cohesion: 0.40
-Nodes (5): com.apple.networkextension.app-proxy, com.apple.networkextension.filter-data, NEMachServiceName, NEProviderClasses, NetworkExtension
-
-### Community 74 - "settings.rs"
-Cohesion: 0.14
-Nodes (11): activity_and_chart_preferences_round_trip(), ChartStream, Both, Download, Upload, file(), load_window_size(), save_window_size() (+3 more)
-
-### Community 75 - "steps"
-Cohesion: 0.33
-Nodes (6): version, version, id, outputs, runs-on, steps
-
-### Community 76 - "dependencies"
-Cohesion: 0.50
-Nodes (4): embed, framework, target, dependencies
-
-### Community 77 - "Cross-user policy overwrite"
-Cohesion: 0.67
-Nodes (4): Cross-user policy overwrite, Per-user policy file design, Network extension sandbox file denial, Admin-gated macOS policy changes
-
-### Community 78 - "netcore"
-Cohesion: 0.80
-Nodes (5): netandroid, netcli, netcore, netplatform, netwarden
-
-### Community 79 - "NetWarden macOS app icon"
-Cohesion: 0.67
-Nodes (3): Activity waveform, NetWarden macOS app icon, Protective shield
-
-### Community 93 - "Android port plan"
-Cohesion: 0.17
-Nodes (11): Android port plan, Architecture, Contracts, Conventions (state of the art, Nov 2026), How Android differs, netandroid (Rust → Kotlin via UniFFI, package `uniffi.netandroid`), netplatform (Rust, `crates/netplatform/src/android/`), Tasks (+3 more)
-
-### Community 102 - "HostListDownloader.kt"
-Cohesion: 0.07
-Nodes (7): HostListDownloader, FilterInputStream, HostListDownloaderTest, Main, Runnable, Runnable, Vpn
-
-### Community 103 - "MainActivity.kt"
+### Community 13 - "Android Port Plan"
 Cohesion: 0.06
-Nodes (8): AppDetailRoute, AppsRoute, EmptyDetailPlaceholder(), ListDetailPlaceholderPreview(), NavDestination, OnboardingRoute, RulesRoute, StatusRoute
+Nodes (36): netplatform::android AndroidBackend, Android port plan, AndroidShim / PlatformShim, App identity mapping (uid to package), Architecture, Compose UI (Apps, AppDetail screens), Contracts, Conventions (state of the art, Nov 2026) (+28 more)
 
-### Community 105 - "Components.kt"
+### Community 14 - "Desktop UI Frame"
 Cohesion: 0.10
-Nodes (15): AppIcon(), AppIconCache, AppIconKey, BadgeTone, Blocked, Limited, Paused, ComponentsPreview() (+7 more)
+Nodes (19): ResetTotals, SetBlocker, SetLimiter, DEFAULT_LIMIT_BPS, ICONS_PER_FRAME, LimitEditor, NetWardenApp, priority_tip() (+11 more)
 
-### Community 106 - "conditions.rs"
+### Community 15 - "AppDetail Screen Tests"
+Cohesion: 0.11
+Nodes (9): AppDetailScreenTest, AppDetailScreen(), AppDetailScreenWidePreview(), ConnectionsSection(), LimitItem(), LiveTrafficCard(), NoticesSection(), RulesCard() (+1 more)
+
+### Community 16 - "Maestro Flows"
 Cohesion: 0.10
-Nodes (34): active(), budget_usage(), budget_uses_local_day_and_monthly_reset(), BudgetPeriod, Daily, Monthly, civil_from_days(), CondAction (+26 more)
+Nodes (36): adb_bridge.py HTTP bridge, Dummy Net test app, Dummy app, Flows, lib/fresh.yaml, Gotchas, Maestro flows (Android), Run (+28 more)
 
-### Community 107 - "FakeDeviceInfo"
+### Community 17 - "Controller Engine Caps"
+Cohesion: 0.12
+Nodes (8): clock_seconds(), daily_usage_survives_totals_reset_and_reload(), Engine, engine(), heartbeats_only_when_enforcing_and_every_heartbeat_period(), periodic_save_keeps_outside_edits(), reloads_rules_edited_outside(), temp()
+
+### Community 18 - "Connection Labels"
+Cohesion: 0.13
+Nodes (10): app_key(), Dir, Both, In, Out, higher_weight_changes_the_policy_for_overlapping_rules(), limits_and_firewall(), Rule (+2 more)
+
+### Community 19 - "macOS AppKit Extension"
+Cohesion: 0.09
+Nodes (6): AppKit, appIcon(), Extension, isAdmin(), onMain(), SystemExtensions
+
+### Community 20 - "Budget Conditions"
+Cohesion: 0.10
+Nodes (35): active(), budget_usage(), budget_uses_local_day_and_monthly_reset(), BudgetPeriod, Daily, Monthly, civil_from_days(), CondAction (+27 more)
+
+### Community 22 - "Desktop History Chart"
+Cohesion: 0.11
+Nodes (19): app_icon(), bytes_or_blank(), dot(), filter_row(), header(), INDENT, Row, ROW_H (+11 more)
+
+### Community 23 - "Android VPN Packets"
+Cohesion: 0.13
+Nodes (21): account_dns(), close_tcp(), dns_exchange(), dns_servers(), FALLBACK, handle_tcp(), handle_udp(), now_secs() (+13 more)
+
+### Community 24 - "Rule Actions"
+Cohesion: 0.07
+Nodes (30): Action, AddRule, DeleteRules, EditLimit, EditRule, Elevate, EnableRule, NewRuleFor (+22 more)
+
+### Community 25 - "Byte Units"
+Cohesion: 0.08
+Nodes (24): auto_unit(), ByteUnit, .ALL, Bit, .BITS, Byte, .BYTES, Gbit (+16 more)
+
+### Community 26 - "macOS Backend"
+Cohesion: 0.09
+Nodes (15): BackendOptions, bundle_name(), bundle_names(), EXTENSION_ID, extension_state(), ICON_SIZE, is_admin(), line_counters() (+7 more)
+
+### Community 27 - "Settings Dialog"
+Cohesion: 0.13
+Nodes (23): caption(), caption_bar(), check(), CLIENT, FIELD_H, fixed_button(), fixed_combo(), fixed_field() (+15 more)
+
+### Community 28 - "Fake Device Info"
 Cohesion: 0.15
 Nodes (3): FakeDeviceInfo, FakeSettings, MainViewModelTest
 
-### Community 108 - "AppDetailScreen.kt"
-Cohesion: 0.13
-Nodes (8): AppDetailScreen(), AppDetailScreenWidePreview(), ConnectionsSection(), LimitItem(), LiveTrafficCard(), NoticesSection(), RulesCard(), StatTile()
+### Community 29 - "WinDivert Backend"
+Cohesion: 0.08
+Nodes (26): CloseFn, describe_open_error(), DLL_NAME, EVENT_FLOW_DELETED, EVENT_FLOW_ESTABLISHED, FLAG_RECV_ONLY, FLAG_SNIFF, Handle (+18 more)
 
-### Community 109 - "ContextReporter.kt"
-Cohesion: 0.14
-Nodes (5): ContextReporter, networkKind(), withNetwork(), ContextReporterTest, Android feature expansion: 11 features planned in 4 batches
+### Community 30 - "Community 30"
+Cohesion: 0.11
+Nodes (9): AppKey, AppPolicy, Counters, domain_rules_respect_app_and_label_boundaries(), DomainPolicy, HostCache, matches_domain(), RecentHosts (+1 more)
 
-### Community 110 - "StatusScreen"
-Cohesion: 0.17
-Nodes (3): StatusScreenTest, AppSettings, StatusScreen()
+### Community 31 - "Community 31"
+Cohesion: 0.09
+Nodes (4): FeatureRow(), FeatureStatusPill(), PillStyle, StatusScreenDarkPreview()
 
-### Community 111 - "AppsScreen.kt"
+### Community 32 - "Community 32"
+Cohesion: 0.10
+Nodes (23): ACTIVE, allocate(), Caps, Controller, differs(), differs_ignores_small_moves(), dns_rtt(), FLOOR (+15 more)
+
+### Community 34 - "Community 34"
+Cohesion: 0.09
+Nodes (3): NetWardenApp, SettingsRepository, SettingsStore
+
+### Community 35 - "Community 35"
+Cohesion: 0.09
+Nodes (22): BudgetStatus, DayUsage, AppInfo, AppRow, BITS, Connection, Direction, Both (+14 more)
+
+### Community 36 - "Community 36"
+Cohesion: 0.09
+Nodes (9): parse_ip(), connections(), ERROR_INSUFFICIENT_BUFFER, NO_ERROR, port(), read_table(), rows(), tcp_state() (+1 more)
+
+### Community 37 - "Community 37"
 Cohesion: 0.18
 Nodes (10): AppRowItem(), AppsContent(), AppsScreenVpnOffNoUsagePreview(), EmptyAppsState(), ErrorBanner(), HeroCardOff(), HeroCardOn(), SearchPill() (+2 more)
 
-### Community 113 - "netandroid/src/lib.rs"
-Cohesion: 0.10
-Nodes (20): AppInfo, AppRow, BITS, Connection, Direction, Both, Down, Up (+12 more)
+### Community 38 - "Community 38"
+Cohesion: 0.13
+Nodes (6): H, b64(), call(), der_to_raw(), profiles(), token()
 
-### Community 115 - "BudgetNotifier.kt"
-Cohesion: 0.17
-Nodes (8): BudgetAlert, BudgetEvaluation, BudgetLevel, Reached, Warn, BudgetNotifier, evaluateBudgets(), BudgetNotifierTest
+### Community 39 - "Community 39"
+Cohesion: 0.08
+Nodes (13): FwAction, Allow, Deny, Priority, .ALL, Critical, High, Low (+5 more)
 
-### Community 116 - "RulesScreen"
+### Community 40 - "Community 40"
+Cohesion: 0.09
+Nodes (7): HEARTBEAT, LEASE, NetBackend, NullBackend, PollResult, ProcInfo, TrafficSample
+
+### Community 41 - "Community 41"
+Cohesion: 0.12
+Nodes (4): Main, Runnable, Runnable, Vpn
+
+### Community 43 - "Community 43"
+Cohesion: 0.11
+Nodes (3): Lease, watchdog(), WindowsBackend
+
+### Community 44 - "Community 44"
 Cohesion: 0.14
-Nodes (6): RulesScreenTest, RulesBanner(), RulesScreen(), RulesScreenPreview(), Android UI: Redesign Fix Round 1, Verification
+Nodes (20): apply(), asset(), brew(), cask(), clean(), cmd(), EVERY, fetch() (+12 more)
 
-### Community 117 - "UsageHistoryCard"
-Cohesion: 0.16
+### Community 45 - "Community 45"
+Cohesion: 0.12
+Nodes (10): NetworkInterface, is_local(), adapter_totals(), counts_own_download_after_baseline(), interfaces(), net_devices(), OTHER_PID, own_lan_ip() (+2 more)
+
+### Community 46 - "Community 46"
+Cohesion: 0.13
+Nodes (14): Proto, Tcp, Udp, find(), INET_DIAG_INFO, owners(), owners_in(), parse() (+6 more)
+
+### Community 48 - "Community 48"
+Cohesion: 0.11
+Nodes (9): AppRow, file_name(), find_id(), fw(), main(), resolve_app(), rows_text(), rule_json() (+1 more)
+
+### Community 49 - "Community 49"
+Cohesion: 0.19
+Nodes (8): applications(), blocker(), Item, items(), name_cell(), add_form(), show(), start_edit()
+
+### Community 51 - "Community 51"
+Cohesion: 0.09
+Nodes (5): RuleFilter, All, Blocked, Limited, NetWardenTheme()
+
+### Community 53 - "Community 53"
+Cohesion: 0.18
+Nodes (9): chunk_size_limits(), counters_drain_and_reset(), delay_limits(), is_denied_follows_set_policy(), local_split(), many_flows_hold_rate(), Pacer, simulated_low_limit_holds_rate() (+1 more)
+
+### Community 54 - "Community 54"
+Cohesion: 0.11
+Nodes (8): Counters, EtwMonitor, IN_EVENTS, KERNEL_NETWORK, KEYWORDS, LOCAL_PSEUDO_PID, OUT_EVENTS, SESSION_NAME
+
+### Community 55 - "Community 55"
+Cohesion: 0.13
+Nodes (14): Msg, Installed, Latest, Staged, newer(), open_release_page(), State, Available (+6 more)
+
+### Community 56 - "Community 56"
+Cohesion: 0.18
+Nodes (9): open(), align(), attr(), attrs(), message(), messages(), round_trip(), Socket (+1 more)
+
+### Community 59 - "Community 59"
+Cohesion: 0.20
 Nodes (9): Bars(), DayLabels(), monthTotal(), rememberUsageLoader(), summarize(), Total(), UsageHistoryCard(), UsageSummary (+1 more)
 
-### Community 120 - "mutations_context_and_expiry_update_the_overlay_and_store"
+### Community 62 - "Community 62"
 Cohesion: 0.20
-Nodes (9): BudgetStatus, CondStore, DayUsage, midnight(), mutations_context_and_expiry_update_the_overlay_and_store(), NetCore, now_unix(), signed_unix() (+1 more)
+Nodes (4): Limiter, net_loop(), scheduler_loop(), Shared
 
-### Community 126 - "WHAT"
-Cohesion: 0.14
-Nodes (6): AndroidShim, Android build, Rust integration, Application, and VpnService, HOW, IMPACT, WHAT, WHY
-
-### Community 127 - "linux/shaper.rs"
+### Community 65 - "Community 65"
 Cohesion: 0.19
 Nodes (12): Limits, default_devs(), del_class(), handle(), HOOK, IFB, line_devices(), MASK (+4 more)
 
-### Community 129 - "emu.sh"
-Cohesion: 0.35
-Nodes (16): A(), cmd_anim(), cmd_boot(), cmd_help(), cmd_logs(), cmd_mode(), cmd_reset(), cmd_shot() (+8 more)
+### Community 66 - "Community 66"
+Cohesion: 0.22
+Nodes (18): steps, steps, steps, steps, if, name, run, shell (+10 more)
 
-### Community 130 - "dns.rs"
+### Community 67 - "Community 67"
+Cohesion: 0.20
+Nodes (12): filters(), mib_bytes(), network_traffic(), networks(), priorities(), quotas(), SavedViews, Views (+4 more)
+
+### Community 68 - "Community 68"
 Cohesion: 0.25
-Nodes (13): ANSWER, answers(), blocked_reply(), matches_reply(), name(), parse_answers(), parse_query(), Query (+5 more)
+Nodes (13): cell(), CELL_H, CELL_W, CellMark, Shape, Text, info(), LABEL_W (+5 more)
 
-### Community 131 - "hashmap"
+### Community 71 - "Community 71"
+Cohesion: 0.15
+Nodes (6): AndroidShim, Android build, Rust integration, Application, and VpnService, HOW, IMPACT, WHAT, WHY
+
+### Community 72 - "Community 72"
+Cohesion: 0.12
+Nodes (3): PATH_TTL, PathCache, process_path()
+
+### Community 73 - "Community 73"
+Cohesion: 0.27
+Nodes (6): CondStore, mutations_context_and_expiry_update_the_overlay_and_store(), NetCore, now_unix(), signed_unix(), local_day()
+
+### Community 74 - "Community 74"
+Cohesion: 0.12
+Nodes (17): Cli, Cmd, Apps, Monitor, Policy, Priority, Rules, Run (+9 more)
+
+### Community 75 - "Community 75"
 Cohesion: 0.17
 Nodes (4): RPC_C_AUTHN_WINNT, WfpBlocker, wide(), win_err()
 
-### Community 133 - "icmp.rs"
+### Community 76 - "Community 76"
+Cohesion: 0.20
+Nodes (3): TokenBucket, .currentRate, paced()
+
+### Community 77 - "Community 77"
+Cohesion: 0.19
+Nodes (5): flowError(), Interfaces, TCPRelay, Network, os.log
+
+### Community 78 - "Community 78"
+Cohesion: 0.43
+Nodes (3): StatusScreenTest, AppSettings, StatusScreen()
+
+### Community 82 - "Community 82"
 Cohesion: 0.18
+Nodes (9): AppStats, CLOSED, enforcer_lock_is_exclusive(), EnforcerLock, LINGER, SAVE_EVERY, SavedApp, SavedTotals (+1 more)
+
+### Community 83 - "Community 83"
+Cohesion: 0.15
+Nodes (15): AddCmd, Allow, Block, Limit, Priority, ConnDir, Both, In (+7 more)
+
+### Community 84 - "Community 84"
+Cohesion: 0.28
+Nodes (13): ANSWER, answers(), blocked_reply(), matches_reply(), name(), parse_answers(), parse_query(), Query (+5 more)
+
+### Community 86 - "Community 86"
+Cohesion: 0.12
+Nodes (16): CODE_SIGN_ENTITLEMENTS, CODE_SIGN_STYLE, CURRENT_PROJECT_VERSION, DEVELOPMENT_TEAM, ENABLE_HARDENED_RUNTIME, ENABLE_USER_SCRIPT_SANDBOXING, LIBRARY_SEARCH_PATHS, MARKETING_VERSION (+8 more)
+
+### Community 87 - "Community 87"
+Cohesion: 0.17
+Nodes (7): activity_and_chart_preferences_round_trip(), file(), load_window_size(), save_window_size(), UiSettings, valid_size(), ZOOMS
+
+### Community 89 - "Community 89"
+Cohesion: 0.15
+Nodes (8): History, HISTORY_BUCKET_SECONDS, HISTORY_BUCKETS, history_buckets_are_two_seconds(), meter_averages_closed_slots(), METER_SLOT_SECONDS, METER_SLOTS, RateMeter
+
+### Community 90 - "Community 90"
+Cohesion: 0.20
 Nodes (7): checksum(), icmpv6_checksum(), make_reply(), relay(), test_checksum_known_packet(), test_v4_reply_id_restore_and_checksum(), test_v6_checksum_verifies_with_pseudo_header()
 
-### Community 137 - "Google Play Console Declarations & Justifications"
+### Community 92 - "Community 92"
 Cohesion: 0.14
 Nodes (13): 1. VpnService Declaration, 2. QUERY_ALL_PACKAGES Justification, 3. PACKAGE_USAGE_STATS Justification, 4. Foreground Service Declaration (`specialUse`), 5. Data Safety Form Answers, 6. Pre-Submission Checklist, Architecture & Privacy, Core Purpose (+5 more)
 
-### Community 139 - "super"
-Cohesion: 0.21
-Nodes (7): holds_the_rate(), MAX_BACKLOG, MAX_CREDIT, MAX_QUEUED_PACKETS, MIN_DELAY, small_lag_passes_and_credit_is_capped(), VirtualClock
+### Community 93 - "Community 93"
+Cohesion: 0.31
+Nodes (11): ConnInfo, counter_drop_is_not_a_spike(), Differ, diffs_counters(), OUT, parse(), parse_addr(), parse_conn() (+3 more)
 
-### Community 140 - "DailyLedger"
+### Community 94 - "Community 94"
+Cohesion: 0.19
+Nodes (8): holds_the_rate(), MAX_BACKLOG, MAX_CREDIT, MAX_QUEUED_PACKETS, MIN_DELAY, small_lag_passes_and_credit_is_capped(), VirtualClock, Bucket
+
+### Community 96 - "Community 96"
+Cohesion: 0.17
+Nodes (9): feature_json(), feature_text(), status_text(), BackendStatus, FeatureState, Active, Idle, NeedsAdmin (+1 more)
+
+### Community 97 - "Community 97"
+Cohesion: 0.22
+Nodes (5): as_user(), Fs, invoking_user(), is_roots(), passwd()
+
+### Community 98 - "Community 98"
+Cohesion: 0.15
+Nodes (12): runs-on, env, CARGO_TERM_COLOR, jobs, android, linux, windows, needs (+4 more)
+
+### Community 99 - "Community 99"
+Cohesion: 0.17
+Nodes (13): path, properties, info, info, CFBundleDisplayName, CFBundleIconFile, CFBundlePackageType, CFBundleShortVersionString (+5 more)
+
+### Community 100 - "Community 100"
+Cohesion: 0.23
+Nodes (3): HostListDownloader, FilterInputStream, HostListDownloaderTest
+
+### Community 102 - "Community 102"
 Cohesion: 0.24
 Nodes (4): DailyLedger, retention_counts_calendar_days_and_offset_handles_epoch(), RETENTION_DAYS, sums_by_app_and_fills_empty_days()
 
-### Community 141 - "cli.rs"
+### Community 104 - "Community 104"
+Cohesion: 0.25
+Nodes (6): AddConditionSheet(), ChoiceChip(), RateField(), TimeButton(), ConditionsSection(), nextClockTimeUnix()
+
+### Community 105 - "Community 105"
 Cohesion: 0.38
 Nodes (4): add_list_and_policy(), edit_round_trip(), Env, errors_exit_1()
 
-### Community 143 - "Kind"
+### Community 107 - "Community 107"
+Cohesion: 0.18
+Nodes (11): ASC_ISSUER_ID, ASC_KEY_ID, ASC_KEY_P8, ASC_KEY_PATH, CERT_P12, CERT_PASSWORD, GH_TOKEN, TAP_TOKEN (+3 more)
+
+### Community 108 - "Community 108"
+Cohesion: 0.18
+Nodes (11): Tab, Activity, Apps, Blocker, Filters, Networks, Priorities, Quotas (+3 more)
+
+### Community 109 - "Community 109"
 Cohesion: 0.20
 Nodes (9): Kind, Background, Budget, Cellular, Roaming, Schedule, ScreenOff, Until (+1 more)
 
-### Community 145 - "AndroidBackend"
-Cohesion: 0.20
-Nodes (3): android_backend_basics(), AndroidBackend, set_android_shim()
+### Community 110 - "Community 110"
+Cohesion: 0.27
+Nodes (4): merge_overlay(), now_unix(), overlay_takes_stricter_rules_and_respects_switches(), Policy
 
-### Community 149 - "FeatureRow"
-Cohesion: 0.39
-Nodes (3): FeatureRow(), FeatureStatusPill(), PillStyle
+### Community 111 - "Community 111"
+Cohesion: 0.33
+Nodes (3): flow_addresses_decode(), flow_loop(), WdAddress
 
-### Community 150 - "Emulator: `scripts/emu.sh`"
+### Community 114 - "Community 114"
 Cohesion: 0.25
-Nodes (7): Animations, Emulator image (4 KB pages, slimmed with avdslim), Emulator: `scripts/emu.sh`, Maestro flows, One-time snapshot setup (fast boots), Screenshot tests (JVM, no emulator), Testing the Android app
+Nodes (8): CapacityMode, Mode, Delay, Manual, Peak, PrioCmd, Mode, Show
 
-### Community 151 - "AndroidShim"
+### Community 116 - "Community 116"
+Cohesion: 0.44
+Nodes (3): Darwin, AppRule, Rules
+
+### Community 117 - "Community 117"
+Cohesion: 0.22
+Nodes (9): platform, preBuildScripts, scheme, settings, type, basedOnDependencyAnalysis, name, script (+1 more)
+
+### Community 118 - "Community 118"
+Cohesion: 0.22
+Nodes (7): next_priority(), NewKind, Allow, Deny, Limit, Priority, NewRuleForm
+
+### Community 119 - "Community 119"
 Cohesion: 0.25
-Nodes (3): AndroidShim, DummyShim, SHIM
+Nodes (8): RulesCmd, Add, Clear, Disable, Enable, List, Rm, Weight
 
-### Community 153 - "Maestro flows (Android)"
+### Community 120 - "Community 120"
 Cohesion: 0.29
-Nodes (6): Dummy app, Flows, Gotchas, Maestro flows (Android), Run, Why a bridge
+Nodes (3): Handle, POLICY_VERSION, START_INSTANT
 
-### Community 154 - "Feature"
+### Community 121 - "Community 121"
+Cohesion: 0.29
+Nodes (8): sources, platform, settings, sources, type, buildPhase, path, NetWardenProxy
+
+### Community 122 - "Community 122"
+Cohesion: 0.43
+Nodes (7): check(), down(), inb(), NETWARDEN_CONFIG_DIR, say(), linux-e2e.sh script, up()
+
+### Community 126 - "Community 126"
 Cohesion: 0.33
 Nodes (5): Feature, Active, Idle, NeedsAdmin, Unavailable
 
-### Community 155 - "Priority"
-Cohesion: 0.29
-Nodes (6): Priority, .ALL, Critical, High, Low, Normal
+### Community 127 - "Community 127"
+Cohesion: 0.33
+Nodes (6): Level, Critical, High, Low, Normal, Priority
 
-### Community 156 - "sni.rs"
+### Community 128 - "Community 128"
 Cohesion: 0.62
 Nodes (5): integer(), parse_sni(), record_end(), take(), vector()
 
-### Community 157 - "Android pass 3: plan and parallel groups"
+### Community 129 - "Community 129"
+Cohesion: 0.29
+Nodes (7): release, contents, environment, if, needs, permissions, runs-on
+
+### Community 130 - "Community 130"
+Cohesion: 0.29
+Nodes (6): macOS, name, options, deploymentTarget, settings, targets
+
+### Community 131 - "Community 131"
 Cohesion: 0.29
 Nodes (6): Android pass 3: plan and parallel groups, Group 1 (running), Group 2 (after group 1), Group 3, Group 4, Not delegated / dropped
 
-### Community 159 - "RuleFilter"
-Cohesion: 0.50
-Nodes (4): RuleFilter, All, Blocked, Limited
+### Community 132 - "Community 132"
+Cohesion: 0.33
+Nodes (4): FlowKey, parse_packet(), parses_ipv4_tcp(), unmap()
 
-### Community 160 - "run.sh"
+### Community 133 - "Community 133"
+Cohesion: 0.33
+Nodes (6): SIGNED, macos, env, environment, needs, runs-on
+
+### Community 134 - "Community 134"
+Cohesion: 0.33
+Nodes (6): version, version, id, outputs, runs-on, steps
+
+### Community 135 - "Community 135"
+Cohesion: 0.33
+Nodes (6): on, pull_request, push, workflow_dispatch, branches, tags
+
+### Community 136 - "Community 136"
+Cohesion: 0.47
+Nodes (3): netwarden_cli(), netwarden_main(), run()
+
+### Community 137 - "Community 137"
+Cohesion: 0.40
+Nodes (5): NetWarden Linux Icon, Pulse Waveform, Pulse Waveform, Turquoise Shield, Shield and Pulse Icon
+
+### Community 138 - "Community 138"
+Cohesion: 0.50
+Nodes (5): NetWarden icon: turquoise shield with pulse waveform on dark background, Pulse trace inside shield, Activity-monitoring pulse waveform, Protective shield motif, Teal shield outline
+
+### Community 140 - "Community 140"
+Cohesion: 0.40
+Nodes (5): com.apple.networkextension.app-proxy, com.apple.networkextension.filter-data, NEMachServiceName, NEProviderClasses, NetworkExtension
+
+### Community 141 - "Community 141"
+Cohesion: 0.80
+Nodes (5): netandroid, netcli, netcore, netplatform, netwarden
+
+### Community 142 - "Community 142"
+Cohesion: 0.40
+Nodes (4): ChartStream, Both, Download, Upload
+
+### Community 143 - "Community 143"
 Cohesion: 0.50
 Nodes (3): MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED, MAESTRO_CLI_NO_ANALYTICS, run.sh script
 
-### Community 163 - "android-port.md"
+### Community 145 - "Community 145"
+Cohesion: 0.50
+Nodes (4): embed, framework, target, dependencies
+
+### Community 146 - "Community 146"
+Cohesion: 0.67
+Nodes (4): Cross-user policy overwrite, Per-user policy file design, Network extension sandbox file denial, Admin-gated macOS policy changes
+
+### Community 147 - "Community 147"
 Cohesion: 0.50
 Nodes (3): Goal, Key decisions (see android/PLAN.md), Status
 
+### Community 156 - "Community 156"
+Cohesion: 0.67
+Nodes (3): Activity waveform, NetWarden macOS app icon, Protective shield
+
 ## Knowledge Gaps
-- **202 isolated node(s):** `Cellular`, `Wifi`, `Roaming`, `Until`, `Schedule` (+197 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1020 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **75 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **217 isolated node(s):** `AddRule`, `DeleteRules`, `EditLimit`, `EditRule`, `Elevate` (+212 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1037 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **74 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `UsageRow` connect `UsageRow` to `FakeNetCore`, `MainViewModelTest.kt`, `ScreenshotTest.kt`, `FakeDeviceInfo`, `AppsScreen.kt`, `AppsScreen`, `MainViewModel`, `AndroidDeviceInfo`?**
-  _High betweenness centrality (0.054) - this node is a cross-community bridge._
+- **Why does `AppKey` connect `Community 30` to `Community 32`, `Community 67`, `Enforcer Decisions`, `Community 102`, `Community 39`, `Community 110`, `Desktop UI Frame`, `Controller Engine Caps`, `Community 82`, `Connection Labels`, `Community 49`, `Desktop History Chart`, `Community 118`, `Rule Actions`?**
+  _High betweenness centrality (0.062) - this node is a cross-community bridge._
 - **Are the 11 inferred relationships involving `FakeNetCore` (e.g. with `.actionsCallCoreWithRightArgumentsAndTriggerRefresh()` and `.errorIsStampedOnceAndKeepsItsFirstTimeAndNewErrorGetsNewTime()`) actually correct?**
   _`FakeNetCore` has 11 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `Cellular`, `Wifi`, `Roaming` to the rest of the system?**
-  _202 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `divert.rs` be split into smaller, more focused modules?**
-  _Cohesion score 0.058384547848990345 - nodes in this community are weakly interconnected._
-- **Why does `TokenBucket` connect `TokenBucket` to `paced`, `UDPRelay`, `.pace`, `TCPRelay`?**
-  _High betweenness centrality (0.045) - this node is a cross-community bridge._
-- **Are the 2 inferred relationships involving `Engine` (e.g. with `Caps` and `Controller`) actually correct?**
-  _`Engine` has 2 INFERRED edges - model-reasoned connections that need verification._
-- **Should `Dir` be split into smaller, more focused modules?**
-  _Cohesion score 0.1184939091915836 - nodes in this community are weakly interconnected._
+- **What connects `AddRule`, `DeleteRules`, `EditLimit` to the rest of the system?**
+  _217 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `Rules Screen Sections` be split into smaller, more focused modules?**
+  _Cohesion score 0.06340326340326341 - nodes in this community are weakly interconnected._
+- **Why does `TokenBucket` connect `Community 76` to `Community 116`, `Community 85`, `Community 77`?**
+  _High betweenness centrality (0.059) - this node is a cross-community bridge._
+- **Are the 12 inferred relationships involving `MainViewModel` (e.g. with `AndroidDeviceInfo` and `.actionsCallCoreWithRightArgumentsAndTriggerRefresh()`) actually correct?**
+  _`MainViewModel` has 12 INFERRED edges - model-reasoned connections that need verification._
+- **Should `Budget Notifier` be split into smaller, more focused modules?**
+  _Cohesion score 0.0629800307219662 - nodes in this community are weakly interconnected._
