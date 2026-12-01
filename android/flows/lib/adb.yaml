@@ -1,0 +1,7 @@
+appId: me.anisabdellatif.netwarden
+---
+# Usage: runFlow: {file: lib/adb.yaml, env: {ADB: "shell svc wifi disable"}}
+- runScript:
+    file: adb.js
+    env:
+      ADB: ${ADB}

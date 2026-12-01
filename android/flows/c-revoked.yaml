@@ -1,0 +1,30 @@
+appId: me.anisabdellatif.netwarden
+tags: [vpn, revoke]
+---
+# Another VPN app takes the VPN slot: NetWarden shows the revoked banner + notification; Restart from the notification recovers.
+- runFlow: lib/fresh.yaml
+- runFlow: lib/dummy-install.yaml
+- runFlow: lib/vpn-start.yaml
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -n me.anisabdellatif.dummy/.Main --ez vpn true"}}
+- extendedWaitUntil: {visible: "(?i)result: .*", timeout: 15000}
+# notification (posted at LOW importance, so it sits under "Silent")
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar expand-notifications"}}
+- extendedWaitUntil: {visible: NetWarden stopped, timeout: 8000}
+- assertVisible: Another VPN app started. Block and limit rules are off until you restart.
+- assertVisible: {text: Restart, enabled: true}
+# banner in the app (am start, not launchApp: launchApp force-stops, which cancels the notification)
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar collapse"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -n me.anisabdellatif.netwarden/.ui.MainActivity"}}
+- assertVisible: "(?i)monitoring off"
+- assertVisible: "Stopped at .*Another VPN app took over.*"
+# Restart from the notification clears the error
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar expand-notifications"}}
+- tapOn: {text: Restart, enabled: true}
+- runFlow: lib/consent.yaml
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
+- assertVisible: "(?i)monitoring on"
+- assertNotVisible: ".*Another VPN app took over.*"
+# dummy VPN was displaced
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell dumpsys notification --noredact"}}
+- assertTrue: "${output.adb.indexOf('NetWarden stopped') < 0}"

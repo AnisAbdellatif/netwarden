@@ -1,0 +1,7 @@
+appId: me.anisabdellatif.netwarden
+---
+# Builds + installs the dummy network app (me.anisabdellatif.dummy) and pre-approves its VPN consent.
+- runFlow: {file: adb.yaml, env: {ADB: "build"}}
+- assertTrue: ${output.adbRc == 0}
+- runFlow: {file: adb.yaml, env: {ADB: "install -r /tmp/nw-dummy.apk"}}
+- runFlow: {file: adb.yaml, env: {ADB: "shell appops set me.anisabdellatif.dummy ACTIVATE_VPN allow"}}

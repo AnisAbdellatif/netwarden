@@ -1,0 +1,10 @@
+appId: me.anisabdellatif.netwarden
+---
+# Cleared-state setup for flows: wipes app data, grants usage access, Wi-Fi on, completes onboarding. Leaves the app on Apps.
+- runFlow: {file: adb.yaml, env: {ADB: "shell cmd statusbar collapse"}}
+- runFlow: {file: adb.yaml, env: {ADB: "shell am force-stop me.anisabdellatif.netwarden"}}
+- runFlow: {file: adb.yaml, env: {ADB: "shell pm clear me.anisabdellatif.netwarden"}}
+- runFlow: {file: adb.yaml, env: {ADB: "shell appops set me.anisabdellatif.netwarden GET_USAGE_STATS allow"}}
+- runFlow: {file: adb.yaml, env: {ADB: "shell svc wifi enable"}}
+- launchApp
+- runFlow: {file: onboard.yaml}

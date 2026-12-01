@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="me.anisabdellatif.dummy">
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <application android:label="Dummy Net" android:usesCleartextTraffic="true">
+    <activity android:name=".Main" android:exported="true"><intent-filter>
+      <action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/>
+    </intent-filter></activity>
+    <service android:name=".Vpn" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE">
+      <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
+    </service>
+  </application>
+</manifest>

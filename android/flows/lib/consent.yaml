@@ -1,0 +1,13 @@
+appId: me.anisabdellatif.netwarden
+---
+# Accepts the in-app VPN explainer and Android's "Connection request" if shown (consent is per package and reset when another
+# VPN app, e.g. the dummy, is approved), waiting briefly for each since they appear a moment after the tap.
+- extendedWaitUntil: {visible: "Allow the local VPN|Connection request|(?i)monitoring on", timeout: 6000, optional: true}
+- runFlow:
+    when: {visible: Allow the local VPN}
+    commands:
+      - tapOn: Continue
+      - extendedWaitUntil: {visible: "Connection request|(?i)monitoring on", timeout: 8000, optional: true}
+- runFlow:
+    when: {visible: Connection request}
+    commands: [{tapOn: OK}]

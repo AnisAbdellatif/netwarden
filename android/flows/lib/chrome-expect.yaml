@@ -1,0 +1,19 @@
+appId: me.anisabdellatif.netwarden
+---
+# Usage: runFlow: {file: lib/chrome-expect.yaml, env: {URL: "https://example.com/?a", EXPECT: "regex"}}
+# Opens URL in Chrome and waits for EXPECT. On the headless emulator Chrome sometimes renders a black page (empty accessibility
+# tree) and an identical URL keeps its old page, so retry up to 2 more times with a different query string; never force-stop
+# Chrome (cold starts are the ones that render black).
+- runFlow: {file: chrome-open.yaml, env: {URL: "${URL}"}}
+- extendedWaitUntil: {visible: "${EXPECT}", timeout: 12000, optional: true}
+- runFlow:
+    when: {notVisible: "${EXPECT}"}
+    commands:
+      - runFlow: {file: chrome-open.yaml, env: {URL: "${URL}&retry=1"}}
+      - extendedWaitUntil: {visible: "${EXPECT}", timeout: 12000, optional: true}
+- runFlow:
+    when: {notVisible: "${EXPECT}"}
+    commands:
+      - runFlow: {file: chrome-open.yaml, env: {URL: "${URL}&retry=2"}}
+      - extendedWaitUntil: {visible: "${EXPECT}", timeout: 12000, optional: true}
+- assertVisible: "${EXPECT}"
