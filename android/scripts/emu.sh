@@ -155,7 +155,7 @@ case $cmd in
   --self-test) py selftest "$HERE/fixtures/window_dump.xml";;
   boot) cmd_boot "$@";;
   snapshot-save) A emu avd snapshot save "$SNAP";; # run once: app installed, onboarded, VPN + usage access granted
-  kill) A emu kill;;
+  kill) A emu kill; for _ in $(seq 30); do running || break; sleep 1; done;; # wait until the device is gone so a following boot starts fresh
   install) (cd "$HERE/.." && ./gradlew :app:installDebug);;
   launch) sh_ am force-stop "$PKG"; sh_ am start -n "$PKG/.ui.MainActivity";;
   clear) sh_ pm clear "$PKG";;
