@@ -243,6 +243,12 @@ fun RulesScreen(
                                             icon = Icons.Outlined.Block
                                         )
                                     }
+                                    if (rule.condRules > 0u) {
+                                        RuleBadge(
+                                            text = pluralStringResource(R.plurals.cond_count, rule.condRules.toInt(), rule.condRules.toInt()),
+                                            tone = BadgeTone.Limited
+                                        )
+                                    }
                                     rule.limitDown?.let { limit ->
                                         val formatted = formatRate(limit.toDouble())
                                         RuleBadge(

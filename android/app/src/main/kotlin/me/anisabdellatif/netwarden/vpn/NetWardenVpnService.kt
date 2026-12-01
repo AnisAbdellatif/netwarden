@@ -13,6 +13,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -38,6 +39,8 @@ class NetWardenVpnService : VpnService() {
     private var notificationUpdateExecutor: ScheduledExecutorService? = null
     private var isRunning = false
     private var contextReporter: ContextReporter? = null
+    @Volatile private var foregroundWatcher: ForegroundWatcher? = null
+    @Volatile private var budgetNotifier: BudgetNotifier? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -107,12 +110,14 @@ class NetWardenVpnService : VpnService() {
         executor.scheduleWithFixedDelay({
             try {
                 if (!isRunning) return@scheduleWithFixedDelay
+                foregroundWatcher?.tick()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 ) {
                     return@scheduleWithFixedDelay
                 }
                 val app = application as? NetWardenApp ?: return@scheduleWithFixedDelay
+                budgetNotifier?.tick()
                 val snapshot = app.core.snapshot()
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 nm?.notify(NOTIFICATION_ID, buildNotification(snapshot))
@@ -228,6 +233,8 @@ class NetWardenVpnService : VpnService() {
                     ContextReporter(this, core).also { reporter ->
                         contextReporter = reporter
                         reporter.start(activeNet, initialCapabilities)
+                        foregroundWatcher = ForegroundWatcher(this, core) { contextReporter }
+                        budgetNotifier = BudgetNotifier(this, core)
                     }
                     core.startVpn(it.detachFd())
                 }
@@ -276,57 +283,69 @@ class NetWardenVpnService : VpnService() {
         return builder.establish()
     }
 
+    // The default-network callback reports this VPN itself, so track the physical networks instead.
     private fun registerNetworkCallback(cm: ConnectivityManager) {
         if (networkCallback != null) return
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                runOnExecutor {
-                    if (!isRunning) return@runOnExecutor
-                    try {
-                        setUnderlyingNetworks(arrayOf(network))
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to set underlying network", e)
-                    }
-                    val dns = cm.getLinkProperties(network)?.dnsServers.orEmpty()
+        val physical = LinkedHashMap<Network, NetworkCapabilities>() // touched on the executor only
+        var current: Network? = null
+        fun applyBest() {
+            if (!isRunning) return
+            val best = physical.entries.firstOrNull { it.value.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+                ?: physical.entries.firstOrNull()
+            try {
+                if (best == null) {
+                    current?.let { contextReporter?.lostNetwork(it) }
+                    current = null
+                    setUnderlyingNetworks(null)
+                    return
+                }
+                if (best.key != current) {
+                    current = best.key
+                    setUnderlyingNetworks(arrayOf(best.key))
+                    val dns = cm.getLinkProperties(best.key)?.dnsServers.orEmpty()
                     (application as? NetWardenApp)?.core?.setUpstreamDns(dns.mapNotNull { it.hostAddress })
                 }
+                contextReporter?.setNetwork(best.key, best.value)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to follow the physical network", e)
             }
-
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                runOnExecutor { contextReporter?.setNetwork(network, networkCapabilities) }
+                runOnExecutor {
+                    physical[network] = networkCapabilities
+                    applyBest()
+                }
             }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 runOnExecutor {
-                    if (!isRunning) return@runOnExecutor
-                    try {
-                        setUnderlyingNetworks(arrayOf(network))
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to set underlying network", e)
+                    if (isRunning && network == current) {
+                        (application as? NetWardenApp)?.core?.setUpstreamDns(
+                            linkProperties.dnsServers.mapNotNull { it.hostAddress }
+                        )
                     }
-                    (application as? NetWardenApp)?.core?.setUpstreamDns(
-                        linkProperties.dnsServers.mapNotNull { it.hostAddress }
-                    )
                 }
             }
 
             override fun onLost(network: Network) {
                 runOnExecutor {
-                    if (!isRunning) return@runOnExecutor
-                    try {
-                        contextReporter?.lostNetwork(network)
-                        setUnderlyingNetworks(null)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to clear underlying network", e)
-                    }
+                    physical.remove(network)
+                    applyBest()
                 }
             }
         }
         networkCallback = callback
         try {
-            cm.registerDefaultNetworkCallback(callback)
+            cm.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build(),
+                callback
+            )
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to register default network callback", e)
+            Log.e(TAG, "Failed to register network callback", e)
         }
     }
 
@@ -348,6 +367,8 @@ class NetWardenVpnService : VpnService() {
     }
 
     private fun stopVpnInternal() {
+        foregroundWatcher = null
+        budgetNotifier = null
         try {
             contextReporter?.stop()
         } catch (e: Exception) {
