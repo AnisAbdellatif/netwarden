@@ -48,10 +48,8 @@
     <string name="apps_not_monitoring">Not monitoring</string>
     <string name="apps_monitoring_off_subline_idle">Start monitoring to see live traffic</string>
     <string name="apps_start_monitoring">Start monitoring</string>
-    <string name="apps_stop_monitoring">Stop monitoring</string>
     <string name="apps_no_block_rules">No block rules</string>
     <string name="apps_no_limits">No limits</string>
-    <string name="apps_applied">applied</string>
     <string name="apps_not_applied">not applied</string>
     <string name="apps_chip_applied">%1$d applied</string>
     <string name="apps_chip_not_applied">%1$d not applied</string>
@@ -60,6 +58,5 @@
     <string name="apps_usage_today_title">Usage today</string>
     <string name="apps_usage_from_stats">From Android usage stats</string>
     <string name="apps_badge_limit_paused">Limit paused</string>
-    <string name="apps_badge_block_paused">Block paused</string>
     <string name="apps_row_total">%1$s total</string>
 </resources>

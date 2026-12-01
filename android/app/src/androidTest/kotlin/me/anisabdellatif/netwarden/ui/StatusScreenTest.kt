@@ -1,11 +1,14 @@
 package me.anisabdellatif.netwarden.ui
 
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import me.anisabdellatif.netwarden.R
@@ -86,6 +89,27 @@ class StatusScreenTest {
     }
 
     @Test
+    fun vpnOffShowsOffPillAndHidesReasonText() {
+        composeTestRule.setContent {
+            StatusScreen(
+                snapshot = sampleSnapshot(limiter = Feature.Unavailable("reason x")).copy(vpnRunning = false),
+                rules = emptyList(),
+                settings = AppSettings(),
+                hasUsageAccess = false,
+                onSetBits = {},
+                onSetHideSystem = {},
+                onSetStartOnBoot = {},
+                onOpenUsageAccess = {},
+                onShowOnboarding = {},
+                onStartVpn = {}
+            )
+        }
+
+        composeTestRule.onAllNodesWithText(context.getString(R.string.status_pill_off)).assertCountEquals(3)
+        composeTestRule.onNodeWithText("reason x").assertDoesNotExist()
+    }
+
+    @Test
     fun tappingBitsRowLabelCallsOnSetBits() {
         var bitsValue: Boolean? = null
 
@@ -104,7 +128,9 @@ class StatusScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText(context.getString(R.string.settings_bits_title)).performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_bits_title))
+            .performScrollTo()
+            .performClick()
         assertEquals(true, bitsValue)
     }
 
@@ -127,7 +153,9 @@ class StatusScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText(context.getString(R.string.settings_hide_system_title)).performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_hide_system_title))
+            .performScrollTo()
+            .performClick()
         assertEquals(true, hideSystemValue)
     }
 
@@ -150,7 +178,9 @@ class StatusScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText(context.getString(R.string.settings_start_on_boot_title)).performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_start_on_boot_title))
+            .performScrollTo()
+            .performClick()
         assertEquals(true, startOnBootValue)
     }
 
@@ -173,7 +203,9 @@ class StatusScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText(context.getString(R.string.settings_usage_access_title)).performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_usage_access_title))
+            .performScrollTo()
+            .performClick()
         assertTrue(openedUsageAccess)
     }
 
@@ -196,7 +228,9 @@ class StatusScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText(context.getString(R.string.settings_how_it_works_title)).performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_how_it_works_title))
+            .performScrollTo()
+            .performClick()
         assertTrue(openedOnboarding)
     }
 }

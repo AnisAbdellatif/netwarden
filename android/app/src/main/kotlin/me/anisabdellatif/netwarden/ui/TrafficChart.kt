@@ -74,6 +74,14 @@ fun TrafficChart(
                 .height(150.dp)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val maxTextLayout = textMeasurer.measure(maxRateText, labelStyle)
+                val midTextLayout = textMeasurer.measure(midRateText, labelStyle)
+                val maxLabelWidth = maxOf(maxTextLayout.size.width, midTextLayout.size.width).toFloat()
+                val labelMargin = 8.dp.toPx()
+                val rightPadding = 4.dp.toPx()
+                val gutter = maxLabelWidth + labelMargin + rightPadding
+                val plotWidth = (size.width - gutter).coerceAtLeast(0f)
+
                 val topY = 10.dp.toPx()
                 val baselineY = size.height - 20.dp.toPx()
                 val midY = (topY + baselineY) / 2f
@@ -88,14 +96,14 @@ fun TrafficChart(
                 drawLine(
                     color = outlineVariantColor,
                     start = Offset(0f, topY),
-                    end = Offset(size.width, topY),
+                    end = Offset(plotWidth, topY),
                     strokeWidth = 1.dp.toPx(),
                     pathEffect = dashEffect
                 )
                 drawLine(
                     color = outlineVariantColor,
                     start = Offset(0f, midY),
-                    end = Offset(size.width, midY),
+                    end = Offset(plotWidth, midY),
                     strokeWidth = 1.dp.toPx(),
                     pathEffect = dashEffect
                 )
@@ -103,20 +111,18 @@ fun TrafficChart(
                 drawLine(
                     color = outlineVariantColor,
                     start = Offset(0f, baselineY),
-                    end = Offset(size.width, baselineY),
+                    end = Offset(plotWidth, baselineY),
                     strokeWidth = 1.dp.toPx()
                 )
 
-                // Right-aligned rate labels
-                val maxTextLayout = textMeasurer.measure(maxRateText, labelStyle)
+                // Right-aligned rate labels in gutter
                 drawText(
                     textLayoutResult = maxTextLayout,
-                    topLeft = Offset(size.width - maxTextLayout.size.width, topY + 2.dp.toPx())
+                    topLeft = Offset(size.width - maxTextLayout.size.width - rightPadding, topY - maxTextLayout.size.height / 2f)
                 )
-                val midTextLayout = textMeasurer.measure(midRateText, labelStyle)
                 drawText(
                     textLayoutResult = midTextLayout,
-                    topLeft = Offset(size.width - midTextLayout.size.width, midY + 2.dp.toPx())
+                    topLeft = Offset(size.width - midTextLayout.size.width - rightPadding, midY - midTextLayout.size.height / 2f)
                 )
 
                 // X labels: -N min and now
@@ -128,11 +134,11 @@ fun TrafficChart(
                 val xEndLayout = textMeasurer.measure(xEndText, labelStyle)
                 drawText(
                     textLayoutResult = xEndLayout,
-                    topLeft = Offset(size.width - xEndLayout.size.width, baselineY + 4.dp.toPx())
+                    topLeft = Offset(plotWidth - xEndLayout.size.width, baselineY + 4.dp.toPx())
                 )
 
                 if (data.isNotEmpty() && maxScale > 0f) {
-                    val step = if (count > 1) size.width / (count - 1).toFloat() else 0f
+                    val step = if (count > 1) plotWidth / (count - 1).toFloat() else 0f
                     val startIndex = count - data.size
 
                     val downPath = Path()

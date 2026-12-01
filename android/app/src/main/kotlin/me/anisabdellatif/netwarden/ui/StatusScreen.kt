@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
@@ -187,7 +188,8 @@ fun StatusScreen(
                         FeatureRow(
                             title = stringResource(R.string.status_feature_monitor_title),
                             subtitle = stringResource(R.string.status_feature_monitor_desc),
-                            feature = snapshot.monitor
+                            feature = snapshot.monitor,
+                            vpnRunning = isVpnOn
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -200,7 +202,8 @@ fun StatusScreen(
                             } else {
                                 pluralStringResource(R.plurals.status_feature_blocker_off_desc, blockRulesCount, blockRulesCount)
                             },
-                            feature = snapshot.firewall
+                            feature = snapshot.firewall,
+                            vpnRunning = isVpnOn
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -213,7 +216,8 @@ fun StatusScreen(
                             } else {
                                 pluralStringResource(R.plurals.status_feature_limiter_off_desc, limitRulesCount, limitRulesCount)
                             },
-                            feature = snapshot.limiter
+                            feature = snapshot.limiter,
+                            vpnRunning = isVpnOn
                         )
                     }
                 }
@@ -403,6 +407,7 @@ private fun FeatureRow(
     title: String,
     subtitle: String,
     feature: Feature,
+    vpnRunning: Boolean,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -422,7 +427,7 @@ private fun FeatureRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (feature is Feature.Unavailable) {
+            if (vpnRunning && feature is Feature.Unavailable) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = feature.reason,
@@ -431,16 +436,29 @@ private fun FeatureRow(
                 )
             }
         }
-        FeatureStatusPill(feature = feature)
+        FeatureStatusPill(feature = feature, vpnRunning = vpnRunning)
     }
 }
 
 @Composable
 private fun FeatureStatusPill(
     feature: Feature,
+    vpnRunning: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val (containerColor, contentColor, icon, text, borderModifier) = when (feature) {
+    val (containerColor, contentColor, icon, text, borderModifier) = if (!vpnRunning) {
+        PillStyle(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            icon = Icons.Outlined.PowerSettingsNew,
+            text = stringResource(R.string.status_pill_off),
+            borderModifier = Modifier.border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline,
+                shape = RoundedCornerShape(14.dp)
+            )
+        )
+    } else when (feature) {
         is Feature.Active -> {
             PillStyle(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,

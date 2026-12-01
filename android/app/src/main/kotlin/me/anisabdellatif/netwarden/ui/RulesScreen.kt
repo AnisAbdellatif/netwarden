@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -52,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.ui.components.AppIcon
 import me.anisabdellatif.netwarden.ui.components.BadgeTone
-import me.anisabdellatif.netwarden.ui.components.NoticeCard
 import me.anisabdellatif.netwarden.ui.components.RuleBadge
 import me.anisabdellatif.netwarden.ui.theme.NetWardenTheme
 import uniffi.netandroid.RuleRow
@@ -100,47 +101,47 @@ fun RulesScreen(
                 .padding(innerPadding)
         ) {
             // Filter chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = selectedFilter == RuleFilter.All,
-                    onClick = { selectedFilter = RuleFilter.All },
-                    label = { Text(stringResource(R.string.rules_filter_all, totalCount)) },
-                    shape = RoundedCornerShape(8.dp)
-                )
-                FilterChip(
-                    selected = selectedFilter == RuleFilter.Blocked,
-                    onClick = { selectedFilter = RuleFilter.Blocked },
-                    label = { Text(stringResource(R.string.rules_filter_blocked, blockedCount)) },
-                    shape = RoundedCornerShape(8.dp)
-                )
-                FilterChip(
-                    selected = selectedFilter == RuleFilter.Limited,
-                    onClick = { selectedFilter = RuleFilter.Limited },
-                    label = { Text(stringResource(R.string.rules_filter_limited, limitedCount)) },
-                    shape = RoundedCornerShape(8.dp)
-                )
+            if (rules.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedFilter == RuleFilter.All,
+                        onClick = { selectedFilter = RuleFilter.All },
+                        label = { Text(stringResource(R.string.rules_filter_all, totalCount)) },
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    FilterChip(
+                        selected = selectedFilter == RuleFilter.Blocked,
+                        onClick = { selectedFilter = RuleFilter.Blocked },
+                        label = { Text(stringResource(R.string.rules_filter_blocked, blockedCount)) },
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    FilterChip(
+                        selected = selectedFilter == RuleFilter.Limited,
+                        onClick = { selectedFilter = RuleFilter.Limited },
+                        label = { Text(stringResource(R.string.rules_filter_limited, limitedCount)) },
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                }
             }
 
             // Banners when blocker/limiter are off and relevant rules exist
             if (!limiterOn && limitedCount > 0) {
-                NoticeCard(
+                RulesBanner(
                     text = pluralStringResource(R.plurals.rules_banner_limiter_off, limitedCount, limitedCount),
                     icon = Icons.Outlined.Speed,
-                    actionLabel = stringResource(R.string.rules_banner_turn_on),
                     onAction = { onSetLimiterOn(true) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
             if (!blockerOn && blockedCount > 0) {
-                NoticeCard(
+                RulesBanner(
                     text = pluralStringResource(R.plurals.rules_banner_blocker_off, blockedCount, blockedCount),
                     icon = Icons.Outlined.Block,
-                    actionLabel = stringResource(R.string.rules_banner_turn_on),
                     onAction = { onSetBlockerOn(true) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
@@ -307,6 +308,47 @@ fun RulesScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun RulesBanner(
+    text: String,
+    icon: ImageVector,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onAction) {
+                Text(
+                    text = stringResource(R.string.rules_banner_turn_on),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
 }
 

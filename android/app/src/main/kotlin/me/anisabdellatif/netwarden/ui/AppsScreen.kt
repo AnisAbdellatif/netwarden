@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -184,6 +186,10 @@ fun AppsScreen(
             )
         }
     } else {
+        val focusManager = LocalFocusManager.current
+        LaunchedEffect(Unit) {
+            focusManager.clearFocus()
+        }
         AppsContent(
             snapshot = snapshot,
             rules = rules,
@@ -205,7 +211,9 @@ fun AppsScreen(
             onStopVpn = onStopVpn,
             onSetBlockerOn = onSetBlockerOn,
             onSetLimiterOn = onSetLimiterOn,
-            modifier = modifier.fillMaxSize()
+            modifier = modifier
+                .fillMaxSize()
+                .statusBarsPadding()
         )
     }
 }
@@ -433,10 +441,18 @@ private fun HeroCardOn(
     onSetLimiterOn: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val blockCount = remember(rules) { rules.count { it.blocked } }
     val limitCount = remember(rules) { rules.count { it.limitDown != null || it.limitUp != null } }
     val onlineCount = remember(snapshot?.apps) { snapshot?.apps?.count { it.connections > 0u } ?: 0 }
+
+    val noBlockRulesStr = stringResource(R.string.apps_no_block_rules)
+    val blockRulesAppliedStr = pluralStringResource(R.plurals.apps_block_rules_applied, blockCount, blockCount)
+    val blockRulesStr = pluralStringResource(R.plurals.apps_block_rules, blockCount, blockCount)
+    val notAppliedStr = stringResource(R.string.apps_not_applied)
+
+    val noLimitsStr = stringResource(R.string.apps_no_limits)
+    val limitsAppliedStr = pluralStringResource(R.plurals.apps_limits_applied, limitCount, limitCount)
+    val limitsSavedStr = pluralStringResource(R.plurals.apps_limits_saved, limitCount, limitCount)
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -518,27 +534,16 @@ private fun HeroCardOn(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
-                        val blockerSubtitle = remember(blockCount, snapshot?.blockerOn) {
+                        val blockerSubtitle = remember(blockCount, snapshot?.blockerOn, noBlockRulesStr, blockRulesAppliedStr, blockRulesStr, notAppliedStr) {
                             if (blockCount == 0) {
-                                AnnotatedString(context.getString(R.string.apps_no_block_rules))
+                                AnnotatedString(noBlockRulesStr)
                             } else if (snapshot?.blockerOn == true) {
-                                AnnotatedString(
-                                    context.resources.getQuantityString(
-                                        R.plurals.apps_block_rules_applied,
-                                        blockCount,
-                                        blockCount
-                                    )
-                                )
+                                AnnotatedString(blockRulesAppliedStr)
                             } else {
-                                val countPart = context.resources.getQuantityString(
-                                    R.plurals.apps_block_rules,
-                                    blockCount,
-                                    blockCount
-                                )
                                 buildAnnotatedString {
-                                    append("$countPart · ")
+                                    append("$blockRulesStr · ")
                                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                        append(context.getString(R.string.apps_not_applied))
+                                        append(notAppliedStr)
                                     }
                                 }
                             }
@@ -557,27 +562,16 @@ private fun HeroCardOn(
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
 
-                        val limiterSubtitle = remember(limitCount, snapshot?.limiterOn) {
+                        val limiterSubtitle = remember(limitCount, snapshot?.limiterOn, noLimitsStr, limitsAppliedStr, limitsSavedStr, notAppliedStr) {
                             if (limitCount == 0) {
-                                AnnotatedString(context.getString(R.string.apps_no_limits))
+                                AnnotatedString(noLimitsStr)
                             } else if (snapshot?.limiterOn == true) {
-                                AnnotatedString(
-                                    context.resources.getQuantityString(
-                                        R.plurals.apps_limits_applied,
-                                        limitCount,
-                                        limitCount
-                                    )
-                                )
+                                AnnotatedString(limitsAppliedStr)
                             } else {
-                                val countPart = context.resources.getQuantityString(
-                                    R.plurals.apps_limits_saved,
-                                    limitCount,
-                                    limitCount
-                                )
                                 buildAnnotatedString {
-                                    append("$countPart · ")
+                                    append("$limitsSavedStr · ")
                                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                        append(context.getString(R.string.apps_not_applied))
+                                        append(notAppliedStr)
                                     }
                                 }
                             }
