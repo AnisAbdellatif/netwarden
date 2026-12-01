@@ -42,6 +42,22 @@ class DomainsViewModel(private val core: NetCore) : ViewModel() {
     }
 
     suspend fun recentHosts(key: String) = withContext(Dispatchers.IO) { core.recentHosts(key) }
+    suspend fun exportConfig(): String = withContext(Dispatchers.IO) { core.exportConfig() }
+
+    /** Replaces all rules, then re-downloads the enabled host lists (backups hold URLs only). */
+    suspend fun importConfig(json: String): Boolean {
+        try {
+            withContext(Dispatchers.IO) { core.importConfig(json) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
+        reload()
+        state.value.lists.filter { it.enabled }.forEach { download(it.url, it.name) }
+        return true
+    }
+
     suspend fun dnsStats() = withContext(Dispatchers.IO) { core.dnsStats() }
 
     private fun change(@StringRes error: Int = R.string.domains_save_failed, action: () -> Unit) {

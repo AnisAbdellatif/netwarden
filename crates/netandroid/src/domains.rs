@@ -38,13 +38,13 @@ pub struct DnsStats {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct DomainStore {
-    rules: Vec<DomainRule>,
-    lists: Vec<HostList>,
+    pub(crate) rules: Vec<DomainRule>,
+    pub(crate) lists: Vec<HostList>,
     #[serde(skip)]
-    dir: PathBuf,
+    pub(crate) dir: PathBuf,
 }
 
-fn normalize(pattern: &str) -> Option<String> {
+pub(crate) fn normalize(pattern: &str) -> Option<String> {
     let host = pattern.trim();
     let host = host
         .strip_prefix("*.")
@@ -128,7 +128,7 @@ impl DomainStore {
         }
     }
 
-    fn save_into(self, current: &mut Self) -> Result<(), CoreError> {
+    pub(crate) fn save_into(self, current: &mut Self) -> Result<(), CoreError> {
         let bytes = serde_json::to_vec_pretty(&self).map_err(message)?;
         atomic_write(&self.dir.join("domains.json"), &bytes).map_err(message)?;
         self.apply();
@@ -138,7 +138,7 @@ impl DomainStore {
 }
 
 impl NetCore {
-    fn domains(&self) -> std::sync::MutexGuard<'_, DomainStore> {
+    pub(crate) fn domains(&self) -> std::sync::MutexGuard<'_, DomainStore> {
         self.domains.lock().unwrap_or_else(|e| e.into_inner())
     }
 }

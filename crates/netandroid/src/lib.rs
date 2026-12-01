@@ -1,5 +1,6 @@
 uniffi::setup_scaffolding!();
 
+mod backup;
 mod conditions;
 
 use conditions::CondStore;

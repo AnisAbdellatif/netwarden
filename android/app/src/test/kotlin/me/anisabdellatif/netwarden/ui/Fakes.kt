@@ -60,6 +60,12 @@ class FakeNetCore(
     override fun setHostList(url: String, name: String, domains: List<String>) = Unit
     override fun setHostListEnabled(url: String, enabled: Boolean) = Unit
     override fun setUpstreamDns(servers: List<String>) = Unit
+    var exported = ""
+    override fun exportConfig(): String = exported
+    val importCalls = mutableListOf<String>()
+    override fun importConfig(json: String) {
+        importCalls.add(json)
+    }
 
     override fun snapshot(): Snapshot = currentSnapshot
 
@@ -181,6 +187,10 @@ class FakeSettings(
 
     override fun setStartOnBoot(start: Boolean) {
         _settings.update { it.copy(startOnBoot = start) }
+    }
+
+    override fun setNewAppAlert(on: Boolean) {
+        _settings.update { it.copy(newAppAlert = on) }
     }
 }
 

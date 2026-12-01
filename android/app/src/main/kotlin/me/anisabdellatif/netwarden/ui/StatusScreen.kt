@@ -6,6 +6,8 @@ import android.os.Build
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import java.util.Date
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -38,11 +41,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,10 +96,14 @@ fun StatusScreen(
     modifier: Modifier = Modifier,
     vpnStartedAt: Long? = null,
     lastErrorAt: Long? = null,
- lastErrorText: String? = null
+ lastErrorText: String? = null,
+    domains: DomainsViewModel? = null,
+    onSetNewAppAlert: (Boolean) -> Unit = {}
 ) {
+    val snackbar = remember { SnackbarHostState() }
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.status_title)) }
@@ -117,6 +136,53 @@ fun StatusScreen(
                 } catch (_: Exception) {
                     unknownVersion
                 }
+            }
+
+            val scope = rememberCoroutineScope()
+            var pendingRestore by remember { mutableStateOf<Uri?>(null) }
+            val backupDone = stringResource(R.string.backup_done)
+            val backupFailed = stringResource(R.string.backup_failed)
+            val restoreDone = stringResource(R.string.restore_done)
+            val restoreFailed = stringResource(R.string.restore_failed)
+            val backupLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri != null && domains != null) scope.launch {
+                    val ok = runCatching {
+                        val json = domains.exportConfig()
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
+                        }
+                    }.isSuccess
+                    snackbar.showSnackbar(if (ok) backupDone else backupFailed)
+                }
+            }
+            val restoreLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri -> pendingRestore = uri }
+            pendingRestore?.let { uri ->
+                AlertDialog(
+                    onDismissRequest = { pendingRestore = null },
+                    title = { Text(stringResource(R.string.restore_confirm_title)) },
+                    text = { Text(stringResource(R.string.restore_confirm_text)) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            pendingRestore = null
+                            scope.launch {
+                                val ok = runCatching {
+                                    val json = withContext(Dispatchers.IO) {
+                                        context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+                                    }
+                                    domains?.importConfig(json) == true
+                                }.getOrDefault(false)
+                                snackbar.showSnackbar(if (ok) restoreDone else restoreFailed)
+                            }
+                        }) { Text(stringResource(R.string.restore_confirm_action)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingRestore = null }) { Text(stringResource(R.string.action_cancel)) }
+                    }
+                )
             }
 
             val blockRulesCount = rules.count { it.blocked }
@@ -363,6 +429,9 @@ fun StatusScreen(
                     }
                 }
 
+                SectionHeader(text = stringResource(R.string.history_title))
+                UsageHistoryCard(key = null, modifier = Modifier.padding(horizontal = 16.dp))
+
                 // Settings section
                 SectionHeader(text = stringResource(R.string.status_section_settings))
                 Surface(
@@ -403,6 +472,16 @@ fun StatusScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
+                        ToggleRow(
+                            title = stringResource(R.string.settings_new_app_alert_title),
+                            subtitle = stringResource(R.string.settings_new_app_alert_desc),
+                            checked = settings.newAppAlert,
+                            onCheckedChange = onSetNewAppAlert
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
                         LinkRow(
                             title = stringResource(R.string.settings_usage_access_title),
                             subtitle = if (hasUsageAccess) {
@@ -411,6 +490,28 @@ fun StatusScreen(
                                 stringResource(R.string.settings_usage_access_not_granted_desc)
                             },
                             onClick = onOpenUsageAccess
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        LinkRow(
+                            title = stringResource(R.string.settings_backup_title),
+                            subtitle = stringResource(R.string.settings_backup_desc),
+                            onClick = { backupLauncher.launch("netwarden-rules-${LocalDate.now()}.json") }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        LinkRow(
+                            title = stringResource(R.string.settings_restore_title),
+                            subtitle = stringResource(R.string.settings_restore_desc),
+                            onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),

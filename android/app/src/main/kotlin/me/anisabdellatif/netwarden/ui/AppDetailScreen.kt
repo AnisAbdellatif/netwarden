@@ -278,6 +278,7 @@ fun AppDetailScreen(
                                 rangeMinutes = rangeMinutes,
                                 onRangeChange = { rangeMinutes = it }
                             )
+                            UsageHistoryCard(key = key)
                             ConnectionsSection(connections = connections)
                             domains?.let { AppDomainsSection(key, it) }
                         }
@@ -378,6 +379,7 @@ fun AppDetailScreen(
                         rangeMinutes = rangeMinutes,
                         onRangeChange = { rangeMinutes = it }
                     )
+                    UsageHistoryCard(key = key, modifier = Modifier.padding(top = 16.dp))
 
                     Spacer(modifier = Modifier.height(16.dp))
 

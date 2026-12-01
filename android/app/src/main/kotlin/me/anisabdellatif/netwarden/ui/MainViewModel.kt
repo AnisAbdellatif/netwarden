@@ -222,6 +222,10 @@ class MainViewModel(
         settings.setOnboarded(done)
     }
 
+    fun setNewAppAlert(on: Boolean) {
+        settings.setNewAppAlert(on)
+    }
+
     fun setStartOnBoot(start: Boolean) {
         settings.setStartOnBoot(start)
     }

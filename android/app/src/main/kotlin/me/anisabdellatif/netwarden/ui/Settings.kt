@@ -12,7 +12,8 @@ data class AppSettings(
     val bits: Boolean = false,
     val hideSystem: Boolean = false,
     val onboarded: Boolean = false,
-    val startOnBoot: Boolean = true
+    val startOnBoot: Boolean = true,
+    val newAppAlert: Boolean = true
 )
 
 interface SettingsRepository {
@@ -21,6 +22,7 @@ interface SettingsRepository {
     fun setHideSystem(hide: Boolean)
     fun setOnboarded(done: Boolean)
     fun setStartOnBoot(start: Boolean)
+    fun setNewAppAlert(on: Boolean)
 }
 
 class SettingsStore(context: Context) : SettingsRepository {
@@ -31,7 +33,8 @@ class SettingsStore(context: Context) : SettingsRepository {
             bits = prefs.getBoolean(KEY_BITS, false),
             hideSystem = prefs.getBoolean(KEY_HIDE_SYSTEM, false),
             onboarded = prefs.getBoolean(KEY_ONBOARDED, false),
-            startOnBoot = prefs.getBoolean(KEY_START_ON_BOOT, true)
+            startOnBoot = prefs.getBoolean(KEY_START_ON_BOOT, true),
+            newAppAlert = prefs.getBoolean(KEY_NEW_APP_ALERT, true)
         )
     )
     override val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -61,10 +64,16 @@ class SettingsStore(context: Context) : SettingsRepository {
         _settings.update { it.copy(startOnBoot = start) }
     }
 
+    override fun setNewAppAlert(on: Boolean) {
+        prefs.edit { putBoolean(KEY_NEW_APP_ALERT, on) }
+        _settings.update { it.copy(newAppAlert = on) }
+    }
+
     private companion object {
         const val KEY_BITS = "bits"
         const val KEY_HIDE_SYSTEM = "hide_system"
         const val KEY_ONBOARDED = "onboarded"
         const val KEY_START_ON_BOOT = "start_on_boot"
+        const val KEY_NEW_APP_ALERT = "new_app_alert"
     }
 }

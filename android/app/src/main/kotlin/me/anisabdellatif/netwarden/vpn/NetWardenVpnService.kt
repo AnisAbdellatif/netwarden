@@ -16,6 +16,7 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.service.quicksettings.TileService
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -23,7 +24,9 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import me.anisabdellatif.netwarden.NetWardenApp
 import me.anisabdellatif.netwarden.R
+import me.anisabdellatif.netwarden.alerts.NewAppWatcher
 import me.anisabdellatif.netwarden.tile.VpnTileService
+import me.anisabdellatif.netwarden.widget.StatusWidget
 import me.anisabdellatif.netwarden.ui.MainActivity
 import uniffi.netandroid.Snapshot
 import uniffi.netandroid.formatRate
@@ -39,6 +42,8 @@ class NetWardenVpnService : VpnService() {
     private var isRunning = false
     private var contextReporter: ContextReporter? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var newAppWatcher: NewAppWatcher? = null
+    private var lastWidgetAt = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
@@ -107,6 +112,7 @@ class NetWardenVpnService : VpnService() {
         executor.scheduleWithFixedDelay({
             try {
                 if (!isRunning) return@scheduleWithFixedDelay
+                updateWidgetAndWatchNewApps()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 ) {
@@ -120,6 +126,22 @@ class NetWardenVpnService : VpnService() {
                 Log.d(TAG, "Notification rate update failed", e)
             }
         }, 2, 2, TimeUnit.SECONDS)
+    }
+
+    private fun updateWidgetAndWatchNewApps() {
+        val app = application as? NetWardenApp ?: return
+        val widgets = StatusWidget.hasWidgets(this)
+        val now = SystemClock.elapsedRealtime()
+        val widgetDue = widgets && now - lastWidgetAt >= WIDGET_INTERVAL_MS
+        val alert = app.settings.settings.value.newAppAlert
+        // The watcher always runs so apps seen while alerts are off are not announced later.
+        val snapshot = app.core.snapshot()
+        if (widgetDue) {
+            lastWidgetAt = now
+            StatusWidget.update(this, true, snapshot.rateDown)
+        }
+        val watcher = newAppWatcher ?: NewAppWatcher(this).also { newAppWatcher = it }
+        watcher.check(snapshot.apps, alert)
     }
 
     private fun stopNotificationUpdates() {
@@ -238,6 +260,7 @@ class NetWardenVpnService : VpnService() {
                 (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(REVOKED_NOTIFICATION_ID)
                 startNotificationUpdates()
                 requestTileStateUpdate()
+                StatusWidget.update(this@NetWardenVpnService, true, 0.0)
                 if (activeNet != null) {
                     try {
                         setUnderlyingNetworks(arrayOf(activeNet))
@@ -360,6 +383,7 @@ class NetWardenVpnService : VpnService() {
         checkAndRecordError()
         if (!isRunning) {
             requestTileStateUpdate()
+            StatusWidget.update(this, false, 0.0)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
@@ -387,6 +411,7 @@ class NetWardenVpnService : VpnService() {
             Log.w(TAG, "Failed to clear underlying networks", e)
         }
         requestTileStateUpdate()
+        StatusWidget.update(this, false, 0.0)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -432,6 +457,7 @@ class NetWardenVpnService : VpnService() {
         const val ACTION_START = "me.anisabdellatif.netwarden.vpn.START"
         const val ACTION_STOP = "me.anisabdellatif.netwarden.vpn.STOP"
         private const val NOTIFICATION_ID = 1
+        private const val WIDGET_INTERVAL_MS = 5_000L
         private const val REVOKED_NOTIFICATION_ID = 2
         private const val REVOKED_ACTION_RESTART_REQUEST_CODE = 3
 

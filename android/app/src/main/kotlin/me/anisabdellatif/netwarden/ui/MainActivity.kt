@@ -119,6 +119,7 @@ private val NavDestinations = listOf(
 class MainActivity : ComponentActivity() {
 
     private val startVpnTrigger = MutableStateFlow(false)
+    private val openAppKey = MutableStateFlow<String?>(null)
 
     @OptIn(ExperimentalMaterial3AdaptiveApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -271,6 +272,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val pendingOpenApp by openAppKey.collectAsStateWithLifecycle()
+                LaunchedEffect(pendingOpenApp, uiState.settings.onboarded) {
+                    val key = pendingOpenApp ?: return@LaunchedEffect
+                    if (!uiState.settings.onboarded) return@LaunchedEffect
+                    openAppKey.value = null
+                    backStack.clear()
+                    backStack.add(AppsRoute)
+                    navigateToDetail(key)
+                }
+
                 val navContent: @Composable () -> Unit = {
                     NavDisplay(
                         backStack = backStack,
@@ -378,6 +389,8 @@ class MainActivity : ComponentActivity() {
                                     onSetBits = { viewModel.setBits(it) },
                                     onSetHideSystem = { viewModel.setHideSystem(it) },
                                     onSetStartOnBoot = { viewModel.setStartOnBoot(it) },
+                                    onSetNewAppAlert = { viewModel.setNewAppAlert(it) },
+                                    domains = domains,
                                     onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
                                     onShowOnboarding = { backStack.add(OnboardingRoute) },
                                     onStartVpn = { onStartVpn() }
@@ -496,6 +509,10 @@ class MainActivity : ComponentActivity() {
             intent.action = null
             startVpnTrigger.value = true
         }
+        intent?.getStringExtra(EXTRA_OPEN_APP)?.let {
+            intent.removeExtra(EXTRA_OPEN_APP)
+            openAppKey.value = it
+        }
     }
 
     override fun onStop() {
@@ -505,6 +522,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_START_VPN = "me.anisabdellatif.netwarden.action.START_VPN"
+        const val EXTRA_OPEN_APP = "open_app"
     }
 }
 
