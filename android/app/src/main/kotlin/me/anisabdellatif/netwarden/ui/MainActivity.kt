@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -327,6 +328,7 @@ class MainActivity : ComponentActivity() {
 
                 if (isCompact) {
                     Scaffold(
+                        contentWindowInsets = WindowInsets(0),
                         bottomBar = {
                             if (showNav) {
                                 NavigationBar {
@@ -370,7 +372,7 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(bottom = innerPadding.calculateBottomPadding())
+                                .padding(innerPadding)
                                 .consumeWindowInsets(innerPadding)
                         ) {
                             navContent()
