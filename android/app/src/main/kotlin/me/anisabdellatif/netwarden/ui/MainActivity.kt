@@ -284,7 +284,10 @@ class MainActivity : ComponentActivity() {
                                     onBack = { backStack.removeLastOrNull() },
                                     onSetBlocked = { viewModel.setBlocked(route.key, it) },
                                     onSetLimit = { dir, limit -> viewModel.setLimit(route.key, dir, limit) },
-                                    onResetTotals = { viewModel.resetTotals(route.key) }
+                                    onResetTotals = { viewModel.resetTotals(route.key) },
+                                    onSetBlockerOn = { viewModel.setBlockerOn(it) },
+                                    onSetLimiterOn = { viewModel.setLimiterOn(it) },
+                                    showBack = isCompact
                                 )
                             }
                             entry<RulesRoute>(
