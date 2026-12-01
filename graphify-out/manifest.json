@@ -1,15 +1,15 @@
 {
   ".github/workflows/build.yml": {
-    "mtime": 1796127906.2879717,
-    "seen": 1796133393.409569,
-    "ast_hash": "32ea8df29c01042163c36c8950f53215",
-    "semantic_hash": "32ea8df29c01042163c36c8950f53215"
+    "mtime": 1796134358.4260633,
+    "seen": 1796134363.72652,
+    "ast_hash": "46b8458af80d9775c02346a44e4343b6",
+    "semantic_hash": ""
   },
   "Cargo.toml": {
-    "mtime": 1796127863.4033475,
-    "seen": 1796133393.4095721,
-    "ast_hash": "3b621c2c5506b06bdeef6a7de0d14878",
-    "semantic_hash": "3b621c2c5506b06bdeef6a7de0d14878"
+    "mtime": 1796134358.4290607,
+    "seen": 1796134363.726523,
+    "ast_hash": "96101de537e5d95990e1a0ceadbd2a3c",
+    "semantic_hash": ""
   },
   "build.rs": {
     "mtime": 1796127863.4053679,
@@ -54,10 +54,10 @@
     "semantic_hash": "fbb678e9f216482f7061b9886e375224"
   },
   "crates/netcore/src/engine.rs": {
-    "mtime": 1796127863.4067008,
-    "seen": 1796133393.409578,
-    "ast_hash": "4d957c6696cdd0c03a0015b412a41f41",
-    "semantic_hash": "4d957c6696cdd0c03a0015b412a41f41"
+    "mtime": 1796134358.4961693,
+    "seen": 1796134363.726576,
+    "ast_hash": "b9d53d827013e0bffa1a0fb10f19275a",
+    "semantic_hash": ""
   },
   "crates/netcore/src/fsuser.rs": {
     "mtime": 1796127863.4069746,
@@ -66,10 +66,10 @@
     "semantic_hash": "0fd1067fefa2c4b3ded7e43f7d31977f"
   },
   "crates/netcore/src/lib.rs": {
-    "mtime": 1796127863.4072158,
-    "seen": 1796133393.409579,
-    "ast_hash": "58fbb7ce6432974a9e2d3e021839e712",
-    "semantic_hash": "58fbb7ce6432974a9e2d3e021839e712"
+    "mtime": 1796134358.49652,
+    "seen": 1796134363.726578,
+    "ast_hash": "4032d07d4f2735b613765133d88f067f",
+    "semantic_hash": ""
   },
   "crates/netcore/src/meter.rs": {
     "mtime": 1796127863.4073017,
@@ -84,10 +84,10 @@
     "semantic_hash": "657b4b9f9731da9c6635746a01c0106e"
   },
   "crates/netcore/src/rules.rs": {
-    "mtime": 1796127863.4076703,
-    "seen": 1796133393.40958,
-    "ast_hash": "c5c7a66eb22cf9607c088510b92110e7",
-    "semantic_hash": "c5c7a66eb22cf9607c088510b92110e7"
+    "mtime": 1796134358.4967418,
+    "seen": 1796134363.72658,
+    "ast_hash": "385854c214c752f23628a534ebc0edea",
+    "semantic_hash": ""
   },
   "crates/netcore/src/shaper.rs": {
     "mtime": 1796127863.4077451,
@@ -108,16 +108,16 @@
     "semantic_hash": "8120d85339adf5661ff4637e375f093f"
   },
   "crates/netplatform/Cargo.toml": {
-    "mtime": 1796127863.4081538,
-    "seen": 1796133393.4095821,
-    "ast_hash": "075c654825649c5b69e5b01219893913",
-    "semantic_hash": "075c654825649c5b69e5b01219893913"
+    "mtime": 1796134358.49696,
+    "seen": 1796134363.726582,
+    "ast_hash": "b84454c75796b6592e458d3712cc3868",
+    "semantic_hash": ""
   },
   "crates/netplatform/src/lib.rs": {
-    "mtime": 1796127906.2898552,
-    "seen": 1796133393.4095821,
-    "ast_hash": "e72b7d056a0b11bd782df96340fa3746",
-    "semantic_hash": "e72b7d056a0b11bd782df96340fa3746"
+    "mtime": 1796134358.4984543,
+    "seen": 1796134363.7265868,
+    "ast_hash": "c1c84dd436eb27431372691a63ec1cdc",
+    "semantic_hash": ""
   },
   "crates/netplatform/src/linux/apps.rs": {
     "mtime": 1796127863.4085407,
@@ -450,10 +450,10 @@
     "semantic_hash": "7f8639d9ea2c5f104029b8a47118c5bd"
   },
   "README.md": {
-    "mtime": 1796127906.28862,
-    "seen": 1796133393.4096088,
-    "ast_hash": "a01d4aacbcf195047d7c243a18af39cd",
-    "semantic_hash": "a01d4aacbcf195047d7c243a18af39cd"
+    "mtime": 1796134358.429366,
+    "seen": 1796134363.726629,
+    "ast_hash": "f9e22ea80555025c8d7f13f88c94a1f2",
+    "semantic_hash": ""
   },
   "backlog/README.md": {
     "mtime": 1796127906.2890081,
@@ -508,5 +508,941 @@
     "seen": 1796133393.409614,
     "ast_hash": "20735317f060c68b3c5129973c91acbf",
     "semantic_hash": "20735317f060c68b3c5129973c91acbf"
+  },
+  "android/app/build.gradle.kts": {
+    "mtime": 1796134358.430276,
+    "seen": 1796134363.7265248,
+    "ast_hash": "f66a54ae56800b7ae42c0c884b81e792",
+    "semantic_hash": ""
+  },
+  "android/app/src/androidTest/kotlin/me/anisabdellatif/netwarden/ui/AppDetailScreenTest.kt": {
+    "mtime": 1796134358.4308388,
+    "seen": 1796134363.726526,
+    "ast_hash": "fd91e17966273ebbf08a43ee5b689553",
+    "semantic_hash": ""
+  },
+  "android/app/src/androidTest/kotlin/me/anisabdellatif/netwarden/ui/AppsScreenTest.kt": {
+    "mtime": 1796134358.431011,
+    "seen": 1796134363.726527,
+    "ast_hash": "32ef890b8baa4e446dc1dacaefea828b",
+    "semantic_hash": ""
+  },
+  "android/app/src/androidTest/kotlin/me/anisabdellatif/netwarden/ui/OnboardingScreenTest.kt": {
+    "mtime": 1796134358.4311337,
+    "seen": 1796134363.726527,
+    "ast_hash": "b27327264ca7c9b81b26a686cba557df",
+    "semantic_hash": ""
+  },
+  "android/app/src/androidTest/kotlin/me/anisabdellatif/netwarden/ui/RulesScreenTest.kt": {
+    "mtime": 1796134358.4312913,
+    "seen": 1796134363.726528,
+    "ast_hash": "7ce5aabff2420e163b7f6e431f0d8705",
+    "semantic_hash": ""
+  },
+  "android/app/src/androidTest/kotlin/me/anisabdellatif/netwarden/ui/StatusScreenTest.kt": {
+    "mtime": 1796134358.4314554,
+    "seen": 1796134363.726528,
+    "ast_hash": "eb5cd263ad93418f360f902e62697253",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/AndroidShim.kt": {
+    "mtime": 1796134358.4319293,
+    "seen": 1796134363.7265291,
+    "ast_hash": "51f613eddfda3be100db6eab62c3bba7",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/NetWardenApp.kt": {
+    "mtime": 1796134358.4320467,
+    "seen": 1796134363.7265291,
+    "ast_hash": "58e599ae997258c3a7e25bd3466f16f1",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/alerts/AlertActionReceiver.kt": {
+    "mtime": 1796134358.4322543,
+    "seen": 1796134363.72653,
+    "ast_hash": "12387de8de0087a6bef6fbb5bfa8968a",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/alerts/NewAppWatcher.kt": {
+    "mtime": 1796134358.432371,
+    "seen": 1796134363.72653,
+    "ast_hash": "14bab0bf7efca7c11dd37b25c2e6403c",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/boot/BootReceiver.kt": {
+    "mtime": 1796134358.432525,
+    "seen": 1796134363.726531,
+    "ast_hash": "f645f2f3d9a27c02e8c19ef5acce51cb",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/rules/HostListDownloader.kt": {
+    "mtime": 1796134358.4327042,
+    "seen": 1796134363.726531,
+    "ast_hash": "189f7a6a77b7bd4fb04a8c8ae299c238",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/stats/UsageStatsReader.kt": {
+    "mtime": 1796134358.4328914,
+    "seen": 1796134363.726532,
+    "ast_hash": "c458607e6169f06742f5f350186abd95",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/tile/VpnTileService.kt": {
+    "mtime": 1796134358.4330916,
+    "seen": 1796134363.726532,
+    "ast_hash": "2591e0fcec21aaa35f946b3cfa6b8a12",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/AddConditionSheet.kt": {
+    "mtime": 1796134358.4333138,
+    "seen": 1796134363.7265332,
+    "ast_hash": "cb096ed2b1c9a5f8e7099654b3372576",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/AppDetailScreen.kt": {
+    "mtime": 1796134358.433529,
+    "seen": 1796134363.7265332,
+    "ast_hash": "1f6adb12d891586f39634f7c8392e2e0",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/AppDomainsSection.kt": {
+    "mtime": 1796134358.4336483,
+    "seen": 1796134363.726534,
+    "ast_hash": "a84cd9694da91d2bdf27542987a47cc7",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/AppsScreen.kt": {
+    "mtime": 1796134358.4338489,
+    "seen": 1796134363.726534,
+    "ast_hash": "a9dc86c617a16be635341ed264500efc",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/ConditionsSection.kt": {
+    "mtime": 1796134358.433996,
+    "seen": 1796134363.7265348,
+    "ast_hash": "86b1f45f07bd1bb636ef3ee701106dca",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/ConditionsText.kt": {
+    "mtime": 1796134358.4341435,
+    "seen": 1796134363.726536,
+    "ast_hash": "4e80d470cac4beaf813193e064e01212",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/ConditionsViewModel.kt": {
+    "mtime": 1796134358.4342716,
+    "seen": 1796134363.726536,
+    "ast_hash": "410e096ee0a3a588db3ac11250593ac3",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/DeviceInfo.kt": {
+    "mtime": 1796134358.434467,
+    "seen": 1796134363.726537,
+    "ast_hash": "f656698f57c191c2098f66ac5ad14dcc",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/DomainsRulesSection.kt": {
+    "mtime": 1796134358.4346085,
+    "seen": 1796134363.726537,
+    "ast_hash": "08fbd367a740a9ef0d5b562590d041e6",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/DomainsViewModel.kt": {
+    "mtime": 1796134358.4347236,
+    "seen": 1796134363.726538,
+    "ast_hash": "270d90086994fd49dadbaff2cd26f4a2",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/MainActivity.kt": {
+    "mtime": 1796134358.4349089,
+    "seen": 1796134363.726538,
+    "ast_hash": "283b5b02a7f4a99fdc50f7a79f2e766b",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/MainViewModel.kt": {
+    "mtime": 1796134358.4351082,
+    "seen": 1796134363.726539,
+    "ast_hash": "6669a8e073c5f94ab10fe379aaeb77d6",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/OnboardingScreen.kt": {
+    "mtime": 1796134358.4352734,
+    "seen": 1796134363.726539,
+    "ast_hash": "151093e4d64e8ef432fbb90ae17c00be",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/RulesScreen.kt": {
+    "mtime": 1796134358.4354527,
+    "seen": 1796134363.72654,
+    "ast_hash": "b49778b901b76f971e4b6abd38c4b555",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/Settings.kt": {
+    "mtime": 1796134358.4356158,
+    "seen": 1796134363.72654,
+    "ast_hash": "3e6d5aa7a84af87d2313a79d32058238",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/StatusScreen.kt": {
+    "mtime": 1796134358.4358084,
+    "seen": 1796134363.726541,
+    "ast_hash": "cf837691ad79fd863732724bb7fdb0e6",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/TrafficChart.kt": {
+    "mtime": 1796134358.4359705,
+    "seen": 1796134363.726541,
+    "ast_hash": "d29180b71e0c874a72b71e0ff121f9de",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/UsageHistoryCard.kt": {
+    "mtime": 1796134358.436143,
+    "seen": 1796134363.726542,
+    "ast_hash": "5a15d20227ab7b4d7a37ef6d954588ab",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/components/Components.kt": {
+    "mtime": 1796134358.4363358,
+    "seen": 1796134363.726542,
+    "ast_hash": "f47c70fa48eff71ae85c57d46b38533b",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/ui/theme/Theme.kt": {
+    "mtime": 1796134358.436526,
+    "seen": 1796134363.7265432,
+    "ast_hash": "1b6db7753eff46e160c35f93a111ad11",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/vpn/BudgetNotifier.kt": {
+    "mtime": 1796134358.4367251,
+    "seen": 1796134363.7265432,
+    "ast_hash": "0726d3c2a5e05d04f23933a27f5ed22e",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/vpn/ContextReporter.kt": {
+    "mtime": 1796134358.4368875,
+    "seen": 1796134363.726544,
+    "ast_hash": "e216728a8b050a89b91fb73ed9ccccaa",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/vpn/ForegroundWatcher.kt": {
+    "mtime": 1796134358.4369998,
+    "seen": 1796134363.726544,
+    "ast_hash": "deec5b634fda931a1d207a4038f05106",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/vpn/NetWardenVpnService.kt": {
+    "mtime": 1796134358.4371762,
+    "seen": 1796134363.7265449,
+    "ast_hash": "49afee26269bc0896785a2264ceede3c",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/vpn/VpnPrefs.kt": {
+    "mtime": 1796134358.437315,
+    "seen": 1796134363.7265449,
+    "ast_hash": "f885af3669814fe3603fc4b742642a91",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/me/anisabdellatif/netwarden/widget/StatusWidget.kt": {
+    "mtime": 1796134358.4375014,
+    "seen": 1796134363.7265458,
+    "ast_hash": "aa6d89c1f14473a6a715c23f2750e1de",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/me/anisabdellatif/netwarden/rules/HostListDownloaderTest.kt": {
+    "mtime": 1796134358.4506297,
+    "seen": 1796134363.7265458,
+    "ast_hash": "970586e214697d58a9fc3e5befd15194",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/me/anisabdellatif/netwarden/ui/ConditionsTextTest.kt": {
+    "mtime": 1796134358.4507928,
+    "seen": 1796134363.726547,
+    "ast_hash": "c9a64f18a5a4d052981f9c194b3b2dc3",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/me/anisabdellatif/netwarden/ui/Fakes.kt": {
+    "mtime": 1796134358.4509852,
+    "seen": 1796134363.726547,
+    "ast_hash": "6459575fe9a1a434691650ecb8d5b2d1",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/me/anisabdellatif/netwarden/ui/MainViewModelTest.kt": {
+    "mtime": 1796134358.4512033,
+    "seen": 1796134363.726548,
+    "ast_hash": "1e0b5e18e5a78dec850f96e39cec8681",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/me/anisabdellatif/netwarden/ui/UsageHistoryCardTest.kt": {
+    "mtime": 1796134358.4514227,
+    "seen": 1796134363.726548,
+    "ast_hash": "cb205f4bec3fa788408604418c2fe962",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/me/anisabdellatif/netwarden/ui/screenshots/ScreenshotTest.kt": {
+    "mtime": 1796134358.4516964,
+    "seen": 1796134363.726549,
+    "ast_hash": "61a583905263fa4d89a023023b7495bd",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/me/anisabdellatif/netwarden/vpn/BudgetNotifierTest.kt": {
+    "mtime": 1796134358.4519248,
+    "seen": 1796134363.726549,
+    "ast_hash": "0ce21405929e4421578c6dc962237236",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/me/anisabdellatif/netwarden/vpn/ContextReporterTest.kt": {
+    "mtime": 1796134358.4520845,
+    "seen": 1796134363.72655,
+    "ast_hash": "16256b6329fed6c7bb692e6053384b70",
+    "semantic_hash": ""
+  },
+  "android/build.gradle.kts": {
+    "mtime": 1796134358.4873397,
+    "seen": 1796134363.72655,
+    "ast_hash": "c7f16c2ee5f5e0e86d84420d76a3d491",
+    "semantic_hash": ""
+  },
+  "android/flows/a-onboarding.yaml": {
+    "mtime": 1796134358.4877565,
+    "seen": 1796134363.726551,
+    "ast_hash": "e4ebfb42210498fb7796ad50e960083b",
+    "semantic_hash": ""
+  },
+  "android/flows/adb_bridge.py": {
+    "mtime": 1796134358.4879003,
+    "seen": 1796134363.726551,
+    "ast_hash": "871a41365d95747ae23596ce33d1ce63",
+    "semantic_hash": ""
+  },
+  "android/flows/b-vpn-tile-notification.yaml": {
+    "mtime": 1796134358.4880555,
+    "seen": 1796134363.726552,
+    "ast_hash": "ea2e6111b33852a629f0ff4ab0e0cd4a",
+    "semantic_hash": ""
+  },
+  "android/flows/c-revoked.yaml": {
+    "mtime": 1796134358.4881783,
+    "seen": 1796134363.7265532,
+    "ast_hash": "1023ca401dd4beb67cdb95c4c70ed167",
+    "semantic_hash": ""
+  },
+  "android/flows/d-new-app-alert.yaml": {
+    "mtime": 1796134358.488324,
+    "seen": 1796134363.7265532,
+    "ast_hash": "57988e9d5991fda38492e13d42f96888",
+    "semantic_hash": ""
+  },
+  "android/flows/dummy-app/build.sh": {
+    "mtime": 1796134358.488646,
+    "seen": 1796134363.7265542,
+    "ast_hash": "8a1ea2f1e798560d71cabf4f01ece449",
+    "semantic_hash": ""
+  },
+  "android/flows/dummy-app/src/me/anisabdellatif/dummy/Main.java": {
+    "mtime": 1796134358.4889219,
+    "seen": 1796134363.7265542,
+    "ast_hash": "f95352d3c7ed7ba0bc427717b5fd708c",
+    "semantic_hash": ""
+  },
+  "android/flows/dummy-app/src/me/anisabdellatif/dummy/Vpn.java": {
+    "mtime": 1796134358.4890842,
+    "seen": 1796134363.7265549,
+    "ast_hash": "6bcb5af95b5fa14223183daf30bff0db",
+    "semantic_hash": ""
+  },
+  "android/flows/e-backup-restore.yaml": {
+    "mtime": 1796134358.4892135,
+    "seen": 1796134363.7265549,
+    "ast_hash": "744c9ec3f60941f0e6f7d9e903838fe1",
+    "semantic_hash": ""
+  },
+  "android/flows/f-conditions.yaml": {
+    "mtime": 1796134358.489327,
+    "seen": 1796134363.7265558,
+    "ast_hash": "7961c2fa3abcfaa80c70bd6cb6e09872",
+    "semantic_hash": ""
+  },
+  "android/flows/g-domains.yaml": {
+    "mtime": 1796134358.4894428,
+    "seen": 1796134363.7265558,
+    "ast_hash": "15f0b4ef2c4ecf51b1b28f7fb26e5f16",
+    "semantic_hash": ""
+  },
+  "android/flows/h-widget.yaml": {
+    "mtime": 1796134358.4895985,
+    "seen": 1796134363.726557,
+    "ast_hash": "d244bdfd31a1fd6af7827035516eb61b",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/adb.js": {
+    "mtime": 1796134358.4897978,
+    "seen": 1796134363.726557,
+    "ast_hash": "871cc09025df84f10c4198742a5dab3f",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/adb.yaml": {
+    "mtime": 1796134358.4899166,
+    "seen": 1796134363.726558,
+    "ast_hash": "d9db3f745fbe28f13487968107628947",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/chrome-expect.yaml": {
+    "mtime": 1796134358.49003,
+    "seen": 1796134363.726558,
+    "ast_hash": "b69dcce904755d6e106ab3883555db00",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/chrome-fre.yaml": {
+    "mtime": 1796134358.4901435,
+    "seen": 1796134363.726559,
+    "ast_hash": "4013f36855907f89719fb8fcde147063",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/chrome-open.yaml": {
+    "mtime": 1796134358.4903038,
+    "seen": 1796134363.726559,
+    "ast_hash": "4bbeeb131e8abcca21754b745adeaa0a",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/consent.yaml": {
+    "mtime": 1796134358.4904196,
+    "seen": 1796134363.72656,
+    "ast_hash": "8c0e2b5f68cd623b9bcd2bcb1b0079cb",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/dummy-install.yaml": {
+    "mtime": 1796134358.4905357,
+    "seen": 1796134363.72656,
+    "ast_hash": "bb6195113aa6634fe48f27edeef64f95",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/fresh.yaml": {
+    "mtime": 1796134358.4907033,
+    "seen": 1796134363.726561,
+    "ast_hash": "28703e765d89272421d868ec9b891542",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/onboard.yaml": {
+    "mtime": 1796134358.4908242,
+    "seen": 1796134363.726562,
+    "ast_hash": "91019f1bb20627ca8315a322c74789d0",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/open-dummy.yaml": {
+    "mtime": 1796134358.490935,
+    "seen": 1796134363.726562,
+    "ast_hash": "92a64e5ec3a94a36603e2cd3a1e771c3",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/scroll-to.yaml": {
+    "mtime": 1796134358.491051,
+    "seen": 1796134363.726563,
+    "ast_hash": "abb96e0ee2284eda0572cc042ab8955c",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/vpn-start.yaml": {
+    "mtime": 1796134358.4912121,
+    "seen": 1796134363.726563,
+    "ast_hash": "886024758c38871d22825ff5ef1a9532",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/vpn-stop.yaml": {
+    "mtime": 1796134358.4913437,
+    "seen": 1796134363.7265642,
+    "ast_hash": "afa4fad1817f549e9826d2d750332c94",
+    "semantic_hash": ""
+  },
+  "android/flows/lib/wait-vpn.yaml": {
+    "mtime": 1796134358.4914672,
+    "seen": 1796134363.7265642,
+    "ast_hash": "10cb8aba66760c9f5b81c541825f6352",
+    "semantic_hash": ""
+  },
+  "android/flows/run.sh": {
+    "mtime": 1796134358.4915864,
+    "seen": 1796134363.7265651,
+    "ast_hash": "d5713092473aa48f919c3a99e08c1836",
+    "semantic_hash": ""
+  },
+  "android/gradlew": {
+    "mtime": 1796134358.4939277,
+    "seen": 1796134363.7265651,
+    "ast_hash": "a43be8432bac3ffd05b3769aa42fe996",
+    "semantic_hash": ""
+  },
+  "android/scripts/emu.sh": {
+    "mtime": 1796134358.49436,
+    "seen": 1796134363.7265658,
+    "ast_hash": "3b7762e942419b0822a98a356300cadd",
+    "semantic_hash": ""
+  },
+  "android/settings.gradle.kts": {
+    "mtime": 1796134358.4946733,
+    "seen": 1796134363.7265658,
+    "ast_hash": "dbcb3bc5cb021b845bc8594db8314dd7",
+    "semantic_hash": ""
+  },
+  "crates/netandroid/Cargo.toml": {
+    "mtime": 1796134358.495058,
+    "seen": 1796134363.726569,
+    "ast_hash": "8588d5e00019abf51fc10676e693f018",
+    "semantic_hash": ""
+  },
+  "crates/netandroid/src/backup.rs": {
+    "mtime": 1796134358.495257,
+    "seen": 1796134363.726569,
+    "ast_hash": "e13101d2e144bf8d0985bcc30c456603",
+    "semantic_hash": ""
+  },
+  "crates/netandroid/src/conditions.rs": {
+    "mtime": 1796134358.4954498,
+    "seen": 1796134363.72657,
+    "ast_hash": "cfed23e804cf14aa607959193d493fbc",
+    "semantic_hash": ""
+  },
+  "crates/netandroid/src/domains.rs": {
+    "mtime": 1796134358.4956317,
+    "seen": 1796134363.72657,
+    "ast_hash": "f3af654419cbd3105f75735d210a18cc",
+    "semantic_hash": ""
+  },
+  "crates/netandroid/src/lib.rs": {
+    "mtime": 1796134358.4958215,
+    "seen": 1796134363.726571,
+    "ast_hash": "2964c9ee9caa67093d164fde61f552ef",
+    "semantic_hash": ""
+  },
+  "crates/netcore/src/ledger.rs": {
+    "mtime": 1796134358.496312,
+    "seen": 1796134363.7265768,
+    "ast_hash": "a3769457b01d69f0bf78c4c41deea6f6",
+    "semantic_hash": ""
+  },
+  "crates/netplatform/src/android/dns.rs": {
+    "mtime": 1796134358.4971735,
+    "seen": 1796134363.726583,
+    "ast_hash": "6085c712958d27559d4959e9dc7ef6e3",
+    "semantic_hash": ""
+  },
+  "crates/netplatform/src/android/icmp.rs": {
+    "mtime": 1796134358.4976623,
+    "seen": 1796134363.726584,
+    "ast_hash": "cdb1f4b045fcccd22d9376db5ab08659",
+    "semantic_hash": ""
+  },
+  "crates/netplatform/src/android/mod.rs": {
+    "mtime": 1796134358.4977899,
+    "seen": 1796134363.7265851,
+    "ast_hash": "ac6b1026d8ba2bed631bd8a8d35d184a",
+    "semantic_hash": ""
+  },
+  "crates/netplatform/src/android/sni.rs": {
+    "mtime": 1796134358.497902,
+    "seen": 1796134363.7265851,
+    "ast_hash": "60cbe121e2a1f4e559a57d465ac3ea1d",
+    "semantic_hash": ""
+  },
+  "crates/netplatform/src/android/state.rs": {
+    "mtime": 1796134358.4980845,
+    "seen": 1796134363.726586,
+    "ast_hash": "ae786c7dcc7aefeb2c800c579f5f2c2b",
+    "semantic_hash": ""
+  },
+  "crates/netplatform/src/android/vpn.rs": {
+    "mtime": 1796134358.4982374,
+    "seen": 1796134363.726586,
+    "ast_hash": "8ff8ff6ea65e8b8c126ea55b941d8eaa",
+    "semantic_hash": ""
+  },
+  "crates/uniffi-bindgen/Cargo.toml": {
+    "mtime": 1796134358.4986358,
+    "seen": 1796134363.726597,
+    "ast_hash": "063768df55651235aa9f7ebde38d0a54",
+    "semantic_hash": ""
+  },
+  "crates/uniffi-bindgen/src/main.rs": {
+    "mtime": 1796134358.49882,
+    "seen": 1796134363.7265978,
+    "ast_hash": "2cef546e4454f34146d737130b0e6065",
+    "semantic_hash": ""
+  },
+  ".memories/2026-11-30/192242_c3a7.md": {
+    "mtime": 1796134358.426445,
+    "seen": 1796134363.726621,
+    "ast_hash": "a1bf0dbbd1cc0e5b3eff816b55a3d465",
+    "semantic_hash": ""
+  },
+  ".memories/2026-11-30/194848_d3db.md": {
+    "mtime": 1796134358.4266095,
+    "seen": 1796134363.726621,
+    "ast_hash": "4896c0fd5f6cdb1a38953f5651f662e9",
+    "semantic_hash": ""
+  },
+  ".memories/2026-11-30/211138_d257.md": {
+    "mtime": 1796134358.426777,
+    "seen": 1796134363.7266219,
+    "ast_hash": "8996764c18f4035eddb0c915c385974f",
+    "semantic_hash": ""
+  },
+  ".memories/2026-11-30/212305_7aaf.md": {
+    "mtime": 1796134358.4269419,
+    "seen": 1796134363.7266219,
+    "ast_hash": "7c6e675f2709f5139265e397a786fc94",
+    "semantic_hash": ""
+  },
+  ".memories/2026-11-30/225115_659e.md": {
+    "mtime": 1796134358.4271255,
+    "seen": 1796134363.726623,
+    "ast_hash": "524fa00659edbb8fd5dbacb42e01a97c",
+    "semantic_hash": ""
+  },
+  ".memories/2026-11-30/235939_9917.md": {
+    "mtime": 1796134358.427322,
+    "seen": 1796134363.726624,
+    "ast_hash": "33323a83c53a82c69085030a4b9f38bb",
+    "semantic_hash": ""
+  },
+  ".memories/2026-12-01/013333_cd86.md": {
+    "mtime": 1796134358.4274895,
+    "seen": 1796134363.726624,
+    "ast_hash": "7bfc75c7b7c6799fceee72ffb222a8ad",
+    "semantic_hash": ""
+  },
+  ".memories/2026-12-01/013541_f4ae.md": {
+    "mtime": 1796134358.4276597,
+    "seen": 1796134363.726625,
+    "ast_hash": "b2c285bb9ce559b6da1f6678502f58cb",
+    "semantic_hash": ""
+  },
+  ".memories/2026-12-01/033721_e177.md": {
+    "mtime": 1796134358.4278288,
+    "seen": 1796134363.726625,
+    "ast_hash": "c6fa8149206b8bcd66dfca8ba5529890",
+    "semantic_hash": ""
+  },
+  ".memories/2026-12-01/035444_95e5.md": {
+    "mtime": 1796134358.427988,
+    "seen": 1796134363.7266262,
+    "ast_hash": "be50a2b1f8c6857236d3415b9e193111",
+    "semantic_hash": ""
+  },
+  ".memories/2026-12-01/041335_bb86.md": {
+    "mtime": 1796134358.4281366,
+    "seen": 1796134363.7266262,
+    "ast_hash": "fbde9bbecb8ec882c0b7c23d56c0e4f3",
+    "semantic_hash": ""
+  },
+  ".memories/2026-12-01/122928_39bf.md": {
+    "mtime": 1796128168.4478252,
+    "seen": 1796134363.726627,
+    "ast_hash": "af9500cdd62578b856645c7553281516",
+    "semantic_hash": ""
+  },
+  ".memories/briefs/android-port.md": {
+    "mtime": 1796134358.428369,
+    "seen": 1796134363.726627,
+    "ast_hash": "156593a61f970b1bbeefb54051b4780a",
+    "semantic_hash": ""
+  },
+  "android/PLAN.md": {
+    "mtime": 1796134358.429736,
+    "seen": 1796134363.726629,
+    "ast_hash": "b8df2a0619029d5f9bf1daf3664529d9",
+    "semantic_hash": ""
+  },
+  "android/PLAY.md": {
+    "mtime": 1796134358.429896,
+    "seen": 1796134363.72663,
+    "ast_hash": "aa8d0f1efa2be0456b281b5a12b15460",
+    "semantic_hash": ""
+  },
+  "android/TESTING.md": {
+    "mtime": 1796134358.4300709,
+    "seen": 1796134363.72663,
+    "ast_hash": "bfc045a6b020fe4f96fad280bb25f413",
+    "semantic_hash": ""
+  },
+  "android/flows/README.md": {
+    "mtime": 1796134358.4875667,
+    "seen": 1796134363.726631,
+    "ast_hash": "36579d2a1d0d4b54b690b423d997a21e",
+    "semantic_hash": ""
+  },
+  "android/third_party/RobotoFlex-OFL.txt": {
+    "mtime": 1796134358.494849,
+    "seen": 1796134363.726631,
+    "ast_hash": "6e1cd7edbe987e276142937e38395911",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/app_detail_dark.png": {
+    "mtime": 1796134358.453272,
+    "seen": 1796134363.726634,
+    "ast_hash": "84192cc7d5cc455cd95cb722a1196d1d",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/app_detail_font2.png": {
+    "mtime": 1796134358.45403,
+    "seen": 1796134363.726635,
+    "ast_hash": "7e7f177841a26030797a5e26b13f25f6",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/app_detail_landscape.png": {
+    "mtime": 1796134358.4544194,
+    "seen": 1796134363.726635,
+    "ast_hash": "be6dd43d4b9e36a3921f175009fcc518",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/app_detail_phone.png": {
+    "mtime": 1796134358.4548216,
+    "seen": 1796134363.726636,
+    "ast_hash": "9469d24f42a265e0017599ea29d61156",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/app_detail_tablet.png": {
+    "mtime": 1796134358.455249,
+    "seen": 1796134363.726636,
+    "ast_hash": "df61d60d0942686ba0f637d5feca75df",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/apps_vpn_off_dark.png": {
+    "mtime": 1796134358.4556653,
+    "seen": 1796134363.7266371,
+    "ast_hash": "8d9baf49ef17ae204db5e242515acce8",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/apps_vpn_off_font2.png": {
+    "mtime": 1796134358.456371,
+    "seen": 1796134363.7266371,
+    "ast_hash": "e6b1a1cf654b3db1a89ae018295f8643",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/apps_vpn_off_landscape.png": {
+    "mtime": 1796134358.4567893,
+    "seen": 1796134363.726638,
+    "ast_hash": "ffe451469c3f454570711ad93cc7e118",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/apps_vpn_off_phone.png": {
+    "mtime": 1796134358.457261,
+    "seen": 1796134363.726639,
+    "ast_hash": "0a93bc8e1510badea9decea6262446a0",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/apps_vpn_off_tablet.png": {
+    "mtime": 1796134358.4578872,
+    "seen": 1796134363.726639,
+    "ast_hash": "5d8c1220d85c97a81ea6bb561af3bd3a",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/apps_vpn_on_dark.png": {
+    "mtime": 1796134358.458955,
+    "seen": 1796134363.7266402,
+    "ast_hash": "95b90563c3ef77c9373d4c845bdc9efd",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/apps_vpn_on_font2.png": {
+    "mtime": 1796134358.4615571,
+    "seen": 1796134363.7266402,
+    "ast_hash": "0ead2edc0fd7a1c2391d632a84959269",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/apps_vpn_on_landscape.png": {
+    "mtime": 1796134358.4622931,
+    "seen": 1796134363.726641,
+    "ast_hash": "029ba1873a6c66cbc4412a9cb78104da",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/apps_vpn_on_phone.png": {
+    "mtime": 1796134358.4633725,
+    "seen": 1796134363.726641,
+    "ast_hash": "8a5c5e7121b46ec8de83af3af8e6b689",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/apps_vpn_on_tablet.png": {
+    "mtime": 1796134358.4641654,
+    "seen": 1796134363.726642,
+    "ast_hash": "c7859a569fca01c1cbdf5744aaee8781",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/conditions_section_dark.png": {
+    "mtime": 1796134358.4648225,
+    "seen": 1796134363.726642,
+    "ast_hash": "aa9a1cc3c4d2f23fa68b21434d4b4cf7",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/conditions_section_font2.png": {
+    "mtime": 1796134358.4657826,
+    "seen": 1796134363.7266428,
+    "ast_hash": "0ca43143a8fd707cb532cdc2cacf5931",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/conditions_section_landscape.png": {
+    "mtime": 1796134358.466421,
+    "seen": 1796134363.7266428,
+    "ast_hash": "ef33962b78cedc0f26bbdf483b689e66",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/conditions_section_phone.png": {
+    "mtime": 1796134358.4670966,
+    "seen": 1796134363.726644,
+    "ast_hash": "e5dbf73e323b84decbe52f595e34753d",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/conditions_section_tablet.png": {
+    "mtime": 1796134358.4675603,
+    "seen": 1796134363.726644,
+    "ast_hash": "7170203313ce045293cf04fc8e8a29ea",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/onboarding_dark.png": {
+    "mtime": 1796134358.4685874,
+    "seen": 1796134363.726645,
+    "ast_hash": "8a0d68ec67fb446a11d051a67b404a84",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/onboarding_font2.png": {
+    "mtime": 1796134358.470014,
+    "seen": 1796134363.726645,
+    "ast_hash": "ea51fc9c770607ad56b3a0a916baef7e",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/onboarding_landscape.png": {
+    "mtime": 1796134358.4707234,
+    "seen": 1796134363.726646,
+    "ast_hash": "8bb41843ebc2a3884bf185c305b68a3a",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/onboarding_phone.png": {
+    "mtime": 1796134358.4717653,
+    "seen": 1796134363.7266471,
+    "ast_hash": "bb917e3dfb85e458d0c326950f8c6793",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/onboarding_tablet.png": {
+    "mtime": 1796134358.4737751,
+    "seen": 1796134363.7266471,
+    "ast_hash": "f4a24c70b401fef335d8029fe809b02b",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/rules_apps_dark.png": {
+    "mtime": 1796134358.4743526,
+    "seen": 1796134363.7266471,
+    "ast_hash": "2143e7e4109c148af3d7ae291af0801c",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/rules_apps_font2.png": {
+    "mtime": 1796134358.4752061,
+    "seen": 1796134363.726648,
+    "ast_hash": "c5351f1ea92fd3432fc70d81e82fc780",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/rules_apps_landscape.png": {
+    "mtime": 1796134358.4758224,
+    "seen": 1796134363.726648,
+    "ast_hash": "9fd50f442c5ac46e3e62c7fe34e20cf5",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/rules_apps_phone.png": {
+    "mtime": 1796134358.4763947,
+    "seen": 1796134363.726649,
+    "ast_hash": "d7308d58c47106bab91e8dc9aebdf7a8",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/rules_apps_tablet.png": {
+    "mtime": 1796134358.4768379,
+    "seen": 1796134363.726649,
+    "ast_hash": "bf6bdc7a4624e532e17aa4c4238ea85c",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/rules_domains_dark.png": {
+    "mtime": 1796134358.4777427,
+    "seen": 1796134363.72665,
+    "ast_hash": "80da8584b2c89c06d35ea102c42fd7bf",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/rules_domains_font2.png": {
+    "mtime": 1796134358.4788313,
+    "seen": 1796134363.726651,
+    "ast_hash": "059082776a8c63e9c19165b553210b1e",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/rules_domains_landscape.png": {
+    "mtime": 1796134358.479293,
+    "seen": 1796134363.726651,
+    "ast_hash": "aa638a02f5755207f9a832a47691fff1",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/rules_domains_phone.png": {
+    "mtime": 1796134358.4802082,
+    "seen": 1796134363.726652,
+    "ast_hash": "3a1e3573591002e078c552a6489b8645",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/rules_domains_tablet.png": {
+    "mtime": 1796134358.480813,
+    "seen": 1796134363.726652,
+    "ast_hash": "97f5c242e495d9d8b6408510d146b602",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/status_dark.png": {
+    "mtime": 1796134358.4818292,
+    "seen": 1796134363.7266529,
+    "ast_hash": "5db201021cc218e849e26a733a22a410",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/status_font2.png": {
+    "mtime": 1796134358.4828832,
+    "seen": 1796134363.7266529,
+    "ast_hash": "03444de9b68259ad659a10b5cab21682",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/status_landscape.png": {
+    "mtime": 1796134358.483249,
+    "seen": 1796134363.726654,
+    "ast_hash": "8a4386a959fffd995902897838062743",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/status_phone.png": {
+    "mtime": 1796134358.4837248,
+    "seen": 1796134363.726654,
+    "ast_hash": "09fe6716a5a04d00cc635ae933c0a7d0",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/status_tablet.png": {
+    "mtime": 1796134358.48526,
+    "seen": 1796134363.726655,
+    "ast_hash": "421528a9435fa0fccff7ee68527ce0fc",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/usage_history_card_dark.png": {
+    "mtime": 1796134358.4856994,
+    "seen": 1796134363.726655,
+    "ast_hash": "4701567487306095834d11175bf62257",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/usage_history_card_font2.png": {
+    "mtime": 1796134358.4860194,
+    "seen": 1796134363.726656,
+    "ast_hash": "f1b200a7869c84978d12ad544b17e876",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/usage_history_card_landscape.png": {
+    "mtime": 1796134358.4864738,
+    "seen": 1796134363.726656,
+    "ast_hash": "af5369e06b8f13bad297be784bc98b02",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/usage_history_card_phone.png": {
+    "mtime": 1796134358.4868655,
+    "seen": 1796134363.726657,
+    "ast_hash": "c9837a5529009847aef9a46e24341e6f",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/screenshots/usage_history_card_tablet.png": {
+    "mtime": 1796134358.4871705,
+    "seen": 1796134363.726657,
+    "ast_hash": "3393b827d341e037e8944ed33c6de55c",
+    "semantic_hash": ""
   }
 }
