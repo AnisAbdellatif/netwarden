@@ -12,7 +12,11 @@ tags: [widget]
       - tapOn: Browse
       - scrollUntilVisible: {element: NetWarden}
       - tapOn: NetWarden
-      - tapOn: Add
+      # the expanded row can sit under the floating Featured/Browse bar
+      - swipe: {start: "50%,75%", end: "50%,35%"}
+      # selecting the preview reveals the Add button
+      - tapOn: "2 . 1"
+      - tapOn: "Add NetWarden widget"
 - assertVisible: NetWarden
 - assertVisible: "Off"
 # in-app start -> widget follows
