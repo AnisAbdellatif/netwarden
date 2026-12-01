@@ -173,7 +173,8 @@ pub(super) fn blocked_reply(bytes: &[u8]) -> Vec<u8> {
     reply[7] = 1;
     reply.extend([0xc0, 0x0c]);
     reply.extend(query.qtype.to_be_bytes());
-    reply.extend([0, 1, 0, 0, 0, 60, 0, len]);
+    // TTL 1 s: a long TTL keeps 0.0.0.0 cached after the rule is removed (connection refused).
+    reply.extend([0, 1, 0, 0, 0, 1, 0, len]);
     reply.resize(reply.len() + usize::from(len), 0);
     reply
 }
@@ -228,7 +229,7 @@ mod tests {
             assert_eq!(
                 parse_answers(&reply),
                 ip.into_iter()
-                    .map(|ip| ("www.wikipedia.org".into(), ip.parse().unwrap(), 60))
+                    .map(|ip| ("www.wikipedia.org".into(), ip.parse().unwrap(), 1))
                     .collect::<Vec<_>>()
             );
         }
