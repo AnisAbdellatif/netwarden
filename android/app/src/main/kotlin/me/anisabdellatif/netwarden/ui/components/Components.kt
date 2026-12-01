@@ -405,18 +405,6 @@ fun ToggleRow(
 fun LinkRow(
     title: String,
     subtitle: String?,
-    onClick: () -> Unit
-) = LinkRow(
-    title = title,
-    subtitle = subtitle,
-    onClick = onClick,
-    modifier = Modifier
-)
-
-@Composable
-fun LinkRow(
-    title: String,
-    subtitle: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
