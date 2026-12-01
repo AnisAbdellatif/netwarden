@@ -104,6 +104,10 @@ pub struct Connection {
     pub remote: String,
     pub state: String,
     pub host: Option<String>,
+    #[uniffi(default = 0)]
+    pub bytes_down: u64,
+    #[uniffi(default = 0)]
+    pub bytes_up: u64,
 }
 
 /// One history bucket (`netcore::meter::HISTORY_BUCKET_SECONDS` long), bytes/s.
@@ -469,16 +473,28 @@ impl NetCore {
         };
         a.connections
             .iter()
-            .map(|c| Connection {
-                proto: c.proto.label().to_string(),
-                remote: c.remote.map(|r| r.to_string()).unwrap_or_default(),
-                state: c.state.clone(),
+            .map(|c| {
                 #[cfg(target_os = "android")]
-                host: c
+                let (bytes_down, bytes_up) = c
                     .remote
-                    .and_then(|remote| netplatform::host_for_flow(c.local, remote)),
+                    .and_then(|remote| netplatform::flow_bytes(c.local, remote))
+                    .unwrap_or((0, 0));
                 #[cfg(not(target_os = "android"))]
-                host: None,
+                let (bytes_down, bytes_up) = (0, 0);
+
+                Connection {
+                    proto: c.proto.label().to_string(),
+                    remote: c.remote.map(|r| r.to_string()).unwrap_or_default(),
+                    state: c.state.clone(),
+                    #[cfg(target_os = "android")]
+                    host: c
+                        .remote
+                        .and_then(|remote| netplatform::host_for_flow(c.local, remote)),
+                    #[cfg(not(target_os = "android"))]
+                    host: None,
+                    bytes_down,
+                    bytes_up,
+                }
             })
             .collect()
     }

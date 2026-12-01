@@ -215,8 +215,8 @@ class ScreenshotTest {
         )
 
         val connections = listOf(
-            Connection("TCP", "151.101.1.69:443", "ESTABLISHED", "www.wikipedia.org"),
-            Connection("TCP", "142.250.74.46:443", "ESTABLISHED", "www.google.com"),
+            Connection("TCP", "151.101.1.69:443", "ESTABLISHED", "www.wikipedia.org", 1_240_000uL, 48_000uL),
+            Connection("TCP", "142.250.74.46:443", "ESTABLISHED", "www.google.com", 320_000uL, 12_000uL),
             Connection("UDP", "1.1.1.1:53", "", null),
         )
 

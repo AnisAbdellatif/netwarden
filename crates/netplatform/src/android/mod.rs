@@ -80,6 +80,10 @@ pub fn host_for_flow(local: SocketAddr, remote: SocketAddr) -> Option<String> {
     SHARED.host_for_flow(local, remote)
 }
 
+pub fn flow_bytes(local: SocketAddr, remote: SocketAddr) -> Option<(u64, u64)> {
+    SHARED.flow_bytes(local, remote)
+}
+
 pub fn recent_hosts(key: &str) -> Vec<(String, u64, u32)> {
     SHARED.recent_hosts(key)
 }

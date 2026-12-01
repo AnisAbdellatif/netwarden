@@ -23,6 +23,8 @@ struct FlowInfo {
     local: SocketAddr,
     remote: SocketAddr,
     host: Option<String>,
+    bytes_in: u64,
+    bytes_out: u64,
 }
 
 #[derive(Default)]
@@ -248,6 +250,8 @@ impl Shared {
                 local,
                 remote,
                 host,
+                bytes_in: 0,
+                bytes_out: 0,
             },
         );
         id
@@ -322,6 +326,23 @@ impl Shared {
                     .flatten()
             })
             .or_else(|| self.cached_host(remote.ip()))
+    }
+
+    pub fn add_flow_bytes(&self, id: u64, down: bool, n: u64) {
+        if let Some(flow) = self.flows.lock().unwrap().get_mut(&id) {
+            if down {
+                flow.bytes_in += n;
+            } else {
+                flow.bytes_out += n;
+            }
+        }
+    }
+
+    pub fn flow_bytes(&self, local: SocketAddr, remote: SocketAddr) -> Option<(u64, u64)> {
+        self.flows.lock().unwrap().values().find_map(|flow| {
+            (flow.local == local && flow.remote == remote)
+                .then_some((flow.bytes_in, flow.bytes_out))
+        })
     }
 
     pub fn record_host(&self, uid: u32, host: &str) {
@@ -610,6 +631,25 @@ mod tests {
         let poll2 = shared.take_poll();
         assert!(poll2.processes.is_empty());
         assert!(poll2.connections.is_empty());
+    }
+
+    #[test]
+    fn flow_bytes_tracks_open_flow() {
+        let shared = Shared::new();
+        let local_addr: SocketAddr = "10.0.0.1:12345".parse().unwrap();
+        let remote_addr: SocketAddr = "93.184.216.34:443".parse().unwrap();
+        let flow_id = shared.open_flow(1001, Proto::Tcp, local_addr, remote_addr);
+
+        assert_eq!(shared.flow_bytes(local_addr, remote_addr), Some((0, 0)));
+        shared.add_flow_bytes(flow_id, true, 1200);
+        shared.add_flow_bytes(flow_id, false, 340);
+        assert_eq!(
+            shared.flow_bytes(local_addr, remote_addr),
+            Some((1200, 340))
+        );
+
+        shared.close_flow(flow_id);
+        assert_eq!(shared.flow_bytes(local_addr, remote_addr), None);
     }
 
     #[test]

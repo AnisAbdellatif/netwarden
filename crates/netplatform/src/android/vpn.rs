@@ -273,6 +273,7 @@ async fn handle_tcp(
                         }
                         Ok(n) => {
                             shared.add_bytes(uid, false, n as u64, dst.ip());
+                            shared.add_flow_bytes(flow_id, false, n as u64);
                             let delay = shared.delay(uid, false, n, now_secs());
                             if delay > 0.0 {
                                 tokio::time::sleep(Duration::from_secs_f64(delay)).await;
@@ -330,6 +331,7 @@ async fn handle_tcp(
                         }
                         Ok(n) => {
                             shared.add_bytes(uid, true, n as u64, dst.ip());
+                            shared.add_flow_bytes(flow_id, true, n as u64);
                             let delay = shared.delay(uid, true, n, now_secs());
                             if delay > 0.0 {
                                 tokio::time::sleep(Duration::from_secs_f64(delay)).await;
@@ -437,6 +439,7 @@ async fn handle_udp(
                         Ok(n) => {
                             up_activity.notify_one();
                             shared.add_bytes(uid, false, n as u64, dst.ip());
+                            shared.add_flow_bytes(flow_id, false, n as u64);
                             let delay = shared.delay(uid, false, n, now_secs());
                             if delay > 0.0 {
                                 tokio::time::sleep(Duration::from_secs_f64(delay)).await;
@@ -495,6 +498,7 @@ async fn handle_udp(
                         Ok(n) => {
                             down_activity.notify_one();
                             shared.add_bytes(uid, true, n as u64, dst.ip());
+                            shared.add_flow_bytes(flow_id, true, n as u64);
                             let delay = shared.delay(uid, true, n, now_secs());
                             if delay > 0.0 {
                                 tokio::time::sleep(Duration::from_secs_f64(delay)).await;

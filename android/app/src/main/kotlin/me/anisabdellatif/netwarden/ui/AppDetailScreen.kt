@@ -900,9 +900,22 @@ private fun ConnectionsSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Spacer(modifier = Modifier.height(2.dp))
+                            val meta = buildString {
+                                append(conn.proto)
+                                if (conn.state.isNotEmpty()) {
+                                    append(" · ")
+                                    append(conn.state)
+                                }
+                                if (conn.bytesDown > 0uL || conn.bytesUp > 0uL) {
+                                    append(" · ↓ ")
+                                    append(formatBytes(conn.bytesDown.toDouble()))
+                                    append(" ↑ ")
+                                    append(formatBytes(conn.bytesUp.toDouble()))
+                                }
+                            }
                             Text(
-                                text = "${conn.proto} · ${conn.state}",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = meta,
+                                style = MaterialTheme.typography.labelSmall.merge(TabularNumbers),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
