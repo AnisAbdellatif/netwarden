@@ -1,0 +1,29 @@
+appId: me.anisabdellatif.netwarden
+tags: [onboarding, cleared]
+---
+# From cleared app data: onboarding screen, notification prompt, then Android's VPN consent dialog on first start.
+# Skip when starting from the netwarden-ready snapshot: maestro test --exclude-tags=cleared android/flows/
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am force-stop me.anisabdellatif.netwarden"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell pm clear me.anisabdellatif.netwarden"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell pm revoke me.anisabdellatif.netwarden android.permission.POST_NOTIFICATIONS"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell appops set me.anisabdellatif.netwarden ACTIVATE_VPN default"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell appops set me.anisabdellatif.netwarden GET_USAGE_STATS allow"}}
+# launchApp auto-grants permissions by default; unset so the real notification prompt appears
+- launchApp: {permissions: {all: unset}}
+- assertVisible: "See and control every app's internet"
+- assertVisible: Stays on your phone
+- assertVisible: One VPN at a time
+- tapOn: Continue
+- extendedWaitUntil: {visible: 'Allow NetWarden to send you notifications\?', timeout: 10000}
+- tapOn: Allow
+- assertVisible: "(?i)monitoring off"
+- tapOn: {text: Start monitoring, index: 0}
+# in-app explainer first, then Android's own "Connection request"
+- assertVisible: Allow the local VPN
+- tapOn: Continue
+- extendedWaitUntil: {visible: Connection request, timeout: 10000}
+- tapOn: OK
+- extendedWaitUntil: {visible: "(?i)monitoring on", timeout: 15000}
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
+- runFlow: lib/vpn-stop.yaml
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "off"}}

@@ -128,9 +128,9 @@ cmd_reset() { sh_ wm size reset; sh_ wm density reset; sh_ settings put system u
   sh_ settings put system accelerometer_rotation 1; sh_ cmd uimode night auto; sh_ settings put system font_scale 1.0; }
 cmd_vpn() {
   case ${1:-} in
-    on) local rc; cmd_launch; sleep 2; tap_text --optional "Start monitoring"; rc=$?; [[ $rc -eq 0 || $rc -eq 3 ]];;
+    on) local rc; sh_ am start -n "$PKG/.ui.MainActivity" >/dev/null; sleep 2; tap_text --optional "Start monitoring"; rc=$?; [[ $rc -eq 0 || $rc -eq 3 ]];;
     off) tap_text "Stop monitoring";;
-    status) if sh_ dumpsys connectivity | grep -qE 'transports=\[?VPN|Transports: .*VPN|type: VPN'; then echo "vpn: on"; else echo "vpn: off"; fi;;
+    status) if sh_ ip -o link | grep -qE ': tun[0-9]'; then echo "vpn: on"; else echo "vpn: off"; fi;;
     *) die "vpn on|off|status";;
   esac
 }
@@ -155,14 +155,14 @@ case $cmd in
   --self-test) py selftest "$HERE/fixtures/window_dump.xml";;
   boot) cmd_boot "$@";;
   snapshot-save) A emu avd snapshot save "$SNAP";; # run once: app installed, onboarded, VPN + usage access granted
-  kill) A emu kill;;
+  kill) A emu kill; for _ in $(seq 30); do running || break; sleep 1; done;; # wait until the device is gone so a following boot starts fresh
   install) (cd "$HERE/.." && ./gradlew :app:installDebug);;
   launch) sh_ am force-stop "$PKG"; sh_ am start -n "$PKG/.ui.MainActivity";;
   clear) sh_ pm clear "$PKG";;
   shot) cmd_shot "$@";;
   tap) tap_text "$@";;
   tapxy) [[ $# -eq 2 ]] || die "tapxy <x> <y>"; sh_ input tap "$1" "$2";;
-  type) t="$*"; t=${t//\'/}; sh_ "input text '${t// /%s}'";; # single quotes are dropped
+  type) t="$*"; t=${t// /%s}; t=${t//\'/\'\\\'\'}; sh_ "input text '$t'";; # quotes escaped for the device shell
   key) sh_ input keyevent "${1:?key <KEYCODE>}";;
   back) sh_ input keyevent KEYCODE_BACK;;
   ui) f=$(dump); py ui "$f"; rm -f "$f";;

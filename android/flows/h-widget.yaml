@@ -1,0 +1,36 @@
+appId: me.anisabdellatif.netwarden
+tags: [widget]
+---
+# Home-screen status widget: placed via the launcher's widget picker, mirrors VPN state and toggles it.
+- runFlow: lib/fresh.yaml
+- pressKey: home
+- runFlow:
+    when: {notVisible: NetWarden}
+    commands:
+      - longPressOn: {point: "50%,50%"}
+      - tapOn: Widgets
+      - tapOn: Browse
+      - scrollUntilVisible: {element: NetWarden}
+      - tapOn: NetWarden
+      # the expanded row can sit under the floating Featured/Browse bar
+      - swipe: {start: "50%,75%", end: "50%,35%"}
+      # selecting the preview reveals the Add button
+      - tapOn: "2 . 1"
+      - tapOn: "Add NetWarden widget"
+- assertVisible: NetWarden
+- assertVisible: "Off"
+# in-app start -> widget follows
+- launchApp: {stopApp: false}
+- runFlow: lib/vpn-start.yaml
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
+- pressKey: home
+- extendedWaitUntil: {visible: "On · ↓ .*", timeout: 15000}
+# widget toggle: stop
+- tapOn: Stop monitoring
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "off"}}
+- extendedWaitUntil: {visible: "Off", timeout: 15000}
+- assertNotVisible: "On · .*"
+# widget toggle: start (consent already given)
+- tapOn: Start monitoring
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
+- extendedWaitUntil: {visible: "On · ↓ .*", timeout: 15000}

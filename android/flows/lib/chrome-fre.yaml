@@ -1,0 +1,11 @@
+appId: me.anisabdellatif.netwarden
+---
+# Clears Chrome and walks through its first-run screens (sign-in, notifications) so later opens go straight to the page.
+- runFlow: {file: adb.yaml, env: {ADB: "shell pm clear com.android.chrome"}}
+- runFlow: {file: adb.yaml, env: {ADB: "shell am start -a android.intent.action.VIEW -d https://example.org/?fre -p com.android.chrome"}}
+- extendedWaitUntil: {visible: Stay signed out, timeout: 40000}
+- tapOn: Stay signed out
+- extendedWaitUntil: {visible: "No thanks", timeout: 20000, optional: true}
+- runFlow:
+    when: {visible: "No thanks"}
+    commands: [{tapOn: "No thanks"}]

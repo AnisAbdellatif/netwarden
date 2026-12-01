@@ -1,0 +1,43 @@
+appId: me.anisabdellatif.netwarden
+tags: [conditions]
+---
+# Conditions on the Dummy Net app detail screen: timed block chip, Wi-Fi rule following `svc wifi`, budget rule showing usage.
+- runFlow: lib/fresh.yaml
+- runFlow: lib/dummy-install.yaml
+- runFlow: lib/vpn-start.yaml
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -n me.anisabdellatif.dummy/.Main --es url https://example.com --ez loop true"}}
+- extendedWaitUntil: {visible: "RESULT: OK [0-9]+", timeout: 20000}
+- launchApp: {stopApp: false}
+- runFlow: lib/open-dummy.yaml
+- runFlow: {file: lib/scroll-to.yaml, env: {TARGET: "Add condition"}}
+- assertVisible: No conditions.*
+
+# 1. timed block chip
+- tapOn: Block for 15 min
+- extendedWaitUntil: {visible: Active now, timeout: 8000}
+- assertVisible: "Block for [0-9]+ more min"
+- tapOn: {text: "Delete condition", index: 0}
+- assertVisible: No conditions.*
+
+# 2. Wi-Fi rule follows the connection
+- tapOn: Add condition
+- tapOn: On Wi.Fi
+- tapOn: {text: Add, enabled: true}
+- extendedWaitUntil: {visible: Active now, timeout: 8000}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell svc wifi disable"}}
+- extendedWaitUntil: {notVisible: Active now, timeout: 20000}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell svc wifi enable"}}
+- extendedWaitUntil: {visible: Active now, timeout: 30000}
+- tapOn: {text: "Delete condition", index: 0}
+
+# 3. budget rule shows usage ("(x used)")
+- tapOn: Add condition
+- tapOn: After a data budget is used
+- tapOn: Amount
+- inputText: "0.01"
+- hideKeyboard
+- swipe: {start: "96%,80%", end: "96%,40%"}
+- tapOn: {text: Add, enabled: true}
+- extendedWaitUntil: {visible: "Block after .* a day \\(.* used\\)", timeout: 10000}
+# 10 KB budget is exceeded by the looping fetches
+- extendedWaitUntil: {visible: Active now, timeout: 30000}

@@ -1,0 +1,4 @@
+appId: me.anisabdellatif.netwarden
+---
+# Usage: runFlow: {file: lib/chrome-open.yaml, env: {URL: "https://example.com"}} -- opens URL in Chrome (after lib/chrome-fre.yaml).
+- runFlow: {file: adb.yaml, env: {ADB: "shell am start -a android.intent.action.VIEW -d ${URL} -p com.android.chrome"}}

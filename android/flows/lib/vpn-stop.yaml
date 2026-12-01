@@ -1,0 +1,4 @@
+appId: me.anisabdellatif.netwarden
+---
+- tapOn: {text: Stop monitoring, index: 0}
+- extendedWaitUntil: {visible: "(?i)monitoring off", timeout: 15000}

@@ -1,0 +1,9 @@
+appId: me.anisabdellatif.netwarden
+---
+# From the Apps list: open the Dummy Net detail screen (retries; rows reorder as rates change, so a tap can miss).
+- repeat:
+    while: {notVisible: "me.anisabdellatif.dummy"}
+    times: 4
+    commands:
+      - tapOn: {text: Dummy Net, index: 0, optional: true}
+      - extendedWaitUntil: {visible: "me.anisabdellatif.dummy", timeout: 3000, optional: true}

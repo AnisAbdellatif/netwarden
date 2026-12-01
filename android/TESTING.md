@@ -33,12 +33,20 @@ matches it taps the first (use `--index`). `emu.sh --self-test` checks the parse
 
 ### One-time snapshot setup (fast boots)
 `boot` cold-boots until a quick-boot snapshot named `netwarden-ready` exists, then loads it read-only
-(`-no-snapshot-save`). Create it once: `boot`, `install`, `launch`, finish onboarding, grant VPN consent
-and usage access (`grant-usage`), then `emu.sh snapshot-save`. Re-save after changing the baseline.
+(`-no-snapshot-save`, headless, `-gpu host`, animations off; ~8 s). Create it once: `boot`, `install`, `launch`, finish
+onboarding, grant VPN consent and usage access (`grant-usage`), font scale 1.0 (`reset`), night off (`mode light`), Wi-Fi on,
+VPN stopped, then `emu.sh snapshot-save`. Re-save after changing the baseline. Save the snapshot from an emulator that `emu.sh boot` started: a snapshot taken under a different renderer silently fails to load
+("different renderer configured" in `/tmp/emu-<avd>.log`) and the emulator cold-boots from disk instead. Verify with
+`grep 'Successfully loaded' /tmp/emu-netwarden37.log`. `kill` waits until the device is gone.
+Notes: the snapshot restores the saved screen state, so the app may show a spinner for a few seconds after boot; flows start with
+`launchApp`. Android keeps VPN consent per package in the `ACTIVATE_VPN` appop, and it survives `pm clear`; approving another
+VPN app (the flows' dummy app) resets it, so the in-app "Allow the local VPN" + system "Connection request" dialogs can reappear.
+`vpn status` checks for a `tun<N>` interface (`dumpsys connectivity` also matches `NOT_VPN`, so it is not usable).
 
 ### Animations
 `boot` turns animations off (`anim off`). Toggle manually with `emu.sh anim on|off`; the screenshot
 tests do not need this.
 
 ## Maestro flows
-A `flows/` directory with Maestro UI flows is coming; it will reuse the same snapshot and `emu.sh` state.
+`flows/` holds the device flows (one YAML per area, plus `flows/README.md`). They start from the `netwarden-ready`
+snapshot with the debug build installed: `emu.sh boot && emu.sh install && flows/run.sh`. See `flows/README.md`.

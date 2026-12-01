@@ -1,0 +1,26 @@
+appId: me.anisabdellatif.netwarden
+tags: [alerts]
+---
+# A newly installed app goes online -> alert notification; its Block action blocks the app.
+- runFlow: {file: lib/adb.yaml, env: {ADB: "uninstall me.anisabdellatif.dummy"}}
+- runFlow: lib/fresh.yaml
+- runFlow: lib/vpn-start.yaml
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
+# known-apps set is seeded on VPN start; only apps installed afterwards can alert
+- runFlow: lib/dummy-install.yaml
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -n me.anisabdellatif.dummy/.Main --es url https://example.com"}}
+- extendedWaitUntil: {visible: "RESULT: OK [0-9]+", timeout: 20000}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar expand-notifications"}}
+- extendedWaitUntil: {visible: Dummy Net went online for the first time, timeout: 20000}
+- assertVisible: Block it, or allow it to keep using the network.
+- tapOn: {text: Block, enabled: true}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar collapse"}}
+# the block is real: the dummy app can no longer reach the internet
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am force-stop me.anisabdellatif.dummy"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -n me.anisabdellatif.dummy/.Main --es url https://example.com"}}
+- extendedWaitUntil: {visible: "RESULT: FAIL.*", timeout: 60000}
+# and the rule shows up on the Rules tab
+- launchApp
+- tapOn: Rules
+- assertVisible: Dummy Net
+- assertVisible: Blocked
