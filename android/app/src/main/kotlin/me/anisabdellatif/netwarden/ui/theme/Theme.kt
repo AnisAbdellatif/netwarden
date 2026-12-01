@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -12,7 +13,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import me.anisabdellatif.netwarden.R
 
 private val LightColorScheme = lightColorScheme(
     primary = Color(0xFF006A6A),
@@ -89,6 +95,49 @@ val Shapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+val RobotoFlex = FontFamily(
+    Font(
+        R.font.roboto_flex,
+        weight = FontWeight(400),
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        R.font.roboto_flex,
+        weight = FontWeight(500),
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        R.font.roboto_flex,
+        weight = FontWeight(600),
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        R.font.roboto_flex,
+        weight = FontWeight(700),
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    )
+)
+
+private val defaultTypography = Typography()
+
+val Typography = Typography(
+    displayLarge = defaultTypography.displayLarge.copy(fontFamily = RobotoFlex),
+    displayMedium = defaultTypography.displayMedium.copy(fontFamily = RobotoFlex),
+    displaySmall = defaultTypography.displaySmall.copy(fontFamily = RobotoFlex),
+    headlineLarge = defaultTypography.headlineLarge.copy(fontFamily = RobotoFlex),
+    headlineMedium = defaultTypography.headlineMedium.copy(fontFamily = RobotoFlex),
+    headlineSmall = defaultTypography.headlineSmall.copy(fontFamily = RobotoFlex),
+    titleLarge = defaultTypography.titleLarge.copy(fontFamily = RobotoFlex),
+    titleMedium = defaultTypography.titleMedium.copy(fontFamily = RobotoFlex),
+    titleSmall = defaultTypography.titleSmall.copy(fontFamily = RobotoFlex),
+    bodyLarge = defaultTypography.bodyLarge.copy(fontFamily = RobotoFlex),
+    bodyMedium = defaultTypography.bodyMedium.copy(fontFamily = RobotoFlex),
+    bodySmall = defaultTypography.bodySmall.copy(fontFamily = RobotoFlex),
+    labelLarge = defaultTypography.labelLarge.copy(fontFamily = RobotoFlex),
+    labelMedium = defaultTypography.labelMedium.copy(fontFamily = RobotoFlex),
+    labelSmall = defaultTypography.labelSmall.copy(fontFamily = RobotoFlex)
+)
+
 @Composable
 fun NetWardenTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -106,6 +155,7 @@ fun NetWardenTheme(
 
     MaterialTheme(
         colorScheme = colorScheme,
+        typography = Typography,
         shapes = Shapes,
         content = content
     )

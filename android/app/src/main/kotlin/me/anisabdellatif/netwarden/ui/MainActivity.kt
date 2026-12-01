@@ -60,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -84,6 +85,34 @@ data object AppsRoute
 data class AppDetailRoute(val key: String)
 data object RulesRoute
 data object StatusRoute
+
+private data class NavDestination(
+    val route: Any,
+    val labelRes: Int,
+    val filledIcon: ImageVector,
+    val outlinedIcon: ImageVector
+)
+
+private val NavDestinations = listOf(
+    NavDestination(
+        route = AppsRoute,
+        labelRes = R.string.nav_apps,
+        filledIcon = Icons.Filled.GridView,
+        outlinedIcon = Icons.Outlined.GridView
+    ),
+    NavDestination(
+        route = RulesRoute,
+        labelRes = R.string.nav_rules,
+        filledIcon = Icons.Filled.Checklist,
+        outlinedIcon = Icons.Outlined.Checklist
+    ),
+    NavDestination(
+        route = StatusRoute,
+        labelRes = R.string.nav_status,
+        filledIcon = Icons.Filled.MonitorHeart,
+        outlinedIcon = Icons.Outlined.MonitorHeart
+    )
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -339,39 +368,20 @@ class MainActivity : ComponentActivity() {
                         bottomBar = {
                             if (showNav) {
                                 NavigationBar {
-                                    NavigationBarItem(
-                                        selected = activeTab == AppsRoute,
-                                        onClick = { selectTab(AppsRoute) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (activeTab == AppsRoute) Icons.Filled.GridView else Icons.Outlined.GridView,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        label = { Text(stringResource(R.string.nav_apps)) }
-                                    )
-                                    NavigationBarItem(
-                                        selected = activeTab == RulesRoute,
-                                        onClick = { selectTab(RulesRoute) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (activeTab == RulesRoute) Icons.Filled.Checklist else Icons.Outlined.Checklist,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        label = { Text(stringResource(R.string.nav_rules)) }
-                                    )
-                                    NavigationBarItem(
-                                        selected = activeTab == StatusRoute,
-                                        onClick = { selectTab(StatusRoute) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (activeTab == StatusRoute) Icons.Filled.MonitorHeart else Icons.Outlined.MonitorHeart,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        label = { Text(stringResource(R.string.nav_status)) }
-                                    )
+                                    NavDestinations.forEach { dest ->
+                                        val selected = activeTab == dest.route
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { selectTab(dest.route) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) dest.filledIcon else dest.outlinedIcon,
+                                                    contentDescription = null
+                                                )
+                                            },
+                                            label = { Text(stringResource(dest.labelRes)) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -421,39 +431,20 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             ) {
-                                NavigationRailItem(
-                                    selected = activeTab == AppsRoute,
-                                    onClick = { selectTab(AppsRoute) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (activeTab == AppsRoute) Icons.Filled.GridView else Icons.Outlined.GridView,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.nav_apps)) }
-                                )
-                                NavigationRailItem(
-                                    selected = activeTab == RulesRoute,
-                                    onClick = { selectTab(RulesRoute) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (activeTab == RulesRoute) Icons.Filled.Checklist else Icons.Outlined.Checklist,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.nav_rules)) }
-                                )
-                                NavigationRailItem(
-                                    selected = activeTab == StatusRoute,
-                                    onClick = { selectTab(StatusRoute) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (activeTab == StatusRoute) Icons.Filled.MonitorHeart else Icons.Outlined.MonitorHeart,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.nav_status)) }
-                                )
+                                NavDestinations.forEach { dest ->
+                                    val selected = activeTab == dest.route
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { selectTab(dest.route) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) dest.filledIcon else dest.outlinedIcon,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        label = { Text(stringResource(dest.labelRes)) }
+                                    )
+                                }
                             }
                         }
                         Box(
