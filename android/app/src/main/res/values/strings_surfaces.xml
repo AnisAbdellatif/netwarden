@@ -13,6 +13,7 @@
     <!-- Revoked notification -->
     <string name="notification_revoked_body">Another VPN app started. Block and limit rules are off until you restart.</string>
     <string name="notification_action_restart">Restart</string>
+    <string name="vpn_error_revoked">Another VPN app took over. Starting NetWarden will turn that VPN off.</string>
 
     <!-- Quick Settings tile -->
     <string name="tile_label">NetWarden</string>

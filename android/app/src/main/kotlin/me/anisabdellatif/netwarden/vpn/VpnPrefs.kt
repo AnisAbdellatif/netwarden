@@ -55,4 +55,11 @@ object VpnPrefs {
             putLong(KEY_LAST_ERROR_AT, at)
         }
     }
+
+    fun clearError(ctx: Context) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            remove(KEY_LAST_ERROR_TEXT)
+            remove(KEY_LAST_ERROR_AT)
+        }
+    }
 }

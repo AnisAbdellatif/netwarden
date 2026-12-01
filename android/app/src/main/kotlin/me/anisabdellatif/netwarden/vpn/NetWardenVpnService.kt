@@ -226,8 +226,10 @@ class NetWardenVpnService : VpnService() {
                 core.startVpn(pfd.detachFd())
                 currentDns = dnsServers
                 isRunning = true
+                VpnPrefs.clearError(this@NetWardenVpnService)
                 VpnPrefs.setStartedAt(this@NetWardenVpnService, System.currentTimeMillis())
                 VpnPrefs.setWanted(this@NetWardenVpnService, true)
+                (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(REVOKED_NOTIFICATION_ID)
                 startNotificationUpdates()
                 requestTileStateUpdate()
                 if (activeNet != null) {
@@ -382,10 +384,10 @@ class NetWardenVpnService : VpnService() {
 
     private fun stopVpnInternal() {
         stopNotificationUpdates()
-        requestTileStateUpdate()
         VpnPrefs.setStartedAt(this, null)
         checkAndRecordError()
         if (!isRunning) {
+            requestTileStateUpdate()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
@@ -413,6 +415,7 @@ class NetWardenVpnService : VpnService() {
         } catch (e: Exception) {
             Log.w(TAG, "Failed to clear underlying networks", e)
         }
+        requestTileStateUpdate()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -439,6 +442,7 @@ class NetWardenVpnService : VpnService() {
 
     override fun onRevoke() {
         VpnPrefs.setWanted(this, false)
+        VpnPrefs.recordError(this, getString(R.string.vpn_error_revoked), System.currentTimeMillis())
         notifyRevoked()
         checkAndRecordError()
         stopVpn()
