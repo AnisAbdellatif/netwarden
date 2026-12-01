@@ -96,9 +96,10 @@ fun StatusScreen(
     modifier: Modifier = Modifier,
     vpnStartedAt: Long? = null,
     lastErrorAt: Long? = null,
- lastErrorText: String? = null,
+    lastErrorText: String? = null,
     domains: DomainsViewModel? = null,
-    onSetNewAppAlert: (Boolean) -> Unit = {}
+    onSetNewAppAlert: (Boolean) -> Unit = {},
+    onSetSiUnits: (Boolean) -> Unit = {}
 ) {
     val snackbar = remember { SnackbarHostState() }
     Scaffold(
@@ -449,6 +450,16 @@ fun StatusScreen(
                             subtitle = stringResource(R.string.settings_bits_desc),
                             checked = settings.bits,
                             onCheckedChange = onSetBits
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        ToggleRow(
+                            title = stringResource(R.string.settings_si_units_title),
+                            subtitle = stringResource(R.string.settings_si_units_desc),
+                            checked = settings.siUnits,
+                            onCheckedChange = onSetSiUnits
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),

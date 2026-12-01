@@ -391,6 +391,7 @@ class MainActivity : ComponentActivity() {
                                     lastErrorAt = uiState.lastErrorAt,
                                     lastErrorText = uiState.lastErrorText,
                                     onSetBits = { viewModel.setBits(it) },
+                                    onSetSiUnits = { viewModel.setSiUnits(it) },
                                     onSetHideSystem = { viewModel.setHideSystem(it) },
                                     onSetStartOnBoot = { viewModel.setStartOnBoot(it) },
                                     onSetNewAppAlert = { viewModel.setNewAppAlert(it) },

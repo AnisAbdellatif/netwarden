@@ -214,6 +214,10 @@ class MainViewModel(
         settings.setBits(bits)
     }
 
+    fun setSiUnits(si: Boolean) {
+        settings.setSiUnits(si)
+    }
+
     fun setHideSystem(hide: Boolean) {
         settings.setHideSystem(hide)
     }

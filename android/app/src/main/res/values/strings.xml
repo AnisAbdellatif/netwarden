@@ -59,6 +59,8 @@
     <!-- Settings Screen -->
     <string name="settings_bits_title">Show speeds in bits</string>
     <string name="settings_bits_desc">Mb/s instead of MB/s</string>
+    <string name="settings_si_units_title">Use decimal (SI) units</string>
+    <string name="settings_si_units_desc">1000-based KB/MB instead of 1024-based</string>
     <string name="settings_hide_system_title">Hide system apps</string>
     <string name="settings_usage_access_title">Usage access</string>
     <string name="settings_how_it_works_title">How NetWarden works</string>

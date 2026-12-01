@@ -474,7 +474,9 @@ impl NetCore {
                 remote: c.remote.map(|r| r.to_string()).unwrap_or_default(),
                 state: c.state.clone(),
                 #[cfg(target_os = "android")]
-                host: c.remote.and_then(|remote| netplatform::host_for_flow(c.local, remote)),
+                host: c
+                    .remote
+                    .and_then(|remote| netplatform::host_for_flow(c.local, remote)),
                 #[cfg(not(target_os = "android"))]
                 host: None,
             })
@@ -513,6 +515,7 @@ fn vpn_running() -> bool {
 }
 
 static BITS: AtomicBool = AtomicBool::new(false);
+static SI: AtomicBool = AtomicBool::new(false);
 
 #[uniffi::export]
 pub fn set_units_bits(bits: bool) {
@@ -520,23 +523,53 @@ pub fn set_units_bits(bits: bool) {
 }
 
 #[uniffi::export]
+pub fn set_units_si(si: bool) {
+    SI.store(si, Ordering::Relaxed);
+}
+
+fn format_si_bytes(bytes: f64, bits: bool) -> String {
+    let (val, labels) = if bits {
+        (bytes * 8.0, ["bit", "kbit", "Mbit", "Gbit"])
+    } else {
+        (bytes, ["B", "KB", "MB", "GB"])
+    };
+    let mut scaled = val;
+    let mut idx = 0;
+    while scaled.abs() >= 1000.0 && idx + 1 < labels.len() {
+        scaled /= 1000.0;
+        idx += 1;
+    }
+    let num = if scaled >= 100.0 || scaled == scaled.trunc() {
+        format!("{:.0}", scaled)
+    } else if scaled >= 10.0 {
+        format!("{:.1}", scaled)
+    } else {
+        format!("{:.2}", scaled)
+    };
+    format!("{} {}", num, labels[idx])
+}
+
+#[uniffi::export]
 pub fn format_rate(bytes_per_sec: f64) -> String {
     let bits = BITS.load(Ordering::Relaxed);
-    let s = netcore::units::format_rate(bytes_per_sec, bits);
-    if s.is_empty() {
-        if bits {
-            "0 b/s".into()
-        } else {
-            "0 B/s".into()
-        }
+    if bytes_per_sec < 0.5 {
+        return if bits { "0 b/s".into() } else { "0 B/s".into() };
+    }
+    if SI.load(Ordering::Relaxed) {
+        format!("{}/s", format_si_bytes(bytes_per_sec, bits))
     } else {
-        s
+        netcore::units::format_rate(bytes_per_sec, bits)
     }
 }
 
 #[uniffi::export]
 pub fn format_bytes(bytes: f64) -> String {
-    netcore::units::format_bytes(bytes, BITS.load(Ordering::Relaxed))
+    let bits = BITS.load(Ordering::Relaxed);
+    if SI.load(Ordering::Relaxed) {
+        format_si_bytes(bytes, bits)
+    } else {
+        netcore::units::format_bytes(bytes, bits)
+    }
 }
 
 #[uniffi::export]
@@ -627,5 +660,26 @@ mod tests {
         let _ = core.history(None);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_units_si_and_bits() {
+        set_units_si(false);
+        set_units_bits(false);
+        assert_eq!(format_bytes(1024.0), "1 KB");
+        assert_eq!(format_bytes(1000.0), "1000 B");
+
+        set_units_si(true);
+        assert_eq!(format_bytes(1000.0), "1 KB");
+        assert_eq!(format_bytes(1_500_000.0), "1.50 MB");
+        assert_eq!(format_rate(0.0), "0 B/s");
+
+        set_units_bits(true);
+        assert_eq!(format_bytes(125.0), "1 kbit");
+        assert_eq!(format_rate(125_000.0), "1 Mbit/s");
+        assert_eq!(format_rate(0.0), "0 b/s");
+
+        set_units_si(false);
+        set_units_bits(false);
     }
 }

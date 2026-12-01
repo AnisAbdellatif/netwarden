@@ -177,6 +177,10 @@ class FakeSettings(
         _settings.update { it.copy(bits = bits) }
     }
 
+    override fun setSiUnits(si: Boolean) {
+        _settings.update { it.copy(siUnits = si) }
+    }
+
     override fun setHideSystem(hide: Boolean) {
         _settings.update { it.copy(hideSystem = hide) }
     }

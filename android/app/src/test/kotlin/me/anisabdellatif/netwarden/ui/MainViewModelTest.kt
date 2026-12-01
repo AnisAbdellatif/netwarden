@@ -181,6 +181,10 @@ class MainViewModelTest {
         testScheduler.runCurrent()
         assertTrue(viewModel.state.value.settings.bits)
 
+        viewModel.setSiUnits(true)
+        testScheduler.runCurrent()
+        assertTrue(viewModel.state.value.settings.siUnits)
+
         viewModel.setHideSystem(true)
         testScheduler.runCurrent()
         assertTrue(viewModel.state.value.settings.hideSystem)
