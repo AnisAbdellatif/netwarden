@@ -5,13 +5,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import me.anisabdellatif.netwarden.stats.UsageRow
 import uniffi.netandroid.AppRow
+import uniffi.netandroid.BudgetStatus
+import uniffi.netandroid.CondAction
+import uniffi.netandroid.CondRule
 import uniffi.netandroid.Connection
+import uniffi.netandroid.DayUsage
+import uniffi.netandroid.DeviceContext
 import uniffi.netandroid.Direction
 import uniffi.netandroid.Feature
 import uniffi.netandroid.NetCoreInterface
 import uniffi.netandroid.RatePoint
 import uniffi.netandroid.RuleRow
 import uniffi.netandroid.Snapshot
+import uniffi.netandroid.Trigger
 
 class FakeNetCore(
     var currentSnapshot: Snapshot = createSnapshot(),
@@ -31,6 +37,15 @@ class FakeNetCore(
     val startVpnCalls = mutableListOf<Int>()
     var stopVpnCalls = 0
     var saveCalls = 0
+
+    override fun setContext(ctx: DeviceContext) = Unit
+    override fun condRules(key: String?): List<CondRule> = emptyList()
+    override fun addCondRule(key: String, action: CondAction, trigger: Trigger): ULong = 0uL
+    override fun setCondRuleEnabled(id: ULong, enabled: Boolean) = Unit
+    override fun removeCondRule(id: ULong) = Unit
+    override fun activeCondRuleIds(): List<ULong> = emptyList()
+    override fun dailyUsage(key: String?, days: UInt): List<DayUsage> = emptyList()
+    override fun budgetStatus(): List<BudgetStatus> = emptyList()
 
     override fun snapshot(): Snapshot = currentSnapshot
 
@@ -78,7 +93,7 @@ class FakeNetCore(
         clearRulesCalls.add(key)
         currentSnapshot = currentSnapshot.copy(
             apps = currentSnapshot.apps.map {
-                if (it.key == key) it.copy(blocked = false, limitDown = null, limitUp = null) else it
+                if (it.key == key) it.copy(blocked = false, limitDown = null, limitUp = null, condRules = 0u, condBlocking = false) else it
             }
         )
         rulesList = rulesList.filter { it.key != key }

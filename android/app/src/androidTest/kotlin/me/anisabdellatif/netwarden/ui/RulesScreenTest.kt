@@ -44,9 +44,9 @@ class RulesScreenTest {
     @Test
     fun filterChipsFilter() {
         val rules = listOf(
-            RuleRow("app1", "Firefox", "org.mozilla.firefox", blocked = true, limitDown = null, limitUp = null),
-            RuleRow("app2", "Chrome", "com.android.chrome", blocked = false, limitDown = 1024u * 1024u, limitUp = null),
-            RuleRow("app3", "Signal", "org.thoughtcrime.securesms", blocked = true, limitDown = null, limitUp = 512u * 1024u)
+            RuleRow("app1", "Firefox", "org.mozilla.firefox", blocked = true, limitDown = null, limitUp = null, condRules = 0u),
+            RuleRow("app2", "Chrome", "com.android.chrome", blocked = false, limitDown = 1024u * 1024u, limitUp = null, condRules = 0u),
+            RuleRow("app3", "Signal", "org.thoughtcrime.securesms", blocked = true, limitDown = null, limitUp = 512u * 1024u, condRules = 0u)
         )
 
         composeTestRule.setContent {
@@ -93,7 +93,8 @@ class RulesScreenTest {
             packageName = "org.mozilla.firefox",
             blocked = true,
             limitDown = null,
-            limitUp = null
+            limitUp = null,
+            condRules = 0u
         )
         var clearedKey: String? = null
 
@@ -134,7 +135,8 @@ class RulesScreenTest {
             packageName = "com.video",
             blocked = false,
             limitDown = 1024u * 1024u,
-            limitUp = null
+            limitUp = null,
+            condRules = 0u
         )
         var limiterTurnedOn = false
 

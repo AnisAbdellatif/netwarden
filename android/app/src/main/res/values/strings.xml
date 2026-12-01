@@ -8,6 +8,7 @@
 
     <!-- Notification & Service -->
     <string name="notification_action_stop">Stop</string>
+    <string name="notification_channel_alerts">Alerts</string>
     <string name="notification_channel_name">NetWarden VPN</string>
     <string name="notification_channel_description">Ongoing NetWarden VPN service status</string>
     <string name="notification_revoked_title">NetWarden stopped</string>

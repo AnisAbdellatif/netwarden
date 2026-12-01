@@ -1,5 +1,12 @@
 uniffi::setup_scaffolding!();
 
+mod conditions;
+
+use conditions::CondStore;
+pub use conditions::{
+    BudgetPeriod, BudgetStatus, CondAction, CondRule, DayUsage, DeviceContext, NetKind, Trigger,
+};
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -51,6 +58,10 @@ pub struct AppRow {
     pub blocked: bool,
     pub limit_down: Option<u32>,
     pub limit_up: Option<u32>,
+    #[uniffi(default = 0)]
+    pub cond_rules: u32,
+    #[uniffi(default = false)]
+    pub cond_blocking: bool,
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
@@ -61,6 +72,8 @@ pub struct RuleRow {
     pub blocked: bool,
     pub limit_down: Option<u32>,
     pub limit_up: Option<u32>,
+    #[uniffi(default = 0)]
+    pub cond_rules: u32,
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
@@ -126,21 +139,36 @@ impl std::error::Error for CoreError {}
 
 #[derive(uniffi::Object)]
 pub struct NetCore {
-    engine: Arc<Mutex<netcore::Engine>>,
+    engine: Mutex<netcore::Engine>,
+    conditions: Mutex<CondStore>,
+    context: Mutex<DeviceContext>,
 }
 
 impl NetCore {
-    fn with_engine(engine: netcore::Engine) -> Arc<Self> {
-        let engine = Arc::new(Mutex::new(engine));
-        let weak = Arc::downgrade(&engine);
+    fn with_engine(mut engine: netcore::Engine) -> Arc<Self> {
+        let conditions = CondStore::load(engine.config_dir()).unwrap_or_else(|e| {
+            engine.last_error = Some(format!("Cannot read conditions: {e}"));
+            CondStore::default()
+        });
+        let core = Arc::new(Self {
+            engine: Mutex::new(engine),
+            conditions: Mutex::new(conditions),
+            context: Mutex::default(),
+        });
+        core.reevaluate(&mut core.lock());
+        let weak = Arc::downgrade(&core);
         std::thread::spawn(move || {
-            while let Some(engine) = weak.upgrade() {
-                engine.lock().unwrap_or_else(|e| e.into_inner()).tick();
-                drop(engine);
+            while let Some(core) = weak.upgrade() {
+                {
+                    let mut engine = core.lock();
+                    engine.tick();
+                    core.reevaluate(&mut engine);
+                }
+                drop(core);
                 std::thread::sleep(netcore::engine::TICK);
             }
         });
-        Arc::new(Self { engine })
+        core
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, netcore::Engine> {
@@ -222,6 +250,7 @@ impl NetCore {
 
     pub fn snapshot(&self) -> Snapshot {
         let engine = self.lock();
+        let conditions = self.conditions.lock().unwrap_or_else(|e| e.into_inner());
         let mut apps: Vec<AppRow> = engine
             .apps
             .values()
@@ -239,6 +268,8 @@ impl NetCore {
                     == Some(netcore::FwAction::Deny),
                 limit_down: engine.rules.effective_limit(&a.key, netcore::Dir::In),
                 limit_up: engine.rules.effective_limit(&a.key, netcore::Dir::Out),
+                cond_rules: conditions.rules.iter().filter(|r| r.key == a.key).count() as u32,
+                cond_blocking: engine.overlay.get(&a.key).is_some_and(|p| p.deny_out),
             })
             .collect();
 
@@ -271,6 +302,11 @@ impl NetCore {
 
     pub fn rules(&self) -> Vec<RuleRow> {
         let engine = self.lock();
+        let conditions = self.conditions.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cond_counts = std::collections::HashMap::<&str, u32>::new();
+        for rule in &conditions.rules {
+            *cond_counts.entry(&rule.key).or_default() += 1;
+        }
         let mut seen = std::collections::HashSet::new();
         let mut rows = Vec::new();
 
@@ -320,6 +356,7 @@ impl NetCore {
             }
 
             rows.push(RuleRow {
+                cond_rules: cond_counts.remove(key.as_str()).unwrap_or(0),
                 key,
                 name,
                 package_name,
@@ -329,12 +366,34 @@ impl NetCore {
             });
         }
 
+        for rule in &conditions.rules {
+            if let Some(cond_rules) = cond_counts.remove(rule.key.as_str()) {
+                rows.push(RuleRow {
+                    key: rule.key.clone(),
+                    name: rule.name.clone(),
+                    package_name: rule.package_name.clone(),
+                    blocked: false,
+                    limit_down: None,
+                    limit_up: None,
+                    cond_rules,
+                });
+            }
+        }
         rows.sort_by_cached_key(|r| (r.name.to_lowercase(), r.key.clone()));
         rows
     }
 
     pub fn clear_rules(&self, key: String) {
         let mut engine = self.lock();
+        {
+            let mut store = self.conditions.lock().unwrap_or_else(|e| e.into_inner());
+            let before = store.rules.len();
+            store.rules.retain(|rule| rule.key != key);
+            if store.rules.len() != before {
+                store.save(&mut engine);
+            }
+        }
+        self.reevaluate(&mut engine);
         engine.delete_rules(&key);
     }
 
@@ -517,6 +576,7 @@ mod tests {
                 blocked: true,
                 limit_down: None,
                 limit_up: None,
+                cond_rules: 0,
             }
         );
         assert_eq!(
@@ -528,6 +588,7 @@ mod tests {
                 blocked: false,
                 limit_down: Some(1000),
                 limit_up: None,
+                cond_rules: 0,
             }
         );
 

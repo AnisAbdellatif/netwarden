@@ -56,7 +56,9 @@ class MainViewModelTest {
         running = true,
         blocked = blocked,
         limitDown = limitDown,
-        limitUp = limitUp
+        limitUp = limitUp,
+        condRules = 0u,
+        condBlocking = false
     )
 
     @Test
@@ -305,8 +307,8 @@ class MainViewModelTest {
 
     @Test
     fun rulesListComesFromCoreRules() = runTest(testDispatcher) {
-        val rule1 = RuleRow("app1", "Firefox", "org.mozilla.firefox", true, null, null)
-        val rule2 = RuleRow("app2", "Chrome", "com.android.chrome", false, 100000u, null)
+        val rule1 = RuleRow("app1", "Firefox", "org.mozilla.firefox", true, null, null, condRules = 0u)
+        val rule2 = RuleRow("app2", "Chrome", "com.android.chrome", false, 100000u, null, condRules = 0u)
         val core = FakeNetCore(rulesList = listOf(rule1, rule2))
         val settings = FakeSettings()
         val device = FakeDeviceInfo()

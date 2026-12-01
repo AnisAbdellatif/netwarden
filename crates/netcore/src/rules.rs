@@ -190,6 +190,32 @@ impl Policy {
     }
 }
 
+pub fn merge_overlay(base: &mut Policy, overlay: &Policy, blocker_on: bool, limiter_on: bool) {
+    for extra in &overlay.apps {
+        let deny_in = blocker_on && extra.deny_in;
+        let deny_out = blocker_on && extra.deny_out;
+        let limit_in = extra.limit_in.filter(|_| limiter_on);
+        let limit_out = extra.limit_out.filter(|_| limiter_on);
+        if !deny_in && !deny_out && limit_in.is_none() && limit_out.is_none() {
+            continue;
+        }
+        if let Some(app) = base.apps.iter_mut().find(|app| app.key == extra.key) {
+            app.deny_in |= deny_in;
+            app.deny_out |= deny_out;
+            app.limit_in = app.limit_in.into_iter().chain(limit_in).min();
+            app.limit_out = app.limit_out.into_iter().chain(limit_out).min();
+        } else {
+            base.apps.push(AppPolicy {
+                deny_in,
+                deny_out,
+                limit_in,
+                limit_out,
+                ..extra.clone()
+            });
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RuleSet {
     pub rules: Vec<Rule>,
@@ -437,6 +463,33 @@ impl RuleSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlay_takes_stricter_rules_and_respects_switches() {
+        let app = AppPolicy {
+            key: "a".into(), path: "/a".into(), deny_in: true, deny_out: false,
+            limit_in: Some(10), limit_out: Some(20),
+        };
+        let base = Policy { apps: vec![app.clone()] };
+        let overlay = Policy { apps: vec![
+            AppPolicy { deny_in: false, deny_out: true, limit_in: Some(15), limit_out: Some(5), ..app.clone() },
+            AppPolicy { key: "b".into(), path: "/b".into(), ..app },
+        ] };
+        let mut disabled = base.clone();
+        merge_overlay(&mut disabled, &overlay, false, false);
+        assert_eq!(disabled, base);
+        let mut block = base.clone();
+        merge_overlay(&mut block, &overlay, true, false);
+        assert!(block.apps[0].deny_in && block.apps[0].deny_out);
+        assert_eq!(block.apps[0].limit_out, Some(20));
+        assert_eq!(block.apps[1].limit_in, None);
+        let mut limit = base;
+        merge_overlay(&mut limit, &overlay, false, true);
+        assert!(!limit.apps[0].deny_out && !limit.apps[1].deny_in);
+        assert_eq!(limit.apps[0].limit_in, Some(10));
+        assert_eq!(limit.apps[0].limit_out, Some(5));
+        assert_eq!(limit.apps[1].path, "/b");
+    }
 
     #[test]
     fn higher_weight_changes_the_policy_for_overlapping_rules() {

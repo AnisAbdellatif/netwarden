@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -39,6 +40,7 @@ class NetWardenVpnService : VpnService() {
     private var notificationUpdateExecutor: ScheduledExecutorService? = null
     private var isRunning = false
     private var currentDns: List<InetAddress>? = null
+    private var contextReporter: ContextReporter? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -201,6 +203,7 @@ class NetWardenVpnService : VpnService() {
 
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             val activeNet = cm.activeNetwork
+            val initialCapabilities = activeNet?.let(cm::getNetworkCapabilities)
             val linkProps = activeNet?.let { cm.getLinkProperties(it) }
             val dnsServers = linkProps?.dnsServers.orEmpty()
 
@@ -223,7 +226,13 @@ class NetWardenVpnService : VpnService() {
             }
 
             try {
-                core.startVpn(pfd.detachFd())
+                pfd.use {
+                    ContextReporter(this, core).also { reporter ->
+                        contextReporter = reporter
+                        reporter.start(activeNet, initialCapabilities)
+                    }
+                    core.startVpn(it.detachFd())
+                }
                 currentDns = dnsServers
                 isRunning = true
                 VpnPrefs.clearError(this@NetWardenVpnService)
@@ -331,6 +340,10 @@ class NetWardenVpnService : VpnService() {
                 }
             }
 
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                runOnExecutor { contextReporter?.setNetwork(network, networkCapabilities) }
+            }
+
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 runOnExecutor {
                     if (!isRunning) return@runOnExecutor
@@ -350,6 +363,7 @@ class NetWardenVpnService : VpnService() {
                 runOnExecutor {
                     if (!isRunning) return@runOnExecutor
                     try {
+                        contextReporter?.lostNetwork(network)
                         setUnderlyingNetworks(null)
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed to clear underlying network", e)
@@ -383,6 +397,13 @@ class NetWardenVpnService : VpnService() {
     }
 
     private fun stopVpnInternal() {
+        try {
+            contextReporter?.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to stop context reporting", e)
+        } finally {
+            contextReporter = null
+        }
         stopNotificationUpdates()
         VpnPrefs.setStartedAt(this, null)
         checkAndRecordError()

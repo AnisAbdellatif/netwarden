@@ -65,7 +65,9 @@ class AppsScreenTest {
         running = true,
         blocked = blocked,
         limitDown = null,
-        limitUp = null
+        limitUp = null,
+        condRules = 0u,
+        condBlocking = false
     )
 
     @Test

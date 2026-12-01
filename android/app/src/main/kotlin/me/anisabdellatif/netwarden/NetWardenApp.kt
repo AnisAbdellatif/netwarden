@@ -22,12 +22,18 @@ class NetWardenApp : Application() {
         }
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.createNotificationChannel(channel)
+        notificationManager.createNotificationChannel(NotificationChannel(
+            NOTIFICATION_CHANNEL_ALERTS,
+            getString(R.string.notification_channel_alerts),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ))
 
         core = NetCore(filesDir.absolutePath, AndroidShim(this))
         settings = SettingsStore(this)
     }
 
     companion object {
+        const val NOTIFICATION_CHANNEL_ALERTS = "alerts"
         const val NOTIFICATION_CHANNEL_VPN = "vpn"
     }
 }
