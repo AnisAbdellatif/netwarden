@@ -5,7 +5,10 @@ import javax.inject.Inject
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.roborazzi)
 }
+
+roborazzi { outputDir.set(file("src/test/screenshots")) }
 
 val abisProperty = providers.gradleProperty("netwarden.abis")
 val targetAbis: List<String> = abisProperty.orNull
@@ -81,6 +84,26 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+}
+
+// Host build of the uniffi cdylib so JVM unit tests can load `netandroid` through JNA.
+// The target dir may be relocated (~/.cargo/config.toml), so ask cargo instead of assuming ./target.
+fun cargoTargetDir(): File {
+    val out = ProcessBuilder("cargo", "metadata", "--format-version", "1", "--no-deps")
+        .directory(rootDir.parentFile).start().inputStream.bufferedReader().readText()
+    return File(Regex(""""target_directory":"([^"]+)"""").find(out)!!.groupValues[1])
+}
+val cargoHostBuild = tasks.register<Exec>("cargoHostBuild") {
+    workingDir = rootDir.parentFile
+    commandLine("cargo", "build", "-p", "netandroid")
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(cargoHostBuild)
+    doFirst { systemProperty("jna.library.path", File(cargoTargetDir(), "debug").absolutePath) }
 }
 
 dependencies {
@@ -104,6 +127,12 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.jna) // desktop natives; the @aar above only has Android ones
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)

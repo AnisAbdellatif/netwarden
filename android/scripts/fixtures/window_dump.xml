@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" content-desc="" checked="false" focused="false" bounds="[0,0][1080,2400]">
+    <node index="0" text="NetWarden" class="android.widget.TextView" content-desc="" checked="false" focused="false" bounds="[48,120][400,200]" />
+    <node index="1" text="Start monitoring" class="android.widget.Button" content-desc="" checked="false" focused="false" bounds="[100,600][500,700]" />
+    <node index="2" text="" class="android.widget.ImageButton" content-desc="Stop monitoring" checked="false" focused="false" bounds="[900,300][1000,400]" />
+    <node index="3" text="Blocker" class="android.widget.Switch" content-desc="" checked="true" focused="false" bounds="[48,800][1032,900]" />
+    <node index="4" text="Search apps" class="android.widget.EditText" content-desc="" checked="false" focused="true" bounds="[48,1000][1032,1100]" />
+    <node index="5" text="Monitoring off" class="android.widget.TextView" content-desc="" checked="false" focused="false" bounds="[48,1200][600,1260]" />
+    <node index="6" text="Apps" class="android.widget.TextView" content-desc="" checked="false" focused="false" bounds="[0,2200][540,2400]" />
+    <node index="7" text="Apps &amp; rules" class="android.widget.TextView" content-desc="" checked="false" focused="false" bounds="[540,2200][1080,2400]" />
+  </node>
+</hierarchy>
