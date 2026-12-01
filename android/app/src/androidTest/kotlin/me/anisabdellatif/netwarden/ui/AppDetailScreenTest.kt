@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -91,6 +92,7 @@ class AppDetailScreenTest {
         }
 
         composeTestRule.onNodeWithText(context.getString(R.string.detail_block_internet))
+            .performScrollTo()
             .performClick()
 
         assertEquals(true, blockedResult)
@@ -119,6 +121,7 @@ class AppDetailScreenTest {
         }
 
         composeTestRule.onNodeWithText(context.getString(R.string.detail_limit_preset_1m))
+            .performScrollTo()
             .performClick()
 
         assertEquals(Direction.DOWN, limitDir)
@@ -144,10 +147,12 @@ class AppDetailScreenTest {
 
         // Tap "Custom" chip to show custom rate text field
         composeTestRule.onNodeWithText(context.getString(R.string.detail_limit_custom))
+            .performScrollTo()
             .performClick()
 
         // Find the custom rate text field and enter bad input
         composeTestRule.onNodeWithText(context.getString(R.string.detail_custom_download_label))
+            .performScrollTo()
             .performTextInput("not-a-rate")
 
         // Tap the apply button
@@ -179,6 +184,7 @@ class AppDetailScreenTest {
         }
 
         composeTestRule.onNodeWithText(context.getString(R.string.detail_turn_on_limiter))
+            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
 
