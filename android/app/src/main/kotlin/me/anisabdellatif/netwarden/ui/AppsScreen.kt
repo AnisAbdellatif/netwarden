@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -966,9 +968,10 @@ private fun AppRowItem(
 
             val hasLimit = app.limitDown != null || app.limitUp != null
             if (app.blocked || hasLimit) {
-                Row(
+                // Badges wrap as whole chips when the row is narrow or the font is large.
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (app.blocked) {
                         RuleBadge(
@@ -1067,10 +1070,11 @@ private fun UsageRowItem(
         }
 
         Text(
-            text = totalFormatted,
+            // Non-breaking space keeps "3.81 MB" together at large font sizes.
+            text = totalFormatted.replace(' ', '\u00A0'),
             style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
             textAlign = TextAlign.End,
-            modifier = Modifier.width(72.dp)
+            modifier = Modifier.widthIn(min = 72.dp)
         )
     }
 }
