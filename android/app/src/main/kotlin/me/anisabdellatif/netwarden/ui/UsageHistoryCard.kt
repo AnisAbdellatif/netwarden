@@ -181,7 +181,7 @@ private fun DayLabels(days: List<DayUsage>, range: Int, modifier: Modifier) {
     val style = MaterialTheme.typography.labelSmall.merge(TabularNumbers)
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     if (range <= 7) {
-        val fmt = remember { SimpleDateFormat("EEEEE", Locale.getDefault()) }
+        val fmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
         Row(modifier.fillMaxWidth()) {
             days.forEach {
                 Text(fmt.format(Date(it.dayStartUnix * 1000)), style = style, color = color, maxLines = 1, softWrap = false,
