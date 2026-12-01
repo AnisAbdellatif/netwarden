@@ -107,7 +107,10 @@ fun AppDetailScreen(
     onSetLimiterOn: (Boolean) -> Unit = {},
     showBack: Boolean = true,
     modifier: Modifier = Modifier,
-    domains: DomainsViewModel? = null
+    domains: DomainsViewModel? = null,
+    conditions: ConditionsViewModel? = null,
+    hasUsageAccess: Boolean = false,
+    onOpenUsageAccess: () -> Unit = {}
 ) {
     val app = snapshot?.apps?.firstOrNull { it.key == key }
     val rule = rules.firstOrNull { it.key == key }
@@ -305,6 +308,7 @@ fun AppDetailScreen(
                                 onSetBlocked = onSetBlocked,
                                 onSetLimit = onSetLimit
                             )
+                            conditions?.let { ConditionsSection(key, it, hasUsageAccess, onOpenUsageAccess) }
                         }
                     }
                 } else {
@@ -402,6 +406,10 @@ fun AppDetailScreen(
                         onSetBlocked = onSetBlocked,
                         onSetLimit = onSetLimit
                     )
+                    conditions?.let {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        ConditionsSection(key, it, hasUsageAccess, onOpenUsageAccess)
+                    }
 
                     Spacer(modifier = Modifier.height(16.dp))
 

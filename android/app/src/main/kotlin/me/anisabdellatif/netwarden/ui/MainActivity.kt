@@ -138,6 +138,7 @@ class MainActivity : ComponentActivity() {
                 val viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory)
                 val uiState by viewModel.state.collectAsStateWithLifecycle()
                 val domains: DomainsViewModel = viewModel { DomainsViewModel(app.core) }
+                val conditions: ConditionsViewModel = viewModel { ConditionsViewModel(app.core) }
 
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     viewModel.refreshUsage()
@@ -355,6 +356,9 @@ class MainActivity : ComponentActivity() {
                                     onSetBlockerOn = { viewModel.setBlockerOn(it) },
                                     onSetLimiterOn = { viewModel.setLimiterOn(it) },
                                     domains = domains,
+                                    conditions = conditions,
+                                    hasUsageAccess = uiState.hasUsageAccess,
+                                    onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
                                     showBack = isCompact
                                 )
                             }

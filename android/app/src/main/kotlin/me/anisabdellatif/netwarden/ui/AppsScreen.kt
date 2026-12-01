@@ -967,7 +967,7 @@ private fun AppRowItem(
             )
 
             val hasLimit = app.limitDown != null || app.limitUp != null
-            if (app.blocked || hasLimit) {
+            if (app.blocked || hasLimit || app.condBlocking) {
                 // Badges wrap as whole chips when the row is narrow or the font is large.
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -976,6 +976,13 @@ private fun AppRowItem(
                     if (app.blocked) {
                         RuleBadge(
                             text = blockedText,
+                            tone = BadgeTone.Blocked,
+                            icon = Icons.Outlined.Block
+                        )
+                    }
+                    if (app.condBlocking && !app.blocked) {
+                        RuleBadge(
+                            text = stringResource(R.string.cond_badge_blocked_now),
                             tone = BadgeTone.Blocked,
                             icon = Icons.Outlined.Block
                         )

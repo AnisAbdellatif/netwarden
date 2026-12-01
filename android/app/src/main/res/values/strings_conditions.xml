@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cond_title">Conditions</string>
+    <string name="cond_empty">No conditions. Add one to block or limit this app only when it applies.</string>
+    <string name="cond_add">Add condition</string>
+    <string name="cond_delete">Delete condition</string>
+    <string name="cond_enabled_switch">Enable condition: %1$s</string>
+    <string name="cond_active_now">Active now</string>
+    <string name="cond_badge_blocked_now">Blocked now</string>
+    <plurals name="cond_count">
+        <item quantity="one">%d condition</item>
+        <item quantity="other">%d conditions</item>
+    </plurals>
+    <string name="cond_quick_15m">Block for 15 min</string>
+    <string name="cond_quick_1h">Block for 1 h</string>
+    <string name="cond_quick_8h">Block for 8 h</string>
+
+    <string name="cond_summary">%1$s %2$s</string>
+    <string name="cond_action_block">Block</string>
+    <string name="cond_action_limit">Limit to %1$s</string>
+    <string name="cond_limit_both">↓ %1$s ↑ %2$s</string>
+    <string name="cond_limit_down">↓ %1$s</string>
+    <string name="cond_limit_up">↑ %1$s</string>
+    <string name="cond_trigger_wifi">on Wi‑Fi</string>
+    <string name="cond_trigger_cellular">on mobile data</string>
+    <string name="cond_trigger_other">on other networks</string>
+    <string name="cond_trigger_offline">while offline</string>
+    <string name="cond_trigger_roaming">while roaming</string>
+    <plurals name="cond_trigger_until_min">
+        <item quantity="one">for %d more min</item>
+        <item quantity="other">for %d more min</item>
+    </plurals>
+    <string name="cond_trigger_until_hm">for %1$d h %2$d min more</string>
+    <string name="cond_trigger_schedule">%1$s–%2$s, %3$s</string>
+    <string name="cond_days_all">every day</string>
+    <string name="cond_days_range">%1$s–%2$s</string>
+    <string name="cond_trigger_screen_off">while the screen is off</string>
+    <string name="cond_trigger_background">while in the background</string>
+    <string name="cond_trigger_budget_daily">after %1$s a day</string>
+    <string name="cond_trigger_budget_monthly">after %1$s a month</string>
+    <string name="cond_with_used">%1$s (%2$s used)</string>
+
+    <string name="cond_sheet_title">Add a condition</string>
+    <string name="cond_sheet_action">What to do</string>
+    <string name="cond_sheet_trigger">When</string>
+    <string name="cond_action_block_chip">Block</string>
+    <string name="cond_action_limit_chip">Limit speed</string>
+    <string name="cond_limit_down_field">Download limit</string>
+    <string name="cond_limit_up_field">Upload limit</string>
+    <string name="cond_limit_hint">For example 1MB or 500KB (per second)</string>
+    <string name="cond_limit_invalid">Not a valid rate</string>
+    <string name="cond_limit_required">Enter at least one limit</string>
+    <string name="cond_opt_cellular">On mobile data</string>
+    <string name="cond_opt_wifi">On Wi‑Fi</string>
+    <string name="cond_opt_roaming">While roaming</string>
+    <string name="cond_opt_until">For a duration or until a time</string>
+    <string name="cond_opt_schedule">On a schedule</string>
+    <string name="cond_opt_screen_off">While the screen is off</string>
+    <string name="cond_opt_background">While in the background</string>
+    <string name="cond_opt_budget">After a data budget is used</string>
+    <string name="cond_dur_15m">15 min</string>
+    <string name="cond_dur_1h">1 h</string>
+    <string name="cond_dur_4h">4 h</string>
+    <string name="cond_dur_8h">8 h</string>
+    <string name="cond_dur_24h">24 h</string>
+    <string name="cond_until_mode_duration">For a duration</string>
+    <string name="cond_until_mode_clock">Until a time</string>
+    <string name="cond_until_at">Until %1$s</string>
+    <string name="cond_schedule_days">Days</string>
+    <string name="cond_schedule_from">From %1$s</string>
+    <string name="cond_schedule_to">To %1$s</string>
+    <string name="cond_schedule_invalid">Pick at least one day and different start and end times</string>
+    <string name="cond_background_notice">Detecting the foreground app needs usage access. Without it this condition never applies.</string>
+    <string name="cond_open_usage_access">Open usage access</string>
+    <string name="cond_budget_daily">Daily</string>
+    <string name="cond_budget_monthly">Monthly</string>
+    <string name="cond_budget_reset_day">Reset day (1–28)</string>
+    <string name="cond_budget_amount">Amount</string>
+    <string name="cond_unit_mb">MB</string>
+    <string name="cond_unit_gb">GB</string>
+    <string name="cond_budget_invalid">Enter an amount above zero</string>
+    <string name="cond_confirm">Add</string>
+    <string name="cond_cancel">Cancel</string>
+    <string name="cond_pick_time">Select time</string>
+    <string name="cond_ok">OK</string>
+
+    <string name="budget_warn_daily">%1$s has used 80 %% of its daily budget</string>
+    <string name="budget_warn_monthly">%1$s has used 80 %% of its monthly budget</string>
+    <string name="budget_reached_blocked">%1$s reached its budget and is blocked</string>
+    <string name="budget_reached_limited">%1$s reached its budget and is limited</string>
+</resources>
