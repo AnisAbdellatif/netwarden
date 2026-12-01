@@ -49,6 +49,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
@@ -213,7 +215,20 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val backStack = remember { mutableStateListOf<Any>(initialRoute) }
-                val sceneStrategy = rememberListDetailSceneStrategy<Any>()
+                // The scaffold auto-focuses the destination pane, which lands on the always-visible
+                // search field and opens the keyboard (issuetracker 452372356). copy() drops the flag.
+                val baseDirective = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                val directive = remember(baseDirective) {
+                    with(baseDirective) {
+                        PaneScaffoldDirective(
+                            maxHorizontalPartitions, horizontalPartitionSpacerSize,
+                            maxVerticalPartitions, verticalPartitionSpacerSize,
+                            defaultPanePreferredWidth, defaultPanePreferredHeight,
+                            excludedBounds, shouldAutoFocusCurrentDestination = false
+                        )
+                    }
+                }
+                val sceneStrategy = rememberListDetailSceneStrategy<Any>(directive = directive)
 
                 val windowAdaptiveInfo = currentWindowAdaptiveInfo()
                 val isCompact = !windowAdaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)

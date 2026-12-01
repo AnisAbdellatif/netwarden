@@ -64,10 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -433,9 +430,6 @@ private fun SearchPill(
             runCatching { focusRequester.requestFocus() }
         }
     }
-    // Compose hands initial focus (and IME) to the first focusable on window attach, even in
-    // touch mode. Refuse focus until the user touches the field or autoFocus is requested.
-    var touched by remember { mutableStateOf(false) }
     TextField(
         value = query,
         onValueChange = onQueryChange,
@@ -471,15 +465,6 @@ private fun SearchPill(
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         modifier = modifier
             .fillMaxWidth()
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val e = awaitPointerEvent(PointerEventPass.Initial)
-                        if (e.changes.any { it.pressed }) touched = true
-                    }
-                }
-            }
-            .focusProperties { canFocus = touched || autoFocus }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
     )
 }
