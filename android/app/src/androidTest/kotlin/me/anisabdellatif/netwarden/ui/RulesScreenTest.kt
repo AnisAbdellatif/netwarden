@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import me.anisabdellatif.netwarden.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,9 +29,12 @@ class RulesScreenTest {
         composeTestRule.setContent {
             RulesScreen(
                 rules = emptyList(),
+                blockerOn = true,
+                limiterOn = true,
+                onSetBlockerOn = {},
+                onSetLimiterOn = {},
                 onRuleClick = {},
-                onClear = {},
-                onBack = {}
+                onClear = {}
             )
         }
 
@@ -38,7 +42,51 @@ class RulesScreenTest {
     }
 
     @Test
-    fun rowShowsNameAndBlockedAndConfirmDialogClearsRule() {
+    fun filterChipsFilter() {
+        val rules = listOf(
+            RuleRow("app1", "Firefox", "org.mozilla.firefox", blocked = true, limitDown = null, limitUp = null),
+            RuleRow("app2", "Chrome", "com.android.chrome", blocked = false, limitDown = 1024u * 1024u, limitUp = null),
+            RuleRow("app3", "Signal", "org.thoughtcrime.securesms", blocked = true, limitDown = null, limitUp = 512u * 1024u)
+        )
+
+        composeTestRule.setContent {
+            RulesScreen(
+                rules = rules,
+                blockerOn = true,
+                limiterOn = true,
+                onSetBlockerOn = {},
+                onSetLimiterOn = {},
+                onRuleClick = {},
+                onClear = {}
+            )
+        }
+
+        // Initially all 3 are displayed
+        composeTestRule.onNodeWithText("Firefox").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Chrome").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Signal").assertIsDisplayed()
+
+        // Filter to Blocked
+        composeTestRule.onNodeWithText(context.getString(R.string.rules_filter_blocked, 2)).performClick()
+        composeTestRule.onNodeWithText("Firefox").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Signal").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Chrome").assertDoesNotExist()
+
+        // Filter to Limited
+        composeTestRule.onNodeWithText(context.getString(R.string.rules_filter_limited, 2)).performClick()
+        composeTestRule.onNodeWithText("Chrome").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Signal").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Firefox").assertDoesNotExist()
+
+        // Filter back to All
+        composeTestRule.onNodeWithText(context.getString(R.string.rules_filter_all, 3)).performClick()
+        composeTestRule.onNodeWithText("Firefox").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Chrome").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Signal").assertIsDisplayed()
+    }
+
+    @Test
+    fun deleteDialogRemoveCallsOnClear() {
         val rule = RuleRow(
             key = "app1",
             name = "Firefox",
@@ -52,28 +100,61 @@ class RulesScreenTest {
         composeTestRule.setContent {
             RulesScreen(
                 rules = listOf(rule),
+                blockerOn = true,
+                limiterOn = true,
+                onSetBlockerOn = {},
+                onSetLimiterOn = {},
                 onRuleClick = {},
-                onClear = { clearedKey = it },
-                onBack = {}
+                onClear = { clearedKey = it }
             )
         }
 
-        // Row shows name and "Blocked"
         composeTestRule.onNodeWithText("Firefox").assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.rules_badge_blocked)).assertIsDisplayed()
 
-        // Tap delete button to open confirm dialog
+        // Tap delete icon to open confirmation dialog
         composeTestRule.onNodeWithContentDescription(context.getString(R.string.rules_cd_delete, "Firefox")).performClick()
-        composeTestRule.onNodeWithText(context.getString(R.string.rules_dialog_message, "Firefox")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.rules_dialog_title_format, "Firefox")).assertIsDisplayed()
 
-        // Cancel dialog: onClear is not called and dialog closes
+        // Cancel
         composeTestRule.onNodeWithText(context.getString(R.string.common_cancel)).performClick()
         assertNull(clearedKey)
-        composeTestRule.onNodeWithText(context.getString(R.string.rules_dialog_message, "Firefox")).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.rules_dialog_title_format, "Firefox")).assertDoesNotExist()
 
-        // Open confirm dialog again and confirm
+        // Open dialog again and click Remove
         composeTestRule.onNodeWithContentDescription(context.getString(R.string.rules_cd_delete, "Firefox")).performClick()
         composeTestRule.onNodeWithText(context.getString(R.string.rules_dialog_confirm)).performClick()
         assertEquals("app1", clearedKey)
+    }
+
+    @Test
+    fun turnOnBannerCallsOnSetLimiterOn() {
+        val rule = RuleRow(
+            key = "app1",
+            name = "Video player",
+            packageName = "com.video",
+            blocked = false,
+            limitDown = 1024u * 1024u,
+            limitUp = null
+        )
+        var limiterTurnedOn = false
+
+        composeTestRule.setContent {
+            RulesScreen(
+                rules = listOf(rule),
+                blockerOn = true,
+                limiterOn = false,
+                onSetBlockerOn = {},
+                onSetLimiterOn = { limiterTurnedOn = it },
+                onRuleClick = {},
+                onClear = {}
+            )
+        }
+
+        val expectedBanner = context.resources.getQuantityString(R.plurals.rules_banner_limiter_off, 1, 1)
+        composeTestRule.onNodeWithText(expectedBanner).assertIsDisplayed()
+
+        // Tap "Turn on" button on the banner
+        composeTestRule.onNodeWithText(context.getString(R.string.rules_banner_turn_on)).performClick()
+        assertTrue(limiterTurnedOn)
     }
 }

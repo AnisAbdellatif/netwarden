@@ -1,8 +1,11 @@
 package me.anisabdellatif.netwarden.ui
 
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,29 +19,45 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.anisabdellatif.netwarden.R
+import me.anisabdellatif.netwarden.ui.components.LinkRow
+import me.anisabdellatif.netwarden.ui.components.SectionHeader
+import me.anisabdellatif.netwarden.ui.components.TabularNumbers
+import me.anisabdellatif.netwarden.ui.components.ToggleRow
 import me.anisabdellatif.netwarden.ui.theme.NetWardenTheme
 import uniffi.netandroid.Feature
+import uniffi.netandroid.RuleRow
 import uniffi.netandroid.Snapshot
 import uniffi.netandroid.formatRate
 
@@ -46,20 +65,22 @@ import uniffi.netandroid.formatRate
 @Composable
 fun StatusScreen(
     snapshot: Snapshot?,
-    onBack: () -> Unit
+    rules: List<RuleRow>,
+    settings: AppSettings,
+    hasUsageAccess: Boolean,
+    onSetBits: (Boolean) -> Unit,
+    onSetHideSystem: (Boolean) -> Unit,
+    onSetStartOnBoot: (Boolean) -> Unit,
+    onOpenUsageAccess: () -> Unit,
+    onShowOnboarding: () -> Unit,
+    onStartVpn: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Scaffold(
+        modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.status_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.common_cd_back)
-                        )
-                    }
-                }
+                title = { Text(stringResource(R.string.status_title)) }
             )
         }
     ) { innerPadding ->
@@ -91,133 +112,286 @@ fun StatusScreen(
                 }
             }
 
+            val blockRulesCount = rules.count { it.blocked }
+            val limitRulesCount = rules.count { it.limitDown != null || it.limitUp != null }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.status_vpn_label),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = if (snapshot.vpnRunning) stringResource(R.string.status_vpn_on) else stringResource(R.string.status_vpn_off),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                // Hero tile
+                val isVpnOn = snapshot.vpnRunning
+                val heroContainerColor = if (isVpnOn) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+                val heroContentColor = if (isVpnOn) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
                 }
 
-                HorizontalDivider()
-
-                FeatureRow(
-                    name = stringResource(R.string.status_feature_monitor),
-                    feature = snapshot.monitor
-                )
-                FeatureRow(
-                    name = stringResource(R.string.status_feature_blocker),
-                    feature = snapshot.firewall,
-                    switchStatus = stringResource(
-                        R.string.status_blocker_switch_status,
-                        stringResource(if (snapshot.blockerOn) R.string.status_switch_on else R.string.status_switch_off)
-                    )
-                )
-                FeatureRow(
-                    name = stringResource(R.string.status_feature_limiter),
-                    feature = snapshot.limiter,
-                    switchStatus = stringResource(
-                        R.string.status_limiter_switch_status,
-                        stringResource(if (snapshot.limiterOn) R.string.status_switch_on else R.string.status_switch_off)
-                    )
-                )
-
-                HorizontalDivider()
-
-                Column(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(MaterialTheme.shapes.large)
+                        .then(
+                            if (!isVpnOn) Modifier.clickable(onClick = onStartVpn) else Modifier
+                        ),
+                    shape = MaterialTheme.shapes.large,
+                    color = heroContainerColor,
+                    contentColor = heroContentColor
                 ) {
-                    Text(
-                        text = stringResource(R.string.status_traffic_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    val netDown = formatRate(snapshot.internetDown)
-                    val netUp = formatRate(snapshot.internetUp)
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = stringResource(R.string.status_traffic_internet),
-                            style = MaterialTheme.typography.bodyMedium
+                        Icon(
+                            imageVector = Icons.Outlined.Shield,
+                            contentDescription = null,
+                            modifier = Modifier.size(32.dp),
+                            tint = heroContentColor
                         )
-                        Text(
-                            text = stringResource(R.string.status_traffic_rates, netDown, netUp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    val locDown = formatRate(snapshot.localDown)
-                    val locUp = formatRate(snapshot.localUp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = stringResource(R.string.status_traffic_local),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.status_traffic_rates, locDown, locUp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(if (isVpnOn) R.string.status_vpn_on_title else R.string.status_vpn_off_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(if (isVpnOn) R.string.status_vpn_on_sub else R.string.status_vpn_off_sub),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = heroContentColor
+                            )
+                        }
                     }
                 }
 
-                if (snapshot.lastError != null) {
-                    HorizontalDivider()
+                // Features section
+                SectionHeader(text = stringResource(R.string.status_section_features))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp)
+                        modifier = Modifier.padding(vertical = 4.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.status_last_error_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(bottom = 4.dp)
+                        FeatureRow(
+                            title = stringResource(R.string.status_feature_monitor_title),
+                            subtitle = stringResource(R.string.status_feature_monitor_desc),
+                            feature = snapshot.monitor
                         )
-                        Text(
-                            text = snapshot.lastError ?: "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        FeatureRow(
+                            title = stringResource(R.string.status_feature_blocker_title),
+                            subtitle = if (snapshot.blockerOn) {
+                                pluralStringResource(R.plurals.status_feature_blocker_on_desc, blockRulesCount, blockRulesCount)
+                            } else {
+                                pluralStringResource(R.plurals.status_feature_blocker_off_desc, blockRulesCount, blockRulesCount)
+                            },
+                            feature = snapshot.firewall
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        FeatureRow(
+                            title = stringResource(R.string.status_feature_limiter_title),
+                            subtitle = if (snapshot.limiterOn) {
+                                pluralStringResource(R.plurals.status_feature_limiter_on_desc, limitRulesCount, limitRulesCount)
+                            } else {
+                                pluralStringResource(R.plurals.status_feature_limiter_off_desc, limitRulesCount, limitRulesCount)
+                            },
+                            feature = snapshot.limiter
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                // Traffic now section
+                SectionHeader(text = stringResource(R.string.status_section_traffic))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    val internetTotal = snapshot.internetDown + snapshot.internetUp
+                    val localTotal = snapshot.localDown + snapshot.localUp
+                    val totalTraffic = internetTotal + localTotal
+                    val internetProgress = if (totalTraffic > 0.0) (internetTotal / totalTraffic).toFloat().coerceIn(0f, 1f) else 0f
+                    val localProgress = if (totalTraffic > 0.0) (localTotal / totalTraffic).toFloat().coerceIn(0f, 1f) else 0f
 
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.status_traffic_internet_label),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = "↓ ${formatRate(snapshot.internetDown)} · ↑ ${formatRate(snapshot.internetUp)}",
+                                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { internetProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                drawStopIndicator = {}
+                            )
+                        }
+
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.status_traffic_local_label),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = "↓ ${formatRate(snapshot.localDown)} · ↑ ${formatRate(snapshot.localUp)}",
+                                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { localProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = MaterialTheme.colorScheme.tertiary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                drawStopIndicator = {}
+                            )
+                        }
+                    }
+                }
+
+                // Last error section
+                if (snapshot.lastError != null) {
+                    SectionHeader(text = stringResource(R.string.status_section_last_error))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text(
+                                text = snapshot.lastError ?: "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                // Settings section
+                SectionHeader(text = stringResource(R.string.status_section_settings))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    ) {
+                        ToggleRow(
+                            title = stringResource(R.string.settings_bits_title),
+                            subtitle = stringResource(R.string.settings_bits_desc),
+                            checked = settings.bits,
+                            onCheckedChange = onSetBits
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        ToggleRow(
+                            title = stringResource(R.string.settings_hide_system_title),
+                            checked = settings.hideSystem,
+                            onCheckedChange = onSetHideSystem
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        ToggleRow(
+                            title = stringResource(R.string.settings_start_on_boot_title),
+                            checked = settings.startOnBoot,
+                            onCheckedChange = onSetStartOnBoot
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        LinkRow(
+                            title = stringResource(R.string.settings_usage_access_title),
+                            subtitle = if (hasUsageAccess) {
+                                stringResource(R.string.settings_usage_access_granted_desc)
+                            } else {
+                                stringResource(R.string.settings_usage_access_not_granted_desc)
+                            },
+                            onClick = onOpenUsageAccess
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        LinkRow(
+                            title = stringResource(R.string.settings_how_it_works_title),
+                            subtitle = null,
+                            onClick = onShowOnboarding
+                        )
+                    }
+                }
+
+                // Footer
                 Text(
-                    text = stringResource(R.string.status_version, versionName),
+                    text = stringResource(R.string.status_footer_version, versionName),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 24.dp)
                 )
             }
         }
@@ -226,105 +400,197 @@ fun StatusScreen(
 
 @Composable
 private fun FeatureRow(
-    name: String,
+    title: String,
+    subtitle: String,
     feature: Feature,
-    modifier: Modifier = Modifier,
-    switchStatus: String? = null
+    modifier: Modifier = Modifier
 ) {
-    val stateText: String
-    val reasonText: String?
-    when (feature) {
-        is Feature.Active -> {
-            stateText = stringResource(R.string.status_feature_active)
-            reasonText = null
-        }
-        is Feature.Idle -> {
-            stateText = stringResource(R.string.status_feature_idle)
-            reasonText = null
-        }
-        is Feature.NeedsAdmin -> {
-            stateText = stringResource(R.string.status_feature_needs_admin)
-            reasonText = null
-        }
-        is Feature.Unavailable -> {
-            stateText = stringResource(R.string.status_feature_unavailable)
-            reasonText = feature.reason
-        }
-    }
-
-    val dotColor = when (feature) {
-        is Feature.Active -> MaterialTheme.colorScheme.primary
-        is Feature.Idle -> MaterialTheme.colorScheme.outline
-        is Feature.NeedsAdmin, is Feature.Unavailable -> MaterialTheme.colorScheme.error
-    }
-
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (feature is Feature.Unavailable) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = feature.reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+        FeatureStatusPill(feature = feature)
+    }
+}
+
+@Composable
+private fun FeatureStatusPill(
+    feature: Feature,
+    modifier: Modifier = Modifier
+) {
+    val (containerColor, contentColor, icon, text, borderModifier) = when (feature) {
+        is Feature.Active -> {
+            PillStyle(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                icon = Icons.Outlined.Check,
+                text = stringResource(R.string.status_pill_active),
+                borderModifier = Modifier
+            )
+        }
+        is Feature.Idle -> {
+            PillStyle(
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                icon = Icons.Outlined.Pause,
+                text = stringResource(R.string.status_pill_idle),
+                borderModifier = Modifier.border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outline,
+                    shape = RoundedCornerShape(14.dp)
+                )
+            )
+        }
+        is Feature.NeedsAdmin -> {
+            PillStyle(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                icon = Icons.Outlined.Warning,
+                text = stringResource(R.string.status_pill_needs_admin),
+                borderModifier = Modifier
+            )
+        }
+        is Feature.Unavailable -> {
+            PillStyle(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                icon = Icons.Outlined.Warning,
+                text = stringResource(R.string.status_pill_unavailable),
+                borderModifier = Modifier
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(containerColor)
+            .then(borderModifier)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            horizontalArrangement = Arrangement.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .background(dotColor, CircleShape)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp)
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = name,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = stateText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (reasonText != null) {
-            Text(
-                text = reasonText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(start = 20.dp, top = 2.dp)
-            )
-        }
-        if (switchStatus != null) {
-            Text(
-                text = switchStatus,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 20.dp, top = 2.dp)
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = contentColor
             )
         }
     }
 }
 
-@Preview(showBackground = true)
+private data class PillStyle(
+    val containerColor: Color,
+    val contentColor: Color,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val text: String,
+    val borderModifier: Modifier
+)
+
+@Preview(showBackground = true, name = "Light")
 @Composable
-private fun StatusScreenPreview() {
+private fun StatusScreenLightPreview() {
     NetWardenTheme {
         StatusScreen(
             snapshot = Snapshot(
                 apps = emptyList(),
-                rateDown = 1024.0 * 500,
-                rateUp = 1024.0 * 50,
+                rateDown = 3.3 * 1024 * 1024,
+                rateUp = 1.28 * 1024 * 1024,
                 vpnRunning = true,
                 monitor = Feature.Active,
                 firewall = Feature.Active,
                 limiter = Feature.Idle,
                 blockerOn = true,
                 limiterOn = false,
-                lastError = null,
-                internetDown = 1024.0 * 450,
-                internetUp = 1024.0 * 40,
-                localDown = 1024.0 * 50,
-                localUp = 1024.0 * 10
+                lastError = "Stopped: another VPN app took over",
+                internetDown = 3.3 * 1024 * 1024,
+                internetUp = 1.28 * 1024 * 1024,
+                localDown = 120.0 * 1024,
+                localUp = 30.0 * 1024
             ),
-            onBack = {}
+            rules = listOf(
+                RuleRow("1", "App 1", "pkg1", true, null, null),
+                RuleRow("2", "App 2", "pkg2", true, null, null),
+                RuleRow("3", "App 3", "pkg3", true, null, null),
+                RuleRow("4", "App 4", "pkg4", false, 1024u, null),
+                RuleRow("5", "App 5", "pkg5", false, null, 1024u)
+            ),
+            settings = AppSettings(bits = false, hideSystem = true, startOnBoot = true),
+            hasUsageAccess = true,
+            onSetBits = {},
+            onSetHideSystem = {},
+            onSetStartOnBoot = {},
+            onOpenUsageAccess = {},
+            onShowOnboarding = {},
+            onStartVpn = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES, name = "Dark")
+@Composable
+private fun StatusScreenDarkPreview() {
+    NetWardenTheme {
+        StatusScreen(
+            snapshot = Snapshot(
+                apps = emptyList(),
+                rateDown = 0.0,
+                rateUp = 0.0,
+                vpnRunning = false,
+                monitor = Feature.Idle,
+                firewall = Feature.Idle,
+                limiter = Feature.Idle,
+                blockerOn = false,
+                limiterOn = false,
+                lastError = null,
+                internetDown = 0.0,
+                internetUp = 0.0,
+                localDown = 0.0,
+                localUp = 0.0
+            ),
+            rules = emptyList(),
+            settings = AppSettings(),
+            hasUsageAccess = false,
+            onSetBits = {},
+            onSetHideSystem = {},
+            onSetStartOnBoot = {},
+            onOpenUsageAccess = {},
+            onShowOnboarding = {},
+            onStartVpn = {}
         )
     }
 }

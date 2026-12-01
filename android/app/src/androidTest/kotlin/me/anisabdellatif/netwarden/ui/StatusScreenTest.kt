@@ -5,7 +5,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import me.anisabdellatif.netwarden.R
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,12 +23,41 @@ class StatusScreenTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun sampleSnapshot(
+        limiter: Feature = Feature.Idle
+    ) = Snapshot(
+        apps = emptyList(),
+        rateDown = 0.0,
+        rateUp = 0.0,
+        vpnRunning = true,
+        monitor = Feature.Active,
+        firewall = Feature.Active,
+        limiter = limiter,
+        blockerOn = true,
+        limiterOn = false,
+        lastError = null,
+        internetDown = 0.0,
+        internetUp = 0.0,
+        localDown = 0.0,
+        localUp = 0.0
+    )
+
     @Test
     fun nullSnapshotShowsProgressIndicator() {
         composeTestRule.setContent {
             StatusScreen(
                 snapshot = null,
-                onBack = {}
+                rules = emptyList(),
+                settings = AppSettings(),
+                hasUsageAccess = false,
+                onSetBits = {},
+                onSetHideSystem = {},
+                onSetStartOnBoot = {},
+                onOpenUsageAccess = {},
+                onShowOnboarding = {},
+                onStartVpn = {}
             )
         }
 
@@ -33,30 +67,136 @@ class StatusScreenTest {
 
     @Test
     fun unavailableLimiterShowsReasonText() {
-        val snapshot = Snapshot(
-            apps = emptyList(),
-            rateDown = 0.0,
-            rateUp = 0.0,
-            vpnRunning = true,
-            monitor = Feature.Active,
-            firewall = Feature.Active,
-            limiter = Feature.Unavailable("reason x"),
-            blockerOn = true,
-            limiterOn = false,
-            lastError = null,
-            internetDown = 0.0,
-            internetUp = 0.0,
-            localDown = 0.0,
-            localUp = 0.0
-        )
-
         composeTestRule.setContent {
             StatusScreen(
-                snapshot = snapshot,
-                onBack = {}
+                snapshot = sampleSnapshot(limiter = Feature.Unavailable("reason x")),
+                rules = emptyList(),
+                settings = AppSettings(),
+                hasUsageAccess = false,
+                onSetBits = {},
+                onSetHideSystem = {},
+                onSetStartOnBoot = {},
+                onOpenUsageAccess = {},
+                onShowOnboarding = {},
+                onStartVpn = {}
             )
         }
 
         composeTestRule.onNodeWithText("reason x").assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingBitsRowLabelCallsOnSetBits() {
+        var bitsValue: Boolean? = null
+
+        composeTestRule.setContent {
+            StatusScreen(
+                snapshot = sampleSnapshot(),
+                rules = emptyList(),
+                settings = AppSettings(bits = false),
+                hasUsageAccess = false,
+                onSetBits = { bitsValue = it },
+                onSetHideSystem = {},
+                onSetStartOnBoot = {},
+                onOpenUsageAccess = {},
+                onShowOnboarding = {},
+                onStartVpn = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_bits_title)).performClick()
+        assertEquals(true, bitsValue)
+    }
+
+    @Test
+    fun tappingHideSystemRowLabelCallsOnSetHideSystem() {
+        var hideSystemValue: Boolean? = null
+
+        composeTestRule.setContent {
+            StatusScreen(
+                snapshot = sampleSnapshot(),
+                rules = emptyList(),
+                settings = AppSettings(hideSystem = false),
+                hasUsageAccess = false,
+                onSetBits = {},
+                onSetHideSystem = { hideSystemValue = it },
+                onSetStartOnBoot = {},
+                onOpenUsageAccess = {},
+                onShowOnboarding = {},
+                onStartVpn = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_hide_system_title)).performClick()
+        assertEquals(true, hideSystemValue)
+    }
+
+    @Test
+    fun tappingStartAfterRebootRowLabelCallsOnSetStartOnBoot() {
+        var startOnBootValue: Boolean? = null
+
+        composeTestRule.setContent {
+            StatusScreen(
+                snapshot = sampleSnapshot(),
+                rules = emptyList(),
+                settings = AppSettings(startOnBoot = false),
+                hasUsageAccess = false,
+                onSetBits = {},
+                onSetHideSystem = {},
+                onSetStartOnBoot = { startOnBootValue = it },
+                onOpenUsageAccess = {},
+                onShowOnboarding = {},
+                onStartVpn = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_start_on_boot_title)).performClick()
+        assertEquals(true, startOnBootValue)
+    }
+
+    @Test
+    fun tappingUsageAccessRowCallsOnOpenUsageAccess() {
+        var openedUsageAccess = false
+
+        composeTestRule.setContent {
+            StatusScreen(
+                snapshot = sampleSnapshot(),
+                rules = emptyList(),
+                settings = AppSettings(),
+                hasUsageAccess = false,
+                onSetBits = {},
+                onSetHideSystem = {},
+                onSetStartOnBoot = {},
+                onOpenUsageAccess = { openedUsageAccess = true },
+                onShowOnboarding = {},
+                onStartVpn = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_usage_access_title)).performClick()
+        assertTrue(openedUsageAccess)
+    }
+
+    @Test
+    fun tappingHowItWorksRowCallsOnShowOnboarding() {
+        var openedOnboarding = false
+
+        composeTestRule.setContent {
+            StatusScreen(
+                snapshot = sampleSnapshot(),
+                rules = emptyList(),
+                settings = AppSettings(),
+                hasUsageAccess = false,
+                onSetBits = {},
+                onSetHideSystem = {},
+                onSetStartOnBoot = {},
+                onOpenUsageAccess = {},
+                onShowOnboarding = { openedOnboarding = true },
+                onStartVpn = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_how_it_works_title)).performClick()
+        assertTrue(openedOnboarding)
     }
 }

@@ -76,7 +76,6 @@ data object AppsRoute
 data class AppDetailRoute(val key: String)
 data object RulesRoute
 data object StatusRoute
-data object SettingsRoute
 
 class MainActivity : ComponentActivity() {
 
@@ -188,7 +187,7 @@ class MainActivity : ComponentActivity() {
 
                 val activeTab: Any = when {
                     backStack.any { it is RulesRoute } -> RulesRoute
-                    backStack.any { it is StatusRoute || it is SettingsRoute } -> StatusRoute
+                    backStack.any { it is StatusRoute } -> StatusRoute
                     else -> AppsRoute
                 }
 
@@ -264,7 +263,7 @@ class MainActivity : ComponentActivity() {
                                     onAppClick = { key -> navigateToDetail(key) },
                                     onRulesClick = { selectTab(RulesRoute) },
                                     onStatusClick = { selectTab(StatusRoute) },
-                                    onSettingsClick = { backStack.add(SettingsRoute) },
+                                    onSettingsClick = { selectTab(StatusRoute) },
                                     onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
                                     onStartVpn = { onStartVpn() },
                                     onStopVpn = { NetWardenVpnService.stop(context) },
@@ -296,26 +295,27 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 RulesScreen(
                                     rules = uiState.rules,
+                                    blockerOn = uiState.snapshot?.blockerOn == true,
+                                    limiterOn = uiState.snapshot?.limiterOn == true,
+                                    onSetBlockerOn = { viewModel.setBlockerOn(it) },
+                                    onSetLimiterOn = { viewModel.setLimiterOn(it) },
                                     onRuleClick = { key -> navigateToDetail(key) },
                                     onClear = { key -> viewModel.clearRules(key) },
-                                    onBack = {}
+                                    selectedKey = (backStack.lastOrNull() as? AppDetailRoute)?.key
                                 )
                             }
                             entry<StatusRoute> {
                                 StatusScreen(
                                     snapshot = uiState.snapshot,
-                                    onBack = {}
-                                )
-                            }
-                            entry<SettingsRoute> {
-                                SettingsScreen(
+                                    rules = uiState.rules,
                                     settings = uiState.settings,
                                     hasUsageAccess = uiState.hasUsageAccess,
                                     onSetBits = { viewModel.setBits(it) },
                                     onSetHideSystem = { viewModel.setHideSystem(it) },
+                                    onSetStartOnBoot = { viewModel.setStartOnBoot(it) },
                                     onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
                                     onShowOnboarding = { backStack.add(OnboardingRoute) },
-                                    onBack = { backStack.removeLastOrNull() }
+                                    onStartVpn = { onStartVpn() }
                                 )
                             }
                         }

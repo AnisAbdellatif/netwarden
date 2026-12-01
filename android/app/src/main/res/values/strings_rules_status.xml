@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Rules Screen -->
+    <string name="rules_filter_all">All · %1$d</string>
+    <string name="rules_filter_blocked">Blocked · %1$d</string>
+    <string name="rules_filter_limited">Limited · %1$d</string>
+    <plurals name="rules_banner_limiter_off">
+        <item quantity="one">Limiter is off · %1$d limit rule paused</item>
+        <item quantity="other">Limiter is off · %1$d limit rules paused</item>
+    </plurals>
+    <plurals name="rules_banner_blocker_off">
+        <item quantity="one">Blocker is off · %1$d block rule paused</item>
+        <item quantity="other">Blocker is off · %1$d block rules paused</item>
+    </plurals>
+    <string name="rules_banner_turn_on">Turn on</string>
+    <string name="rules_badge_blocked_paused">Blocked · paused</string>
+    <string name="rules_limit_down_paused">↓ ≤ %1$s · paused</string>
+    <string name="rules_limit_up_paused">↑ ≤ %1$s · paused</string>
+    <string name="rules_dialog_title_format">Remove rules for %1$s?</string>
+    <string name="rules_dialog_body">It gets full, unlimited internet access again. Its traffic totals are kept.</string>
+
+    <!-- Status Screen -->
+    <string name="status_vpn_on_title">VPN on</string>
+    <string name="status_vpn_on_sub">Local only</string>
+    <string name="status_vpn_off_title">VPN off</string>
+    <string name="status_vpn_off_sub">Not running</string>
+
+    <string name="status_section_features">Features</string>
+    <string name="status_feature_monitor_title">Monitor</string>
+    <string name="status_feature_monitor_desc">Counts traffic per app</string>
+    <string name="status_feature_blocker_title">Blocker</string>
+    <plurals name="status_feature_blocker_on_desc">
+        <item quantity="one">Switch on · %1$d rule</item>
+        <item quantity="other">Switch on · %1$d rules</item>
+    </plurals>
+    <plurals name="status_feature_blocker_off_desc">
+        <item quantity="one">Switch off · %1$d rule paused</item>
+        <item quantity="other">Switch off · %1$d rules paused</item>
+    </plurals>
+    <string name="status_feature_limiter_title">Limiter</string>
+    <plurals name="status_feature_limiter_on_desc">
+        <item quantity="one">Switch on · %1$d rule</item>
+        <item quantity="other">Switch on · %1$d rules</item>
+    </plurals>
+    <plurals name="status_feature_limiter_off_desc">
+        <item quantity="one">Switch off · %1$d rule paused</item>
+        <item quantity="other">Switch off · %1$d rules paused</item>
+    </plurals>
+
+    <string name="status_pill_active">Active</string>
+    <string name="status_pill_idle">Idle</string>
+    <string name="status_pill_needs_admin">Needs admin</string>
+    <string name="status_pill_unavailable">Unavailable</string>
+
+    <string name="status_section_traffic">Traffic now</string>
+    <string name="status_traffic_internet_label">Internet</string>
+    <string name="status_traffic_local_label">Local network</string>
+
+    <string name="status_section_last_error">Last error</string>
+
+    <string name="status_section_settings">Settings</string>
+    <string name="settings_start_on_boot_title">Start after reboot</string>
+    <string name="settings_usage_access_granted_desc">Granted · shows today\'s usage while off</string>
+    <string name="settings_usage_access_not_granted_desc">Not granted · tap to allow</string>
+
+    <string name="status_footer_version">NetWarden for Android · version %1$s</string>
+
+    <!-- Onboarding Screen -->
+    <string name="onboarding_headline">See and control every app\'s internet</string>
+    <string name="onboarding_section_how_it_works_title">How it works</string>
+    <string name="onboarding_section_how_it_works_body">A local VPN on this phone counts, blocks and slows traffic app by app.</string>
+    <string name="onboarding_section_privacy_title">Stays on your phone</string>
+    <string name="onboarding_section_privacy_body">No server. Your traffic and stats never leave this device.</string>
+    <string name="onboarding_section_single_vpn_title">One VPN at a time</string>
+    <string name="onboarding_section_single_vpn_body">Android runs one VPN. While NetWarden is on, other VPNs and VPN ad blockers pause.</string>
+    <string name="onboarding_section_permissions_title">Permissions</string>
+    <string name="onboarding_section_permissions_body">Android asks you to allow the VPN. Usage access is optional and shows today\'s totals while off.</string>
+</resources>
