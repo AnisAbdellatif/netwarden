@@ -140,5 +140,4 @@ Kotlin names follow UniFFI: `NetCore(configDir, shim)`, `core.snapshot().apps`, 
 4. **Compose UI**: theme, activity, view model, apps list, app detail.
 5. Integration: build APK, run on emulator, check monitor/block/limit by hand.
 
-Later: traffic chart (`History` is already in the engine), units setting, connections list, NetworkStats
-fallback when the VPN is off, x86_64 ABI, release signing.
+Done later: traffic chart, units (SI/IEC) setting, connections list with byte counts, NetworkStats fallback, x86_64 ABI, release signing (env-var keystore, debug fallback).
