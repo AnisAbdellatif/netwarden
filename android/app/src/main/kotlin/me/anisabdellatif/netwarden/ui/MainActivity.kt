@@ -14,12 +14,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Checklist
@@ -251,20 +255,20 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                             ) {
+                                val selectedKey = (backStack.lastOrNull() as? AppDetailRoute)?.key
                                 AppsScreen(
                                     snapshot = uiState.snapshot,
-                                    history = uiState.deviceHistory,
+                                    rules = uiState.rules,
                                     visibleApps = uiState.visibleApps,
                                     hasUsageAccess = uiState.hasUsageAccess,
                                     usage = uiState.usage,
                                     query = uiState.query,
                                     sort = uiState.sort,
+                                    selectedKey = selectedKey,
+                                    compact = isCompact,
                                     onQueryChange = { viewModel.setQuery(it) },
                                     onSortChange = { viewModel.setSort(it) },
                                     onAppClick = { key -> navigateToDetail(key) },
-                                    onRulesClick = { selectTab(RulesRoute) },
-                                    onStatusClick = { selectTab(StatusRoute) },
-                                    onSettingsClick = { selectTab(StatusRoute) },
                                     onOpenUsageAccess = { context.startActivity(UsageStatsReader.accessIntent()) },
                                     onStartVpn = { onStartVpn() },
                                     onStopVpn = { NetWardenVpnService.stop(context) },
@@ -491,11 +495,22 @@ fun EmptyDetailPlaceholder(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = stringResource(R.string.detail_placeholder_select_app),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.GridView,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(48.dp)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.detail_placeholder_select_app),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

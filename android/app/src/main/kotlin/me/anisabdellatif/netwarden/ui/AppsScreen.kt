@@ -1,6 +1,6 @@
 package me.anisabdellatif.netwarden.ui
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,53 +19,78 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.unit.sp
 import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.stats.UsageRow
+import me.anisabdellatif.netwarden.ui.components.AppIcon
+import me.anisabdellatif.netwarden.ui.components.BadgeTone
+import me.anisabdellatif.netwarden.ui.components.RateValue
+import me.anisabdellatif.netwarden.ui.components.RuleBadge
+import me.anisabdellatif.netwarden.ui.components.SectionHeader
+import me.anisabdellatif.netwarden.ui.components.TabularNumbers
+import me.anisabdellatif.netwarden.ui.components.ToggleRow
+import me.anisabdellatif.netwarden.ui.theme.NetWardenTheme
 import uniffi.netandroid.AppRow
 import uniffi.netandroid.Feature
-import uniffi.netandroid.RatePoint
+import uniffi.netandroid.RuleRow
 import uniffi.netandroid.Snapshot
 import uniffi.netandroid.formatBytes
 import uniffi.netandroid.formatRate
@@ -73,330 +99,279 @@ import uniffi.netandroid.formatRate
 @Composable
 fun AppsScreen(
     snapshot: Snapshot?,
-    history: List<RatePoint> = emptyList(),
+    rules: List<RuleRow> = emptyList(),
     visibleApps: List<AppRow> = emptyList(),
     hasUsageAccess: Boolean = false,
     usage: List<UsageRow> = emptyList(),
     query: String = "",
     sort: AppSort = AppSort.Rate,
+    selectedKey: String? = null,
+    compact: Boolean = true,
     onQueryChange: (String) -> Unit = {},
     onSortChange: (AppSort) -> Unit = {},
     onAppClick: (String) -> Unit,
-    onRulesClick: () -> Unit = {},
-    onStatusClick: () -> Unit = {},
-    onSettingsClick: () -> Unit = {},
     onOpenUsageAccess: () -> Unit = {},
-    onStartVpn: () -> Unit,
-    onStopVpn: () -> Unit,
-    onSetBlockerOn: (Boolean) -> Unit,
-    onSetLimiterOn: (Boolean) -> Unit
-) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
-                        val down = formatRate(snapshot?.rateDown ?: 0.0)
-                        val up = formatRate(snapshot?.rateUp ?: 0.0)
-                        Text(
-                            stringResource(R.string.apps_traffic_rates, down, up),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onRulesClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.List,
-                            contentDescription = stringResource(R.string.apps_cd_rules)
-                        )
-                    }
-                    IconButton(onClick = onStatusClick) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = stringResource(R.string.apps_cd_status)
-                        )
-                    }
-                    IconButton(onClick = onSettingsClick) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = stringResource(R.string.apps_cd_settings)
-                        )
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
-        val context = LocalContext.current
-        val packageManager = context.packageManager
-        val density = LocalDensity.current
-        val focusManager = LocalFocusManager.current
-        val iconSizePx = remember(density) { with(density) { 48.dp.roundToPx() } }
-        val iconCache = remember { mutableMapOf<String, ImageBitmap?>() }
-        val vpnRunning = snapshot?.vpnRunning == true
-
-        LazyColumn(
-            contentPadding = innerPadding,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            item {
-                StatusCard(
-                    snapshot = snapshot,
-                    history = history,
-                    onStartVpn = onStartVpn,
-                    onStopVpn = onStopVpn,
-                    onSetBlockerOn = onSetBlockerOn,
-                    onSetLimiterOn = onSetLimiterOn,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
-
-            if (vpnRunning) {
-                item {
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = onQueryChange,
-                            placeholder = { Text(stringResource(R.string.apps_search_placeholder)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Search, contentDescription = stringResource(R.string.apps_cd_search))
-                            },
-                            trailingIcon = if (query.isNotEmpty()) {
-                                {
-                                    IconButton(onClick = { onQueryChange("") }) {
-                                        Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.apps_cd_clear))
-                                    }
-                                }
-                            } else null,
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        val sortOptions = listOf(
-                            AppSort.Rate to stringResource(R.string.apps_sort_rate),
-                            AppSort.Total to stringResource(R.string.apps_sort_total),
-                            AppSort.Name to stringResource(R.string.apps_sort_name)
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            sortOptions.forEachIndexed { index, (s, label) ->
-                                SegmentedButton(
-                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = sortOptions.size),
-                                    onClick = { onSortChange(s) },
-                                    selected = sort == s,
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (visibleApps.isEmpty()) {
-                    item {
-                        Text(
-                            text = if (query.trim().isNotEmpty()) stringResource(R.string.apps_empty_matching) else stringResource(R.string.apps_empty_traffic),
-                            modifier = Modifier.padding(16.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    items(visibleApps, key = { it.key }) { app ->
-                        val icon = remember(app.packageName) {
-                            iconCache.getOrPut(app.packageName) {
-                                try {
-                                    packageManager.getApplicationIcon(app.packageName)
-                                        .toBitmap(iconSizePx, iconSizePx)
-                                        .asImageBitmap()
-                                } catch (_: Exception) {
-                                    null
-                                }
-                            }
-                        }
-
-                        AppRowItem(
-                            app = app,
-                            icon = icon,
-                            onClick = { onAppClick(app.key) }
-                        )
-                    }
-                }
-            } else {
-                if (hasUsageAccess) {
-                    item {
-                        Text(
-                            text = stringResource(R.string.apps_usage_section_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
-                        )
-                    }
-
-                    if (usage.isEmpty()) {
-                        item {
-                            Text(
-                                text = stringResource(R.string.apps_usage_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
-                    } else {
-                        items(usage, key = { "${it.uid}_${it.packageName ?: it.label}" }) { row ->
-                            val icon = remember(row.packageName) {
-                                if (row.packageName != null) {
-                                    iconCache.getOrPut(row.packageName) {
-                                        try {
-                                            packageManager.getApplicationIcon(row.packageName)
-                                                .toBitmap(iconSizePx, iconSizePx)
-                                                .asImageBitmap()
-                                        } catch (_: Exception) {
-                                            null
-                                        }
-                                    }
-                                } else null
-                            }
-
-                            UsageRowItem(row = row, icon = icon)
-                        }
-                    }
-                } else {
-                    item {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = stringResource(R.string.apps_usage_permission_title),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Button(onClick = onOpenUsageAccess) {
-                                    Text(stringResource(R.string.apps_usage_permission_button))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatusCard(
-    snapshot: Snapshot?,
-    history: List<RatePoint>,
     onStartVpn: () -> Unit,
     onStopVpn: () -> Unit,
     onSetBlockerOn: (Boolean) -> Unit,
     onSetLimiterOn: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var rangeMinutes by rememberSaveable { mutableIntStateOf(10) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    val showSearchPill = !compact || searchExpanded || query.isNotEmpty()
+    val vpnRunning = snapshot?.vpnRunning == true
 
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            val vpnRunning = snapshot?.vpnRunning == true
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (vpnRunning) stringResource(R.string.apps_vpn_on) else stringResource(R.string.apps_vpn_off),
-                    style = MaterialTheme.typography.titleMedium
+    if (compact) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = stringResource(R.string.apps_cd_search)
+                            )
+                        }
+                    }
                 )
-                Button(onClick = if (vpnRunning) onStopVpn else onStartVpn) {
-                    Text(if (vpnRunning) stringResource(R.string.apps_vpn_stop) else stringResource(R.string.apps_vpn_start))
+            },
+            modifier = modifier
+        ) { innerPadding ->
+            AppsContent(
+                snapshot = snapshot,
+                rules = rules,
+                visibleApps = visibleApps,
+                hasUsageAccess = hasUsageAccess,
+                usage = usage,
+                query = query,
+                sort = sort,
+                selectedKey = selectedKey,
+                compact = true,
+                vpnRunning = vpnRunning,
+                showSearchPill = showSearchPill,
+                onQueryChange = onQueryChange,
+                onClearSearch = {
+                    if (query.isNotEmpty()) {
+                        onQueryChange("")
+                    } else {
+                        searchExpanded = false
+                    }
+                },
+                onSortChange = onSortChange,
+                onAppClick = onAppClick,
+                onOpenUsageAccess = onOpenUsageAccess,
+                onStartVpn = onStartVpn,
+                onStopVpn = onStopVpn,
+                onSetBlockerOn = onSetBlockerOn,
+                onSetLimiterOn = onSetLimiterOn,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        }
+    } else {
+        AppsContent(
+            snapshot = snapshot,
+            rules = rules,
+            visibleApps = visibleApps,
+            hasUsageAccess = hasUsageAccess,
+            usage = usage,
+            query = query,
+            sort = sort,
+            selectedKey = selectedKey,
+            compact = false,
+            vpnRunning = vpnRunning,
+            showSearchPill = true,
+            onQueryChange = onQueryChange,
+            onClearSearch = { onQueryChange("") },
+            onSortChange = onSortChange,
+            onAppClick = onAppClick,
+            onOpenUsageAccess = onOpenUsageAccess,
+            onStartVpn = onStartVpn,
+            onStopVpn = onStopVpn,
+            onSetBlockerOn = onSetBlockerOn,
+            onSetLimiterOn = onSetLimiterOn,
+            modifier = modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun AppsContent(
+    snapshot: Snapshot?,
+    rules: List<RuleRow>,
+    visibleApps: List<AppRow>,
+    hasUsageAccess: Boolean,
+    usage: List<UsageRow>,
+    query: String,
+    sort: AppSort,
+    selectedKey: String?,
+    compact: Boolean,
+    vpnRunning: Boolean,
+    showSearchPill: Boolean,
+    onQueryChange: (String) -> Unit,
+    onClearSearch: () -> Unit,
+    onSortChange: (AppSort) -> Unit,
+    onAppClick: (String) -> Unit,
+    onOpenUsageAccess: () -> Unit,
+    onStartVpn: () -> Unit,
+    onStopVpn: () -> Unit,
+    onSetBlockerOn: (Boolean) -> Unit,
+    onSetLimiterOn: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focusManager = LocalFocusManager.current
+
+    LazyColumn(modifier = modifier) {
+        if (!compact) {
+            item {
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+
+        if (vpnRunning) {
+            item {
+                HeroCardOn(
+                    snapshot = snapshot,
+                    rules = rules,
+                    compact = compact,
+                    onStopVpn = onStopVpn,
+                    onSetBlockerOn = onSetBlockerOn,
+                    onSetLimiterOn = onSetLimiterOn,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+        } else {
+            snapshot?.lastError?.let { error ->
+                item {
+                    ErrorBanner(
+                        errorText = error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
                 }
             }
+            item {
+                HeroCardOff(
+                    rules = rules,
+                    compact = compact,
+                    onStartVpn = onStartVpn,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+        }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                stringResource(R.string.apps_feature_monitor, formatFeature(snapshot?.monitor)),
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-                stringResource(R.string.apps_feature_blocker, formatFeature(snapshot?.firewall)),
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-                stringResource(R.string.apps_feature_limiter, formatFeature(snapshot?.limiter)),
-                style = MaterialTheme.typography.bodyMedium
-            )
+        if (showSearchPill) {
+            item {
+                SearchPill(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onClear = onClearSearch,
+                    onSearch = { focusManager.clearFocus() },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = snapshot?.blockerOn == true,
-                        role = Role.Switch,
-                        onValueChange = onSetBlockerOn
-                    )
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(stringResource(R.string.apps_blocker_switch), style = MaterialTheme.typography.bodyLarge)
-                Switch(
-                    checked = snapshot?.blockerOn == true,
-                    onCheckedChange = null
+        if (vpnRunning) {
+            item {
+                SectionHeaderRow(
+                    appCount = visibleApps.size,
+                    sort = sort,
+                    onSortChange = onSortChange
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = snapshot?.limiterOn == true,
-                        role = Role.Switch,
-                        onValueChange = onSetLimiterOn
+            if (visibleApps.isEmpty()) {
+                item {
+                    EmptyAppsState(
+                        isSearch = query.trim().isNotEmpty(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(48.dp)
                     )
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(stringResource(R.string.apps_limiter_switch), style = MaterialTheme.typography.bodyLarge)
-                Switch(
-                    checked = snapshot?.limiterOn == true,
-                    onCheckedChange = null
-                )
-            }
-
-            snapshot?.lastError?.let { err ->
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = err,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            TrafficChart(
-                points = history,
-                modifier = Modifier.fillMaxWidth(),
-                rangeMinutes = rangeMinutes
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-            val ranges = listOf(2, 10, 20)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                ranges.forEachIndexed { index, minutes ->
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = ranges.size),
-                        onClick = { rangeMinutes = minutes },
-                        selected = rangeMinutes == minutes,
-                        label = { Text(stringResource(R.string.common_range_minutes, minutes)) }
+                }
+            } else {
+                items(visibleApps, key = { it.key }) { app ->
+                    AppRowItem(
+                        app = app,
+                        limiterOn = snapshot?.limiterOn == true,
+                        isSelected = selectedKey != null && selectedKey == app.key,
+                        onClick = { onAppClick(app.key) }
                     )
+                }
+            }
+        } else {
+            if (hasUsageAccess) {
+                item {
+                    SectionHeader(
+                        text = stringResource(R.string.apps_usage_today_title),
+                        trailing = {
+                            Text(
+                                text = stringResource(R.string.apps_usage_from_stats),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+                }
+
+                if (usage.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.apps_usage_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    val maxTotal = usage.maxOfOrNull { it.rxBytes + it.txBytes }?.takeIf { it > 0 } ?: 1L
+                    items(usage, key = { "${it.uid}_${it.packageName ?: it.label}" }) { row ->
+                        UsageRowItem(row = row, maxTotal = maxTotal)
+                    }
+                }
+            } else {
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = stringResource(R.string.apps_usage_permission_title),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(onClick = onOpenUsageAccess) {
+                                Text(stringResource(R.string.apps_usage_permission_button))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -404,18 +379,494 @@ private fun StatusCard(
 }
 
 @Composable
-private fun formatFeature(feature: Feature?): String = when (feature) {
-    is Feature.Active -> stringResource(R.string.apps_feature_active)
-    is Feature.Idle -> stringResource(R.string.apps_feature_idle)
-    is Feature.NeedsAdmin -> stringResource(R.string.apps_feature_needs_admin)
-    is Feature.Unavailable -> feature.reason.ifEmpty { stringResource(R.string.apps_feature_unavailable) }
-    null -> stringResource(R.string.apps_feature_unavailable)
+private fun SearchPill(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { Text(stringResource(R.string.apps_search_placeholder)) },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Outlined.Search,
+                contentDescription = stringResource(R.string.apps_cd_search),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = onClear) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = stringResource(R.string.apps_cd_clear),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else null,
+        singleLine = true,
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun HeroCardOn(
+    snapshot: Snapshot?,
+    rules: List<RuleRow>,
+    compact: Boolean,
+    onStopVpn: () -> Unit,
+    onSetBlockerOn: (Boolean) -> Unit,
+    onSetLimiterOn: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val blockCount = remember(rules) { rules.count { it.blocked } }
+    val limitCount = remember(rules) { rules.count { it.limitDown != null || it.limitUp != null } }
+    val onlineCount = remember(snapshot?.apps) { snapshot?.apps?.count { it.connections > 0u } ?: 0 }
+
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.apps_monitoring_on).uppercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RateValue(
+                            rate = formatRate(snapshot?.rateDown ?: 0.0),
+                            prefix = "↓ ",
+                            numberStyle = MaterialTheme.typography.headlineMedium,
+                            unitStyle = MaterialTheme.typography.titleSmall
+                        )
+                        RateValue(
+                            rate = formatRate(snapshot?.rateUp ?: 0.0),
+                            prefix = "↑ ",
+                            numberStyle = MaterialTheme.typography.headlineMedium,
+                            unitStyle = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                    Text(
+                        text = pluralStringResource(R.plurals.apps_online_count, onlineCount, onlineCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+
+                if (compact) {
+                    val stopMonitoringCd = stringResource(R.string.cd_stop_monitoring)
+                    Surface(
+                        onClick = onStopVpn,
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .semantics { contentDescription = stopMonitoringCd }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PowerSettingsNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (compact) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        val blockerSubtitle = remember(blockCount, snapshot?.blockerOn) {
+                            if (blockCount == 0) {
+                                AnnotatedString(context.getString(R.string.apps_no_block_rules))
+                            } else if (snapshot?.blockerOn == true) {
+                                AnnotatedString(
+                                    context.resources.getQuantityString(
+                                        R.plurals.apps_block_rules_applied,
+                                        blockCount,
+                                        blockCount
+                                    )
+                                )
+                            } else {
+                                val countPart = context.resources.getQuantityString(
+                                    R.plurals.apps_block_rules,
+                                    blockCount,
+                                    blockCount
+                                )
+                                buildAnnotatedString {
+                                    append("$countPart · ")
+                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                                        append(context.getString(R.string.apps_not_applied))
+                                    }
+                                }
+                            }
+                        }
+
+                        ToggleRow(
+                            title = stringResource(R.string.apps_blocker_switch),
+                            subtitle = blockerSubtitle,
+                            checked = snapshot?.blockerOn == true,
+                            onCheckedChange = onSetBlockerOn,
+                            leading = Icons.Outlined.Block
+                        )
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+
+                        val limiterSubtitle = remember(limitCount, snapshot?.limiterOn) {
+                            if (limitCount == 0) {
+                                AnnotatedString(context.getString(R.string.apps_no_limits))
+                            } else if (snapshot?.limiterOn == true) {
+                                AnnotatedString(
+                                    context.resources.getQuantityString(
+                                        R.plurals.apps_limits_applied,
+                                        limitCount,
+                                        limitCount
+                                    )
+                                )
+                            } else {
+                                val countPart = context.resources.getQuantityString(
+                                    R.plurals.apps_limits_saved,
+                                    limitCount,
+                                    limitCount
+                                )
+                                buildAnnotatedString {
+                                    append("$countPart · ")
+                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                                        append(context.getString(R.string.apps_not_applied))
+                                    }
+                                }
+                            }
+                        }
+
+                        ToggleRow(
+                            title = stringResource(R.string.apps_limiter_switch),
+                            subtitle = limiterSubtitle,
+                            checked = snapshot?.limiterOn == true,
+                            onCheckedChange = onSetLimiterOn,
+                            leading = Icons.Outlined.Speed
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val blockerChipText = if (blockCount == 0) {
+                        stringResource(R.string.apps_chip_none)
+                    } else if (snapshot?.blockerOn == true) {
+                        stringResource(R.string.apps_chip_applied, blockCount)
+                    } else {
+                        stringResource(R.string.apps_chip_not_applied, blockCount)
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .toggleable(
+                                value = snapshot?.blockerOn == true,
+                                role = Role.Switch,
+                                onValueChange = onSetBlockerOn
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.apps_blocker_switch),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = blockerChipText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = snapshot?.blockerOn == true,
+                                onCheckedChange = null
+                            )
+                        }
+                    }
+
+                    val limiterChipText = if (limitCount == 0) {
+                        stringResource(R.string.apps_chip_none)
+                    } else if (snapshot?.limiterOn == true) {
+                        stringResource(R.string.apps_chip_applied, limitCount)
+                    } else {
+                        stringResource(R.string.apps_chip_not_applied, limitCount)
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .toggleable(
+                                value = snapshot?.limiterOn == true,
+                                role = Role.Switch,
+                                onValueChange = onSetLimiterOn
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.apps_limiter_switch),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = limiterChipText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = snapshot?.limiterOn == true,
+                                onCheckedChange = null
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroCardOff(
+    rules: List<RuleRow>,
+    compact: Boolean,
+    onStartVpn: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val blockCount = remember(rules) { rules.count { it.blocked } }
+    val limitCount = remember(rules) { rules.count { it.limitDown != null || it.limitUp != null } }
+
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.apps_monitoring_off).uppercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (rules.isNotEmpty()) {
+                            stringResource(R.string.apps_rules_not_enforced)
+                        } else {
+                            stringResource(R.string.apps_not_monitoring)
+                        },
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    val sublineText = if (rules.isNotEmpty()) {
+                        if (blockCount > 0 && limitCount > 0) {
+                            stringResource(R.string.apps_blocks_and_limits_waiting, blockCount, limitCount)
+                        } else if (blockCount > 0) {
+                            pluralStringResource(R.plurals.apps_blocks_waiting, blockCount, blockCount)
+                        } else if (limitCount > 0) {
+                            pluralStringResource(R.plurals.apps_limits_waiting, limitCount, limitCount)
+                        } else {
+                            stringResource(R.string.apps_monitoring_off_subline_idle)
+                        }
+                    } else {
+                        stringResource(R.string.apps_monitoring_off_subline_idle)
+                    }
+                    Text(
+                        text = sublineText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (compact) {
+                    val startMonitoringCd = stringResource(R.string.cd_start_monitoring)
+                    Surface(
+                        onClick = onStartVpn,
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .semantics { contentDescription = startMonitoringCd }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PowerSettingsNew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = onStartVpn,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            ) {
+                Text(
+                    text = stringResource(R.string.apps_start_monitoring),
+                    style = MaterialTheme.typography.titleSmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorBanner(
+    errorText: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = "$errorText. ${stringResource(R.string.apps_error_hint)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionHeaderRow(
+    appCount: Int,
+    sort: AppSort,
+    onSortChange: (AppSort) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = pluralStringResource(R.plurals.apps_live_count, appCount, appCount),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        val sortOptions = listOf(
+            AppSort.Rate to stringResource(R.string.apps_sort_rate),
+            AppSort.Total to stringResource(R.string.apps_sort_total),
+            AppSort.Name to stringResource(R.string.apps_sort_name)
+        )
+        SingleChoiceSegmentedButtonRow {
+            sortOptions.forEachIndexed { index, (s, label) ->
+                SegmentedButton(
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = sortOptions.size),
+                    onClick = { onSortChange(s) },
+                    selected = sort == s,
+                    icon = { SegmentedButtonDefaults.Icon(active = sort == s) },
+                    label = { Text(label) }
+                )
+            }
+        }
+    }
 }
 
 @Composable
 private fun AppRowItem(
     app: AppRow,
-    icon: ImageBitmap?,
+    limiterOn: Boolean,
+    isSelected: Boolean,
     onClick: () -> Unit
 ) {
     val downRate = formatRate(app.rateDown)
@@ -439,67 +890,81 @@ private fun AppRowItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = rowDescription
             }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .heightIn(min = 72.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        if (icon != null) {
-            Image(
-                bitmap = icon,
-                contentDescription = null,
-                modifier = Modifier.size(48.dp)
+        AppIcon(
+            packageName = app.packageName,
+            name = app.name,
+            size = 40.dp
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = app.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-        } else {
-            val initial = app.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
+
+            val hasLimit = app.limitDown != null || app.limitUp != null
+            if (app.blocked || hasLimit) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (app.blocked) {
+                        RuleBadge(
+                            text = blockedText,
+                            tone = BadgeTone.Blocked,
+                            icon = Icons.Outlined.Block
+                        )
+                    }
+                    if (hasLimit) {
+                        RuleBadge(
+                            text = stringResource(
+                                if (limiterOn) R.string.apps_badge_limited else R.string.apps_badge_limit_paused
+                            ),
+                            tone = if (limiterOn) BadgeTone.Limited else BadgeTone.Paused,
+                            icon = Icons.Outlined.Speed
+                        )
+                    }
+                }
+            } else {
                 Text(
-                    text = initial,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    text = stringResource(R.string.apps_row_total, total),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            horizontalAlignment = Alignment.End,
+            modifier = Modifier.width(96.dp)
+        ) {
             Text(
-                text = app.name,
-                style = MaterialTheme.typography.bodyLarge
+                text = "↓ $downRate",
+                style = MaterialTheme.typography.labelLarge.merge(TabularNumbers),
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = stringResource(R.string.apps_row_rates, downRate, upRate, total),
-                style = MaterialTheme.typography.bodySmall,
+                text = "↑ $upRate",
+                style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-
-        if (app.blocked || app.limitDown != null || app.limitUp != null) {
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                if (app.blocked) {
-                    Text(
-                        text = blockedText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-                if (app.limitDown != null || app.limitUp != null) {
-                    Text(
-                        text = limitedText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
         }
     }
 }
@@ -507,50 +972,247 @@ private fun AppRowItem(
 @Composable
 private fun UsageRowItem(
     row: UsageRow,
-    icon: ImageBitmap?
+    maxTotal: Long
 ) {
+    val totalBytes = row.rxBytes + row.txBytes
+    val progress = (totalBytes.toFloat() / maxTotal.toFloat()).coerceIn(0f, 1f)
+    val totalFormatted = formatBytes(totalBytes.toDouble())
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) {
-            Image(
-                bitmap = icon,
-                contentDescription = null,
-                modifier = Modifier.size(48.dp)
-            )
-        } else {
-            val initial = row.label.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = initial,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+            .semantics(mergeDescendants = true) {
+                contentDescription = "${row.label}, $totalFormatted"
             }
-        }
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .heightIn(min = 64.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        AppIcon(
+            packageName = row.packageName,
+            name = row.label,
+            size = 40.dp
+        )
 
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Text(
                 text = row.label,
-                style = MaterialTheme.typography.bodyLarge
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            val rx = formatBytes(row.rxBytes.toDouble())
-            val tx = formatBytes(row.txBytes.toDouble())
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape),
+                drawStopIndicator = {}
+            )
+        }
+
+        Text(
+            text = totalFormatted,
+            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(72.dp)
+        )
+    }
+}
+
+@Composable
+private fun EmptyAppsState(
+    isSearch: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = if (isSearch) Icons.Outlined.Search else Icons.Outlined.Speed,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(48.dp)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = stringResource(R.string.apps_usage_rates, rx, tx),
-                style = MaterialTheme.typography.bodySmall,
+                text = if (isSearch) {
+                    stringResource(R.string.apps_empty_matching)
+                } else {
+                    stringResource(R.string.apps_empty_traffic)
+                },
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AppsScreenVpnOnPreview() {
+    NetWardenTheme {
+        AppsScreen(
+            snapshot = Snapshot(
+                apps = listOf(
+                    AppRow("app1", "Firefox Browser", "org.mozilla.firefox", 1240000.0, 64000.0, 300000000uL, 42000000uL, 5u, true, false, null, null),
+                    AppRow("app2", "Video Player", "com.example.video", 980000.0, 12000.0, 1000000000uL, 100000000uL, 3u, true, false, 1000000u, null),
+                    AppRow("app3", "Game Launcher", "com.example.game", 0.0, 0.0, 10000000uL, 2000000uL, 0u, false, true, null, null)
+                ),
+                rateDown = 3420000.0,
+                rateUp = 1310000.0,
+                vpnRunning = true,
+                monitor = Feature.Active,
+                firewall = Feature.Active,
+                limiter = Feature.Idle,
+                blockerOn = true,
+                limiterOn = false,
+                lastError = null,
+                internetDown = 3420000.0,
+                internetUp = 1310000.0,
+                localDown = 0.0,
+                localUp = 0.0
+            ),
+            rules = listOf(
+                RuleRow("app3", "Game Launcher", "com.example.game", true, null, null),
+                RuleRow("app2", "Video Player", "com.example.video", false, 1000000u, null)
+            ),
+            visibleApps = listOf(
+                AppRow("app1", "Firefox Browser", "org.mozilla.firefox", 1240000.0, 64000.0, 300000000uL, 42000000uL, 5u, true, false, null, null),
+                AppRow("app2", "Video Player", "com.example.video", 980000.0, 12000.0, 1000000000uL, 100000000uL, 3u, true, false, 1000000u, null),
+                AppRow("app3", "Game Launcher", "com.example.game", 0.0, 0.0, 10000000uL, 2000000uL, 0u, false, true, null, null)
+            ),
+            compact = true,
+            onAppClick = {},
+            onStartVpn = {},
+            onStopVpn = {},
+            onSetBlockerOn = {},
+            onSetLimiterOn = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AppsScreenVpnOffWithErrorPreview() {
+    NetWardenTheme(darkTheme = true) {
+        AppsScreen(
+            snapshot = Snapshot(
+                apps = emptyList(),
+                rateDown = 0.0,
+                rateUp = 0.0,
+                vpnRunning = false,
+                monitor = Feature.Idle,
+                firewall = Feature.Idle,
+                limiter = Feature.Idle,
+                blockerOn = false,
+                limiterOn = false,
+                lastError = "Stopped because another VPN started",
+                internetDown = 0.0,
+                internetUp = 0.0,
+                localDown = 0.0,
+                localUp = 0.0
+            ),
+            rules = listOf(
+                RuleRow("app1", "App 1", "com.app1", true, null, null),
+                RuleRow("app2", "App 2", "com.app2", false, 500000u, null)
+            ),
+            hasUsageAccess = true,
+            usage = listOf(
+                UsageRow(1001, "Video player", "com.example.video", 1100000000L, 50000000L),
+                UsageRow(1002, "Browser", "org.mozilla.firefox", 342000000L, 20000000L),
+                UsageRow(1003, "Photos backup", "com.example.photos", 218000000L, 100000000L)
+            ),
+            compact = true,
+            onAppClick = {},
+            onStartVpn = {},
+            onStopVpn = {},
+            onSetBlockerOn = {},
+            onSetLimiterOn = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 420)
+@Composable
+private fun AppsScreenTabletPreview() {
+    NetWardenTheme {
+        AppsScreen(
+            snapshot = Snapshot(
+                apps = listOf(
+                    AppRow("app1", "Firefox Browser", "org.mozilla.firefox", 1240000.0, 64000.0, 300000000uL, 42000000uL, 5u, true, false, null, null),
+                    AppRow("app2", "Video Player", "com.example.video", 980000.0, 12000.0, 1000000000uL, 100000000uL, 3u, true, false, 1000000u, null)
+                ),
+                rateDown = 3420000.0,
+                rateUp = 1310000.0,
+                vpnRunning = true,
+                monitor = Feature.Active,
+                firewall = Feature.Active,
+                limiter = Feature.Idle,
+                blockerOn = true,
+                limiterOn = false,
+                lastError = null,
+                internetDown = 3420000.0,
+                internetUp = 1310000.0,
+                localDown = 0.0,
+                localUp = 0.0
+            ),
+            rules = listOf(
+                RuleRow("app2", "Video Player", "com.example.video", false, 1000000u, null)
+            ),
+            visibleApps = listOf(
+                AppRow("app1", "Firefox Browser", "org.mozilla.firefox", 1240000.0, 64000.0, 300000000uL, 42000000uL, 5u, true, false, null, null),
+                AppRow("app2", "Video Player", "com.example.video", 980000.0, 12000.0, 1000000000uL, 100000000uL, 3u, true, false, 1000000u, null)
+            ),
+            selectedKey = "app2",
+            compact = false,
+            onAppClick = {},
+            onStartVpn = {},
+            onStopVpn = {},
+            onSetBlockerOn = {},
+            onSetLimiterOn = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AppsScreenVpnOffNoUsagePreview() {
+    NetWardenTheme {
+        AppsScreen(
+            snapshot = Snapshot(
+                apps = emptyList(),
+                rateDown = 0.0,
+                rateUp = 0.0,
+                vpnRunning = false,
+                monitor = Feature.Idle,
+                firewall = Feature.Idle,
+                limiter = Feature.Idle,
+                blockerOn = false,
+                limiterOn = false,
+                lastError = null,
+                internetDown = 0.0,
+                internetUp = 0.0,
+                localDown = 0.0,
+                localUp = 0.0
+            ),
+            rules = emptyList(),
+            hasUsageAccess = false,
+            compact = true,
+            onAppClick = {},
+            onStartVpn = {},
+            onStopVpn = {},
+            onSetBlockerOn = {},
+            onSetLimiterOn = {}
+        )
     }
 }
