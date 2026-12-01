@@ -217,4 +217,64 @@ class AppsScreenTest {
         composeTestRule.onNodeWithText("Video Player").assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.apps_usage_today_title)).assertIsDisplayed()
     }
+
+    @Test
+    fun appRowShowsTodayBytesWhenAvailable() {
+        val app = createApp("app1", "Firefox", "org.mozilla.firefox")
+
+        composeTestRule.setContent {
+            AppsScreen(
+                snapshot = createSnapshot(vpnRunning = true),
+                visibleApps = listOf(app),
+                todayBytes = mapOf("org.mozilla.firefox" to 358612992L),
+                onAppClick = {},
+                onStartVpn = {},
+                onStopVpn = {},
+                onSetBlockerOn = {},
+                onSetLimiterOn = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText("Firefox").assertIsDisplayed()
+        composeTestRule.onNodeWithText("342 MB today").assertIsDisplayed()
+    }
+
+    @Test
+    fun appRowShowsTotalWhenTodayBytesNotAvailable() {
+        val app = createApp("app1", "Firefox", "org.mozilla.firefox")
+
+        composeTestRule.setContent {
+            AppsScreen(
+                snapshot = createSnapshot(vpnRunning = true),
+                visibleApps = listOf(app),
+                todayBytes = emptyMap(),
+                onAppClick = {},
+                onStartVpn = {},
+                onStopVpn = {},
+                onSetBlockerOn = {},
+                onSetLimiterOn = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText("Firefox").assertIsDisplayed()
+        composeTestRule.onNodeWithText("total", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun errorBannerShowsStoppedAtTimeWhenLastErrorAtKnown() {
+        composeTestRule.setContent {
+            AppsScreen(
+                snapshot = createSnapshot(vpnRunning = false, lastError = "another VPN app took over"),
+                lastErrorAt = 1700000000000L,
+                onAppClick = {},
+                onStartVpn = {},
+                onStopVpn = {},
+                onSetBlockerOn = {},
+                onSetLimiterOn = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText("Stopped at", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("another VPN app took over", substring = true).assertIsDisplayed()
+    }
 }

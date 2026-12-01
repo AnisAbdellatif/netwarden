@@ -7,11 +7,15 @@ import android.os.Build
 import java.util.concurrent.ConcurrentHashMap
 import me.anisabdellatif.netwarden.stats.UsageRow
 import me.anisabdellatif.netwarden.stats.UsageStatsReader
+import me.anisabdellatif.netwarden.vpn.VpnPrefs
 
 interface DeviceInfo {
     fun isSystemApp(packageName: String): Boolean
     fun hasUsageAccess(): Boolean
     fun usageToday(): List<UsageRow>
+    fun vpnStartedAt(): Long?
+    fun lastErrorAt(errorText: String): Long?
+    fun recordError(errorText: String, at: Long)
 }
 
 class AndroidDeviceInfo(private val context: Context) : DeviceInfo {
@@ -47,4 +51,12 @@ class AndroidDeviceInfo(private val context: Context) : DeviceInfo {
     override fun hasUsageAccess(): Boolean = UsageStatsReader.hasAccess(context)
 
     override fun usageToday(): List<UsageRow> = UsageStatsReader.today(context)
+
+    override fun vpnStartedAt(): Long? = VpnPrefs.startedAt(context)
+
+    override fun lastErrorAt(errorText: String): Long? = VpnPrefs.lastErrorAt(context, errorText)
+
+    override fun recordError(errorText: String, at: Long) {
+        VpnPrefs.recordError(context, errorText, at)
+    }
 }

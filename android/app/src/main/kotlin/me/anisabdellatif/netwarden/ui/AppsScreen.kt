@@ -1,5 +1,6 @@
 package me.anisabdellatif.netwarden.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -80,6 +83,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Date
 import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.stats.UsageRow
 import me.anisabdellatif.netwarden.ui.components.AppIcon
@@ -109,6 +113,8 @@ fun AppsScreen(
     sort: AppSort = AppSort.Rate,
     selectedKey: String? = null,
     compact: Boolean = true,
+    todayBytes: Map<String, Long> = emptyMap(),
+    lastErrorAt: Long? = null,
     onQueryChange: (String) -> Unit = {},
     onSortChange: (AppSort) -> Unit = {},
     onAppClick: (String) -> Unit,
@@ -119,6 +125,7 @@ fun AppsScreen(
     onSetLimiterOn: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val searchFocusRequester = remember { FocusRequester() }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val showSearchPill = !compact || searchExpanded || query.isNotEmpty()
     val vpnRunning = snapshot?.vpnRunning == true
@@ -163,6 +170,10 @@ fun AppsScreen(
                 sort = sort,
                 selectedKey = selectedKey,
                 compact = true,
+                todayBytes = todayBytes,
+                lastErrorAt = lastErrorAt,
+                focusRequester = searchFocusRequester,
+                autoFocus = searchExpanded,
                 vpnRunning = vpnRunning,
                 showSearchPill = showSearchPill,
                 onQueryChange = onQueryChange,
@@ -186,10 +197,6 @@ fun AppsScreen(
             )
         }
     } else {
-        val focusManager = LocalFocusManager.current
-        LaunchedEffect(Unit) {
-            focusManager.clearFocus()
-        }
         AppsContent(
             snapshot = snapshot,
             rules = rules,
@@ -200,6 +207,10 @@ fun AppsScreen(
             sort = sort,
             selectedKey = selectedKey,
             compact = false,
+            todayBytes = todayBytes,
+            lastErrorAt = lastErrorAt,
+            focusRequester = searchFocusRequester,
+            autoFocus = false,
             vpnRunning = vpnRunning,
             showSearchPill = true,
             onQueryChange = onQueryChange,
@@ -229,6 +240,10 @@ private fun AppsContent(
     sort: AppSort,
     selectedKey: String?,
     compact: Boolean,
+    todayBytes: Map<String, Long>,
+    lastErrorAt: Long?,
+    focusRequester: FocusRequester,
+    autoFocus: Boolean,
     vpnRunning: Boolean,
     showSearchPill: Boolean,
     onQueryChange: (String) -> Unit,
@@ -268,6 +283,7 @@ private fun AppsContent(
                 item {
                     ErrorBanner(
                         errorText = error,
+                        lastErrorAt = lastErrorAt,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                 }
@@ -286,6 +302,8 @@ private fun AppsContent(
             item {
                 SearchPill(
                     query = query,
+                    focusRequester = focusRequester,
+                    autoFocus = autoFocus,
                     onQueryChange = onQueryChange,
                     onClear = onClearSearch,
                     onSearch = { focusManager.clearFocus() },
@@ -318,6 +336,7 @@ private fun AppsContent(
                         app = app,
                         limiterOn = snapshot?.limiterOn == true,
                         isSelected = selectedKey != null && selectedKey == app.key,
+                        todayBytes = todayBytes,
                         onClick = { onAppClick(app.key) }
                     )
                 }
@@ -389,11 +408,18 @@ private fun AppsContent(
 @Composable
 private fun SearchPill(
     query: String,
+    focusRequester: FocusRequester? = null,
+    autoFocus: Boolean = false,
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (autoFocus && focusRequester != null) {
+        LaunchedEffect(autoFocus) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
     TextField(
         value = query,
         onValueChange = onQueryChange,
@@ -427,7 +453,9 @@ private fun SearchPill(
         ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
     )
 }
 
@@ -789,8 +817,16 @@ private fun HeroCardOff(
 @Composable
 private fun ErrorBanner(
     errorText: String,
+    lastErrorAt: Long? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val message = if (lastErrorAt != null) {
+        val time = DateFormat.getTimeFormat(context).format(Date(lastErrorAt))
+        stringResource(R.string.apps_error_stopped_at, time, errorText)
+    } else {
+        errorText
+    }
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.errorContainer,
@@ -809,7 +845,7 @@ private fun ErrorBanner(
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "$errorText. ${stringResource(R.string.apps_error_hint)}",
+                text = "$message. ${stringResource(R.string.apps_error_hint)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onErrorContainer
             )
@@ -861,6 +897,7 @@ private fun AppRowItem(
     app: AppRow,
     limiterOn: Boolean,
     isSelected: Boolean,
+    todayBytes: Map<String, Long> = emptyMap(),
     onClick: () -> Unit
 ) {
     val downRate = formatRate(app.rateDown)
@@ -937,8 +974,14 @@ private fun AppRowItem(
                     }
                 }
             } else {
+                val pkgToday = todayBytes[app.packageName]
+                val subline = if (pkgToday != null) {
+                    stringResource(R.string.apps_row_today, formatBytes(pkgToday.toDouble()))
+                } else {
+                    stringResource(R.string.apps_row_total, total)
+                }
                 Text(
-                    text = stringResource(R.string.apps_row_total, total),
+                    text = subline,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

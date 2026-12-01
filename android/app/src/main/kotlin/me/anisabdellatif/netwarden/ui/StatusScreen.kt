@@ -3,6 +3,9 @@ package me.anisabdellatif.netwarden.ui
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
+import android.text.format.DateFormat
+import android.text.format.DateUtils
+import java.util.Date
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,7 +78,9 @@ fun StatusScreen(
     onOpenUsageAccess: () -> Unit,
     onShowOnboarding: () -> Unit,
     onStartVpn: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    vpnStartedAt: Long? = null,
+    lastErrorAt: Long? = null
 ) {
     Scaffold(
         modifier = modifier,
@@ -164,8 +169,18 @@ fun StatusScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Medium
                             )
+                            val vpnSubtitle = if (isVpnOn) {
+                                if (vpnStartedAt != null) {
+                                    val timeStr = DateFormat.getTimeFormat(context).format(Date(vpnStartedAt))
+                                    stringResource(R.string.status_vpn_on_sub_started, timeStr)
+                                } else {
+                                    stringResource(R.string.status_vpn_on_sub)
+                                }
+                            } else {
+                                stringResource(R.string.status_vpn_off_sub)
+                            }
                             Text(
-                                text = stringResource(if (isVpnOn) R.string.status_vpn_on_sub else R.string.status_vpn_off_sub),
+                                text = vpnSubtitle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = heroContentColor
                             )
@@ -317,11 +332,27 @@ fun StatusScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.width(16.dp))
-                            Text(
-                                text = snapshot.lastError ?: "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = snapshot.lastError ?: "",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (lastErrorAt != null) {
+                                    val relativeTime = DateUtils.getRelativeDateTimeString(
+                                        context,
+                                        lastErrorAt,
+                                        DateUtils.MINUTE_IN_MILLIS,
+                                        DateUtils.WEEK_IN_MILLIS,
+                                        0
+                                    ).toString()
+                                    Text(
+                                        text = relativeTime,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }

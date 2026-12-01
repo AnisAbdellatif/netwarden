@@ -317,4 +317,71 @@ class MainViewModelTest {
 
         assertEquals(listOf(rule1, rule2), viewModel.state.value.rules)
     }
+
+    @Test
+    fun errorIsStampedOnceAndKeepsItsFirstTimeAndNewErrorGetsNewTime() = runTest(testDispatcher) {
+        var currentWallTime = 1000L
+        val core = FakeNetCore(
+            currentSnapshot = FakeNetCore.createSnapshot(
+                vpnRunning = false
+            ).copy(lastError = "Connection refused")
+        )
+        val settings = FakeSettings()
+        val device = FakeDeviceInfo()
+        val viewModel = MainViewModel(
+            core = core,
+            settings = settings,
+            device = device,
+            dispatcher = testDispatcher,
+            clock = { 0L },
+            wallClock = { currentWallTime }
+        )
+
+        backgroundScope.launch { viewModel.state.collect {} }
+        testScheduler.runCurrent()
+
+        // Stamped once with current time
+        assertEquals(1000L, viewModel.state.value.lastErrorAt)
+        assertEquals(1000L, device.lastErrorAt("Connection refused"))
+
+        // Time passes, poll again with the same error text
+        currentWallTime = 2000L
+        viewModel.refresh()
+        testScheduler.runCurrent()
+
+        // Keeps its first time
+        assertEquals(1000L, viewModel.state.value.lastErrorAt)
+        assertEquals(1000L, device.lastErrorAt("Connection refused"))
+
+        // New error text arrives
+        currentWallTime = 3000L
+        core.currentSnapshot = core.currentSnapshot.copy(lastError = "Another VPN started")
+        viewModel.refresh()
+        testScheduler.runCurrent()
+
+        // New error text gets new time
+        assertEquals(3000L, viewModel.state.value.lastErrorAt)
+        assertEquals(3000L, device.lastErrorAt("Another VPN started"))
+    }
+
+    @Test
+    fun todayBytesPopulatedWhenVpnOnAndUsageAccessGranted() = runTest(testDispatcher) {
+        val row1 = UsageRow(1001, "org.mozilla.firefox", "Firefox", 300L, 200L)
+        val row2 = UsageRow(1002, "com.android.chrome", "Chrome", 500L, 500L)
+        val core = FakeNetCore(currentSnapshot = FakeNetCore.createSnapshot(vpnRunning = true))
+        val settings = FakeSettings()
+        val device = FakeDeviceInfo(
+            usageAccessGranted = true,
+            usageRows = listOf(row1, row2)
+        )
+        val viewModel = MainViewModel(core, settings, device, testDispatcher, clock = { 0L })
+
+        backgroundScope.launch { viewModel.state.collect {} }
+        testScheduler.runCurrent()
+
+        assertEquals(
+            mapOf("org.mozilla.firefox" to 500L, "com.android.chrome" to 1000L),
+            viewModel.state.value.todayBytes
+        )
+    }
 }

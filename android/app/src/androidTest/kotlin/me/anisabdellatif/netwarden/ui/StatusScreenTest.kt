@@ -233,4 +233,46 @@ class StatusScreenTest {
             .performClick()
         assertTrue(openedOnboarding)
     }
+
+    @Test
+    fun vpnOnWithStartedAtShowsStartedTimeInHeroSubtitle() {
+        composeTestRule.setContent {
+            StatusScreen(
+                snapshot = sampleSnapshot(),
+                rules = emptyList(),
+                settings = AppSettings(),
+                hasUsageAccess = false,
+                vpnStartedAt = 1700000000000L,
+                onSetBits = {},
+                onSetHideSystem = {},
+                onSetStartOnBoot = {},
+                onOpenUsageAccess = {},
+                onShowOnboarding = {},
+                onStartVpn = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText("started", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun lastErrorWithTimestampShowsErrorAndRelativeTime() {
+        composeTestRule.setContent {
+            StatusScreen(
+                snapshot = sampleSnapshot().copy(lastError = "Stopped: another VPN app took over"),
+                rules = emptyList(),
+                settings = AppSettings(),
+                hasUsageAccess = false,
+                lastErrorAt = 1700000000000L,
+                onSetBits = {},
+                onSetHideSystem = {},
+                onSetStartOnBoot = {},
+                onOpenUsageAccess = {},
+                onShowOnboarding = {},
+                onStartVpn = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText("Stopped: another VPN app took over").assertIsDisplayed()
+    }
 }

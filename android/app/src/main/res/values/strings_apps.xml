@@ -55,8 +55,10 @@
     <string name="apps_chip_not_applied">%1$d not applied</string>
     <string name="apps_chip_none">None</string>
     <string name="apps_error_hint">Starting NetWarden will turn that VPN off.</string>
+    <string name="apps_error_stopped_at">Stopped at %1$s: %2$s</string>
     <string name="apps_usage_today_title">Usage today</string>
     <string name="apps_usage_from_stats">From Android usage stats</string>
     <string name="apps_badge_limit_paused">Limit paused</string>
     <string name="apps_row_total">%1$s total</string>
+    <string name="apps_row_today">%1$s today</string>
 </resources>
