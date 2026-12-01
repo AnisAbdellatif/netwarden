@@ -106,7 +106,8 @@ fun AppDetailScreen(
     onSetBlockerOn: (Boolean) -> Unit = {},
     onSetLimiterOn: (Boolean) -> Unit = {},
     showBack: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    domains: DomainsViewModel? = null
 ) {
     val app = snapshot?.apps?.firstOrNull { it.key == key }
     val rule = rules.firstOrNull { it.key == key }
@@ -278,6 +279,7 @@ fun AppDetailScreen(
                                 onRangeChange = { rangeMinutes = it }
                             )
                             ConnectionsSection(connections = connections)
+                            domains?.let { AppDomainsSection(key, it) }
                         }
 
                         Column(
@@ -403,6 +405,10 @@ fun AppDetailScreen(
 
                     // Connections section
                     ConnectionsSection(connections = connections)
+                        domains?.let {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            AppDomainsSection(key, it)
+                        }
                 }
             }
         }
@@ -874,12 +880,16 @@ private fun ConnectionsSection(
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = remote,
+                                text = conn.host ?: remote,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            if (conn.host != null) {
+                            Text(remote, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "${conn.proto} · ${conn.state}",
                                 style = MaterialTheme.typography.labelSmall,
@@ -955,9 +965,9 @@ private fun AppDetailScreenPhonePreview() {
             loadHistory = { emptyList() },
             loadConnections = {
                 listOf(
-                    Connection(proto = "TCP", remote = "203.0.113.24:443", state = "ESTABLISHED"),
-                    Connection(proto = "UDP", remote = "198.51.100.7:443", state = "ACTIVE"),
-                    Connection(proto = "TCP", remote = "", state = "LISTEN")
+                    Connection(proto = "TCP", remote = "203.0.113.24:443", state = "ESTABLISHED", host = null),
+                    Connection(proto = "UDP", remote = "198.51.100.7:443", state = "ACTIVE", host = null),
+                    Connection(proto = "TCP", remote = "", state = "LISTEN", host = null)
                 )
             },
             onBack = {},
@@ -1020,9 +1030,9 @@ private fun AppDetailScreenWidePreview() {
             loadHistory = { emptyList() },
             loadConnections = {
                 listOf(
-                    Connection(proto = "TCP", remote = "203.0.113.24:443", state = "ESTABLISHED"),
-                    Connection(proto = "UDP", remote = "198.51.100.7:443", state = "ACTIVE"),
-                    Connection(proto = "TCP", remote = "", state = "LISTEN")
+                    Connection(proto = "TCP", remote = "203.0.113.24:443", state = "ESTABLISHED", host = null),
+                    Connection(proto = "UDP", remote = "198.51.100.7:443", state = "ACTIVE", host = null),
+                    Connection(proto = "TCP", remote = "", state = "LISTEN", host = null)
                 )
             },
             onBack = {},

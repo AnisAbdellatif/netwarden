@@ -12,6 +12,8 @@ mod android;
 #[cfg(target_os = "macos")]
 pub use macos::{set_mac_shim, MacShim};
 #[cfg(target_os = "android")]
+pub use android::{dns_counters, domain_blocked, host_for_flow, recent_hosts, set_domain_policy, set_upstream_dns};
+#[cfg(target_os = "android")]
 pub use android::{set_android_shim, start_vpn, stop_vpn, vpn_running, AndroidShim};
 
 use netcore::NetBackend;

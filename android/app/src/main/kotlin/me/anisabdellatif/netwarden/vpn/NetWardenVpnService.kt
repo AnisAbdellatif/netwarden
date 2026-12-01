@@ -27,8 +27,6 @@ import me.anisabdellatif.netwarden.tile.VpnTileService
 import me.anisabdellatif.netwarden.ui.MainActivity
 import uniffi.netandroid.Snapshot
 import uniffi.netandroid.formatRate
-import java.net.Inet6Address
-import java.net.InetAddress
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
@@ -39,7 +37,6 @@ class NetWardenVpnService : VpnService() {
     private val executor = Executors.newSingleThreadExecutor()
     private var notificationUpdateExecutor: ScheduledExecutorService? = null
     private var isRunning = false
-    private var currentDns: List<InetAddress>? = null
     private var contextReporter: ContextReporter? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -207,7 +204,7 @@ class NetWardenVpnService : VpnService() {
             val linkProps = activeNet?.let { cm.getLinkProperties(it) }
             val dnsServers = linkProps?.dnsServers.orEmpty()
 
-            val pfd = establishTunnel(dnsServers)
+            val pfd = establishTunnel()
             if (pfd == null) {
                 Log.e(TAG, "VpnService.Builder.establish() returned null")
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -226,6 +223,7 @@ class NetWardenVpnService : VpnService() {
             }
 
             try {
+                core.setUpstreamDns(dnsServers.mapNotNull { it.hostAddress })
                 pfd.use {
                     ContextReporter(this, core).also { reporter ->
                         contextReporter = reporter
@@ -233,7 +231,6 @@ class NetWardenVpnService : VpnService() {
                     }
                     core.startVpn(it.detachFd())
                 }
-                currentDns = dnsServers
                 isRunning = true
                 VpnPrefs.clearError(this@NetWardenVpnService)
                 VpnPrefs.setStartedAt(this@NetWardenVpnService, System.currentTimeMillis())
@@ -256,7 +253,7 @@ class NetWardenVpnService : VpnService() {
         }
     }
 
-    private fun establishTunnel(dnsServers: List<InetAddress>): ParcelFileDescriptor? {
+    private fun establishTunnel(): ParcelFileDescriptor? {
         val builder = Builder()
             .setSession(getString(R.string.app_name))
             .addAddress("10.111.222.1", 30)
@@ -274,52 +271,10 @@ class NetWardenVpnService : VpnService() {
             Log.w(TAG, "IPv6 route setup failed, skipping IPv6", e)
         }
 
-        var dnsAdded = false
-        for (dns in dnsServers) {
-            if (dns is Inet6Address && !hasIpv6) {
-                continue
-            }
-            try {
-                builder.addDnsServer(dns)
-                dnsAdded = true
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to add DNS $dns", e)
-            }
-        }
-        if (!dnsAdded) {
-            builder.addDnsServer("1.1.1.1")
-        }
-
+        builder.addDnsServer("10.111.222.2")
+        if (hasIpv6) builder.addDnsServer("fd00:6e77::2")
         return builder.establish()
     }
-
-    private fun rebuildTunnel(newDns: List<InetAddress>) {
-        Log.i(TAG, "Rebuilding VPN tunnel with new DNS: $newDns")
-        val app = application as? NetWardenApp ?: return
-        try {
-            app.core.stopVpn()
-        } catch (e: Exception) {
-            Log.w(TAG, "core.stopVpn error during rebuild", e)
-        }
-
-        val pfd = establishTunnel(newDns)
-        if (pfd == null) {
-            Log.e(TAG, "VpnService.Builder.establish() returned null during rebuild")
-            stopVpnInternal()
-            return
-        }
-
-        try {
-            app.core.startVpn(pfd.detachFd())
-            currentDns = newDns
-        } catch (e: Exception) {
-            Log.e(TAG, "core.startVpn failed during rebuild", e)
-            stopVpnInternal()
-        }
-    }
-
-    // Same servers in another order don't need a new tunnel (it drops every open flow).
-    private fun dnsChanged(dns: List<InetAddress>) = dns.toSet() != currentDns?.toSet()
 
     private fun registerNetworkCallback(cm: ConnectivityManager) {
         if (networkCallback != null) return
@@ -332,11 +287,8 @@ class NetWardenVpnService : VpnService() {
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed to set underlying network", e)
                     }
-                    val linkProps = cm.getLinkProperties(network)
-                    val dns = linkProps?.dnsServers
-                    if (dns != null && dnsChanged(dns)) {
-                        rebuildTunnel(dns)
-                    }
+                    val dns = cm.getLinkProperties(network)?.dnsServers.orEmpty()
+                    (application as? NetWardenApp)?.core?.setUpstreamDns(dns.mapNotNull { it.hostAddress })
                 }
             }
 
@@ -352,10 +304,9 @@ class NetWardenVpnService : VpnService() {
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed to set underlying network", e)
                     }
-                    val dns = linkProperties.dnsServers
-                    if (dnsChanged(dns)) {
-                        rebuildTunnel(dns)
-                    }
+                    (application as? NetWardenApp)?.core?.setUpstreamDns(
+                        linkProperties.dnsServers.mapNotNull { it.hostAddress }
+                    )
                 }
             }
 
@@ -414,7 +365,6 @@ class NetWardenVpnService : VpnService() {
             return
         }
         isRunning = false
-        currentDns = null
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (cm != null) {
             unregisterNetworkCallback(cm)

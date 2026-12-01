@@ -1,14 +1,18 @@
 #![cfg_attr(test, allow(dead_code))]
 
+mod dns;
 #[cfg(any(target_os = "android", test))]
 mod icmp;
+mod sni;
 mod state;
 #[cfg(target_os = "android")]
 mod vpn;
 
 use netcore::{BackendStatus, FeatureState, NetBackend, Policy, PollResult};
-use std::net::SocketAddr;
+use std::collections::{HashMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 #[cfg(target_os = "android")]
 use std::sync::Mutex;
 use std::sync::{Arc, LazyLock, OnceLock};
@@ -59,6 +63,34 @@ pub fn stop_vpn() {
 #[cfg(target_os = "android")]
 pub fn vpn_running() -> bool {
     SHARED.is_running()
+}
+
+pub fn set_upstream_dns(servers: Vec<IpAddr>) {
+    *SHARED.upstream_dns.write().unwrap() = servers;
+}
+
+pub fn set_domain_policy(
+    global: HashSet<String>,
+    per_app: HashMap<netcore::AppKey, HashSet<String>>,
+) {
+    SHARED.set_domain_policy(global, per_app);
+}
+
+pub fn host_for_flow(local: SocketAddr, remote: SocketAddr) -> Option<String> {
+    SHARED.host_for_flow(local, remote)
+}
+
+pub fn recent_hosts(key: &str) -> Vec<(String, u64, u32)> {
+    SHARED.recent_hosts(key)
+}
+
+pub fn domain_blocked(key: &str, host: &str) -> bool {
+    SHARED.domain_blocked(Some(key), host)
+}
+
+pub fn dns_counters() -> (u64, u64) {
+    let blocked = SHARED.blocked_queries.load(Ordering::Relaxed);
+    (SHARED.queries.load(Ordering::Relaxed), blocked)
 }
 
 pub struct AndroidBackend;

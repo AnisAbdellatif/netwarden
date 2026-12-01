@@ -6,6 +6,8 @@ use conditions::CondStore;
 pub use conditions::{
     BudgetPeriod, BudgetStatus, CondAction, CondRule, DayUsage, DeviceContext, NetKind, Trigger,
 };
+mod domains;
+pub use domains::{DnsStats, DomainRule, HostList, HostSeen};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -100,6 +102,7 @@ pub struct Connection {
     /// "ip:port", or "" when not connected.
     pub remote: String,
     pub state: String,
+    pub host: Option<String>,
 }
 
 /// One history bucket (`netcore::meter::HISTORY_BUCKET_SECONDS` long), bytes/s.
@@ -142,6 +145,7 @@ pub struct NetCore {
     engine: Mutex<netcore::Engine>,
     conditions: Mutex<CondStore>,
     context: Mutex<DeviceContext>,
+    domains: Mutex<domains::DomainStore>,
 }
 
 impl NetCore {
@@ -150,10 +154,12 @@ impl NetCore {
             engine.last_error = Some(format!("Cannot read conditions: {e}"));
             CondStore::default()
         });
+        let domains = Mutex::new(domains::DomainStore::load(engine.config_dir()));
         let core = Arc::new(Self {
             engine: Mutex::new(engine),
             conditions: Mutex::new(conditions),
             context: Mutex::default(),
+            domains,
         });
         core.reevaluate(&mut core.lock());
         let weak = Arc::downgrade(&core);
@@ -466,6 +472,10 @@ impl NetCore {
                 proto: c.proto.label().to_string(),
                 remote: c.remote.map(|r| r.to_string()).unwrap_or_default(),
                 state: c.state.clone(),
+                #[cfg(target_os = "android")]
+                host: c.remote.and_then(|remote| netplatform::host_for_flow(c.local, remote)),
+                #[cfg(not(target_os = "android"))]
+                host: None,
             })
             .collect()
     }

@@ -4,10 +4,11 @@ use netcore::backend::{ConnInfo, PollResult, ProcInfo, Proto, TrafficSample};
 use netcore::rules::{app_key, AppKey, AppPolicy, Policy};
 use netcore::shaper::{MAX_CREDIT, MIN_DELAY};
 use netcore::zones::is_local;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Default)]
 struct Counters {
@@ -21,6 +22,28 @@ struct FlowInfo {
     proto: Proto,
     local: SocketAddr,
     remote: SocketAddr,
+    host: Option<String>,
+}
+
+#[derive(Default)]
+struct DomainPolicy {
+    global: HashSet<String>,
+    per_app: HashMap<AppKey, HashSet<String>>,
+}
+
+type HostCache = HashMap<IpAddr, (String, Instant, Instant)>;
+type RecentHosts = HashMap<u32, HashMap<String, (u64, u32)>>;
+
+fn matches_domain(rules: &HashSet<String>, mut host: &str) -> bool {
+    loop {
+        if rules.contains(host) {
+            return true;
+        }
+        let Some((_, suffix)) = host.split_once('.') else {
+            return false;
+        };
+        host = suffix;
+    }
 }
 
 pub struct Shared {
@@ -31,6 +54,12 @@ pub struct Shared {
     counters: Mutex<Counters>,
     flows: Mutex<HashMap<u64, FlowInfo>>,
     next_flow_id: AtomicU64,
+    pub upstream_dns: RwLock<Vec<IpAddr>>,
+    hosts: Mutex<HostCache>,
+    recent: Mutex<RecentHosts>,
+    domains: RwLock<DomainPolicy>,
+    pub queries: AtomicU64,
+    pub blocked_queries: AtomicU64,
 }
 
 impl Default for Shared {
@@ -49,6 +78,12 @@ impl Shared {
             counters: Mutex::new(Counters::default()),
             flows: Mutex::new(HashMap::new()),
             next_flow_id: AtomicU64::new(1),
+            upstream_dns: RwLock::default(),
+            hosts: Mutex::default(),
+            recent: Mutex::default(),
+            domains: RwLock::default(),
+            queries: AtomicU64::new(0),
+            blocked_queries: AtomicU64::new(0),
         }
     }
 
@@ -191,6 +226,18 @@ impl Shared {
     }
 
     pub fn open_flow(&self, uid: u32, proto: Proto, local: SocketAddr, remote: SocketAddr) -> u64 {
+        let host = self.cached_host(remote.ip());
+        self.open_named_flow(uid, proto, local, remote, host)
+    }
+
+    pub fn open_named_flow(
+        &self,
+        uid: u32,
+        proto: Proto,
+        local: SocketAddr,
+        remote: SocketAddr,
+        host: Option<String>,
+    ) -> u64 {
         let id = self.next_flow_id.fetch_add(1, Ordering::Relaxed);
         let mut flows = self.flows.lock().unwrap();
         flows.insert(
@@ -200,9 +247,126 @@ impl Shared {
                 proto,
                 local,
                 remote,
+                host,
             },
         );
         id
+    }
+
+    pub fn set_domain_policy(
+        &self,
+        global: HashSet<String>,
+        per_app: HashMap<AppKey, HashSet<String>>,
+    ) {
+        *self.domains.write().unwrap() = DomainPolicy { global, per_app };
+    }
+
+    pub fn domain_blocked(&self, key: Option<&str>, host: &str) -> bool {
+        let rules = self.domains.read().unwrap();
+        matches_domain(&rules.global, host)
+            || key
+                .and_then(|key| rules.per_app.get(key))
+                .is_some_and(|rules| matches_domain(rules, host))
+    }
+
+    pub fn has_app_domain_rules(&self, uid: u32) -> bool {
+        let key = self.app_key_for_uid(uid);
+        self.domains
+            .read()
+            .unwrap()
+            .per_app
+            .get(&key)
+            .is_some_and(|rules| !rules.is_empty())
+    }
+
+    pub fn remember_hosts(&self, answers: Vec<(String, IpAddr, u32)>) {
+        let now = Instant::now();
+        let mut hosts = self.hosts.lock().unwrap();
+        for (host, ip, ttl) in answers {
+            if ttl == 0 || ip.is_unspecified() || host.is_empty() {
+                continue;
+            }
+            if hosts.len() >= 4096 && !hosts.contains_key(&ip) {
+                if let Some(oldest) = hosts
+                    .iter()
+                    .min_by_key(|(_, (_, _, seen))| *seen)
+                    .map(|(ip, _)| *ip)
+                {
+                    hosts.remove(&oldest);
+                }
+            }
+            hosts.insert(
+                ip,
+                (host, now + std::time::Duration::from_secs(ttl.into()), now),
+            );
+        }
+    }
+
+    fn cached_host(&self, ip: IpAddr) -> Option<String> {
+        self.hosts
+            .lock()
+            .unwrap()
+            .get(&ip)
+            .filter(|(_, expires, _)| *expires > Instant::now())
+            .map(|(host, _, _)| host.clone())
+    }
+
+    pub fn host_for_flow(&self, local: SocketAddr, remote: SocketAddr) -> Option<String> {
+        self.flows
+            .lock()
+            .unwrap()
+            .values()
+            .find_map(|flow| {
+                (flow.local == local && flow.remote == remote)
+                    .then(|| flow.host.clone())
+                    .flatten()
+            })
+            .or_else(|| self.cached_host(remote.ip()))
+    }
+
+    pub fn record_host(&self, uid: u32, host: &str) {
+        if host.is_empty() {
+            return;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        let mut recent = self.recent.lock().unwrap();
+        let hosts = recent.entry(uid).or_default();
+        if hosts.len() >= 200 && !hosts.contains_key(host) {
+            if let Some(oldest) = hosts
+                .iter()
+                .min_by_key(|(_, (seen, _))| *seen)
+                .map(|(host, _)| host.clone())
+            {
+                hosts.remove(&oldest);
+            }
+        }
+        let seen = hosts.entry(host.to_owned()).or_default();
+        *seen = (now, seen.1.saturating_add(1));
+    }
+
+    pub fn recent_hosts(&self, key: &str) -> Vec<(String, u64, u32)> {
+        let apps = self.uid_to_app.lock().unwrap();
+        let recent = self.recent.lock().unwrap();
+        let mut merged = HashMap::<_, (u64, u32)>::new();
+        for (_, hosts) in recent
+            .iter()
+            .filter(|(uid, _)| apps.get(uid).is_some_and(|(pkg, _)| app_key(pkg) == key))
+        {
+            for (host, &(seen, count)) in hosts {
+                let entry = merged.entry(host).or_default();
+                *entry = (entry.0.max(seen), entry.1.saturating_add(count));
+            }
+        }
+        let mut hosts: Vec<_> = merged.into_iter().collect();
+        hosts.sort_unstable_by(|(a, (x, _)), (b, (y, _))| y.cmp(x).then_with(|| a.cmp(b)));
+        hosts
+            .into_iter()
+            .take(200)
+            .map(|(host, (seen, count))| (host.clone(), seen / 1000, count))
+            .collect()
     }
 
     pub fn close_flow(&self, id: u64) {
@@ -282,7 +446,10 @@ struct Pacer {
 
 impl Pacer {
     fn new(rate: u32) -> Self {
-        Pacer { rate: rate.max(1) as f64, next: None }
+        Pacer {
+            rate: rate.max(1) as f64,
+            next: None,
+        }
     }
 
     fn set_rate(&mut self, rate: u32) {
@@ -295,7 +462,11 @@ impl Pacer {
         let next = base + bytes as f64 / self.rate;
         self.next = Some(next);
         let lag = next - now;
-        if lag >= MIN_DELAY { lag } else { 0.0 }
+        if lag >= MIN_DELAY {
+            lag
+        } else {
+            0.0
+        }
     }
 }
 
@@ -304,6 +475,26 @@ mod tests {
     use super::*;
     use netcore::{AppPolicy, Policy, Proto};
     use std::net::SocketAddr;
+
+    #[test]
+    fn domain_rules_respect_app_and_label_boundaries() {
+        let shared = Shared::new();
+        shared.remember_app(1001, "com.browser".into(), "Browser".into());
+        shared.set_domain_policy(
+            HashSet::from(["example.org".into()]),
+            HashMap::from([("com.browser".into(), HashSet::from(["example.net".into()]))]),
+        );
+        assert!(shared.domain_blocked(None, "www.example.org"));
+        assert!(!shared.domain_blocked(None, "badexample.org"));
+        assert!(!shared.domain_blocked(None, "www.example.net"));
+        assert!(!shared.domain_blocked(Some("com.other"), "www.example.net"));
+        assert!(shared.domain_blocked(Some("com.browser"), "www.example.net"));
+        assert!(shared.has_app_domain_rules(1001));
+        shared.record_host(1001, "www.example.net");
+        shared.record_host(1001, "www.example.net");
+        assert_eq!(shared.recent_hosts("com.browser")[0].2, 2);
+        assert!(shared.recent_hosts("com.other").is_empty());
+    }
 
     #[test]
     fn counters_drain_and_reset() {
@@ -505,7 +696,11 @@ mod tests {
         let mut ready = vec![0.0f64; 30];
         let mut total = 0usize;
         loop {
-            let (i, &t) = ready.iter().enumerate().min_by(|a, b| a.1.total_cmp(b.1)).unwrap();
+            let (i, &t) = ready
+                .iter()
+                .enumerate()
+                .min_by(|a, b| a.1.total_cmp(b.1))
+                .unwrap();
             if t >= 10.0 {
                 break;
             }
@@ -514,6 +709,9 @@ mod tests {
             ready[i] = t + shared.delay(1001, true, chunk, t).max(0.001);
         }
         let rate = total as f64 / 10.0;
-        assert!(rate < 110_000.0 + 30.0 * 16384.0 / 10.0, "rate {rate} far above 100000");
+        assert!(
+            rate < 110_000.0 + 30.0 * 16384.0 / 10.0,
+            "rate {rate} far above 100000"
+        );
     }
 }

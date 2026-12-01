@@ -1,14 +1,17 @@
 //! Android VPN relay using tun, ipstack and tokio.
 
-use super::state::Shared;
 use super::AndroidShim;
+use super::{dns, sni, state::Shared};
 use netcore::Proto;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::{watch, Notify};
+
+const TUN_MTU: u16 = 1500;
 
 static START_INSTANT: LazyLock<Instant> = LazyLock::new(Instant::now);
 static POLICY_VERSION: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
@@ -107,7 +110,7 @@ pub fn start(
     };
 
     let mut ipstack_cfg = ipstack::IpStackConfig::default();
-    if let Err(e) = ipstack_cfg.mtu(1500) {
+    if let Err(e) = ipstack_cfg.mtu(TUN_MTU) {
         log::warn!("failed to configure ipstack mtu: {e}");
         return Err(format!("failed to configure ipstack mtu: {e}"));
     }
@@ -184,7 +187,7 @@ pub fn start(
 }
 
 async fn handle_tcp(
-    client: ipstack::IpStackTcpStream,
+    mut client: ipstack::IpStackTcpStream,
     shared: &'static Shared,
     shim: Arc<dyn AndroidShim>,
     shutdown_rx: watch::Receiver<bool>,
@@ -197,6 +200,35 @@ async fn handle_tcp(
     resolve_app(uid, shared, &*shim);
     if shared.is_denied(uid) {
         return;
+    }
+
+    if virtual_dns(dst.ip()) && dst.port() == 853 {
+        close_tcp(&mut client).await;
+        return;
+    }
+    if dst.port() == 53 {
+        relay_dns_tcp(client, shared, uid, dst).await;
+        return;
+    }
+    let mut prefix = Vec::new();
+    let mut host = None;
+    if dst.port() == 443 {
+        let _ = tokio::time::timeout(
+            Duration::from_secs(2),
+            read_tls_prefix(&mut client, &mut prefix),
+        )
+        .await;
+        host = sni::parse_sni(&prefix);
+        if let Some(name) = &host {
+            shared.record_host(uid, name);
+            if shared.domain_blocked(Some(&shared.app_key_for_uid(uid)), name) {
+                close_tcp(&mut client).await;
+                return;
+            }
+        }
+        if shared.is_denied(uid) {
+            return;
+        }
     }
 
     let remote = match tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(dst)).await
@@ -212,9 +244,11 @@ async fn handle_tcp(
         }
     };
 
-    let flow_id = shared.open_flow(uid, Proto::Tcp, src, dst);
+    let host = host.or_else(|| shared.host_for_flow(src, dst));
+    let flow_id = shared.open_named_flow(uid, Proto::Tcp, src, dst, host);
 
-    let (mut client_read, mut client_write) = tokio::io::split(client);
+    let (client_read, mut client_write) = tokio::io::split(client);
+    let mut client_read = std::io::Cursor::new(prefix).chain(client_read);
     let (mut remote_read, mut remote_write) = remote.into_split();
     let (done_tx, done_rx) = watch::channel(false);
     let done_tx = Arc::new(done_tx);
@@ -352,13 +386,15 @@ async fn handle_udp(
         return;
     }
 
-    let bind_addr: SocketAddr = if dst.is_ipv4() {
-        SocketAddr::from(([0, 0, 0, 0], 0))
-    } else {
-        SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 0], 0))
-    };
+    if dst.port() == 53 {
+        relay_dns_udp(client, shared, uid, dst).await;
+        return;
+    }
+    if dst.port() == 443 && shared.has_app_domain_rules(uid) {
+        return;
+    }
 
-    let remote = match UdpSocket::bind(bind_addr).await {
+    let remote = match UdpSocket::bind(udp_bind(dst.ip())).await {
         Ok(s) => s,
         Err(e) => {
             log::debug!("UDP bind failed for {dst}: {e}");
@@ -497,8 +533,7 @@ async fn handle_udp(
 
     let idle_done_tx = Arc::clone(&done_tx);
     let mut idle_done_rx = done_rx;
-    // DNS is one query and one answer: don't hold a flow per lookup for a minute.
-    let idle = Duration::from_secs(if dst.port() == 53 { 5 } else { 60 });
+    let idle = Duration::from_secs(60);
     let idle_timer = async move {
         let sleep = tokio::time::sleep(idle);
         tokio::pin!(sleep);
@@ -522,4 +557,207 @@ async fn handle_udp(
 
     tokio::join!(upstream, downstream, idle_timer);
     shared.close_flow(flow_id);
+}
+
+async fn read_tls_prefix(
+    client: &mut (impl AsyncRead + Unpin),
+    prefix: &mut Vec<u8>,
+) -> std::io::Result<()> {
+    let mut buffer = [0; 4096];
+    let mut end = 5;
+    loop {
+        let n = client.read(&mut buffer[..end - prefix.len()]).await?;
+        prefix.extend_from_slice(&buffer[..n]);
+        if n == 0 || prefix[0] != 22 || prefix.get(1).is_some_and(|&major| major != 3) {
+            return Ok(());
+        }
+        if prefix.len() == end {
+            if end != 5 {
+                return Ok(());
+            }
+            end = sni::record_end(prefix).unwrap_or(5).min(buffer.len());
+            if end == 5 {
+                return Ok(());
+            }
+        }
+    }
+}
+
+const VIRTUAL_V4: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 111, 222, 2));
+const VIRTUAL_V6: IpAddr = IpAddr::V6(Ipv6Addr::new(0xfd00, 0x6e77, 0, 0, 0, 0, 0, 2));
+const FALLBACK: [IpAddr; 2] = [
+    IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)),
+    IpAddr::V6(Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111)),
+];
+
+fn virtual_dns(ip: IpAddr) -> bool {
+    ip == VIRTUAL_V4 || ip == VIRTUAL_V6
+}
+
+fn dns_servers(shared: &Shared, dst: SocketAddr) -> Vec<SocketAddr> {
+    if !virtual_dns(dst.ip()) {
+        return vec![dst];
+    }
+    let mut servers = shared.upstream_dns.read().unwrap().clone();
+    for ip in FALLBACK {
+        if !servers.contains(&ip) {
+            servers.push(ip);
+        }
+    }
+    servers
+        .into_iter()
+        .map(|ip| SocketAddr::new(ip, 53))
+        .collect()
+}
+
+fn udp_bind(ip: IpAddr) -> SocketAddr {
+    SocketAddr::new(
+        if ip.is_ipv4() {
+            Ipv4Addr::UNSPECIFIED.into()
+        } else {
+            Ipv6Addr::UNSPECIFIED.into()
+        },
+        0,
+    )
+}
+
+async fn read_dns_frame(reader: &mut (impl AsyncRead + Unpin)) -> std::io::Result<Vec<u8>> {
+    let len = reader.read_u16().await?;
+    let mut message = vec![0; usize::from(len)];
+    reader.read_exact(&mut message).await?;
+    Ok(message)
+}
+
+async fn write_dns_frame(
+    writer: &mut (impl AsyncWrite + Unpin),
+    message: &[u8],
+) -> std::io::Result<()> {
+    let len = u16::try_from(message.len()).map_err(|_| std::io::ErrorKind::InvalidData)?;
+    writer.write_u16(len).await?;
+    writer.write_all(message).await
+}
+
+async fn dns_exchange(server: SocketAddr, query: &[u8], tcp: bool) -> std::io::Result<Vec<u8>> {
+    if tcp {
+        let mut remote = TcpStream::connect(server).await?;
+        write_dns_frame(&mut remote, query).await?;
+        let reply = read_dns_frame(&mut remote).await?;
+        return if dns::matches_reply(query, &reply) {
+            Ok(reply)
+        } else {
+            Err(std::io::ErrorKind::InvalidData.into())
+        };
+    }
+    let remote = UdpSocket::bind(udp_bind(server.ip())).await?;
+    remote.connect(server).await?;
+    remote.send(query).await?;
+    let mut reply = vec![0; u16::MAX as usize];
+    loop {
+        let n = remote.recv(&mut reply).await?;
+        if dns::matches_reply(query, &reply[..n]) {
+            reply.truncate(n);
+            return Ok(reply);
+        }
+    }
+}
+
+async fn account_dns(shared: &Shared, uid: u32, dst: SocketAddr, down: bool, bytes: usize) {
+    shared.add_bytes(uid, down, bytes as u64, dst.ip());
+    let delay = shared.delay(uid, down, bytes, now_secs());
+    if delay > 0.0 {
+        tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+    }
+}
+
+async fn resolve_dns(
+    shared: &Shared,
+    uid: u32,
+    dst: SocketAddr,
+    query: &[u8],
+    tcp: bool,
+) -> Option<Vec<u8>> {
+    if shared.is_denied(uid) {
+        return None;
+    }
+    let framing = if tcp { 2 } else { 0 };
+    account_dns(shared, uid, dst, false, query.len() + framing).await;
+    shared.queries.fetch_add(1, Ordering::Relaxed);
+    if let Some(q) = dns::parse_query(query) {
+        shared.record_host(uid, &q.name);
+        if shared.domain_blocked(None, &q.name) {
+            shared.blocked_queries.fetch_add(1, Ordering::Relaxed);
+            let reply = dns::blocked_reply(query);
+            account_dns(shared, uid, dst, true, reply.len() + framing).await;
+            return Some(reply);
+        }
+    }
+    let udp_max = usize::from(TUN_MTU) - if dst.is_ipv4() { 28 } else { 48 };
+    for server in dns_servers(shared, dst) {
+        if shared.is_denied(uid) {
+            return None;
+        }
+        if let Ok(Ok(reply)) =
+            tokio::time::timeout(Duration::from_secs(2), dns_exchange(server, query, tcp)).await
+        {
+            shared.remember_hosts(dns::parse_answers(&reply));
+            let reply = if !tcp && reply.len() > udp_max {
+                dns::truncated_reply(query)?
+            } else {
+                reply
+            };
+            account_dns(shared, uid, dst, true, reply.len() + framing).await;
+            return Some(reply);
+        }
+    }
+    None
+}
+
+async fn relay_dns_tcp(
+    mut client: ipstack::IpStackTcpStream,
+    shared: &Shared,
+    uid: u32,
+    dst: SocketAddr,
+) {
+    while let Ok(Ok(query)) =
+        tokio::time::timeout(Duration::from_secs(10), read_dns_frame(&mut client)).await
+    {
+        let Some(reply) = resolve_dns(shared, uid, dst, &query, true).await else {
+            break;
+        };
+        if shared.is_denied(uid) || write_dns_frame(&mut client, &reply).await.is_err() {
+            break;
+        }
+    }
+    close_tcp(&mut client).await;
+}
+
+async fn close_tcp(client: &mut ipstack::IpStackTcpStream) {
+    // Dropping ipstack alone does not send a FIN for an established flow.
+    let _ = tokio::time::timeout(Duration::from_millis(250), client.shutdown()).await;
+}
+
+async fn relay_dns_udp(
+    mut client: ipstack::IpStackUdpStream,
+    shared: &'static Shared,
+    uid: u32,
+    dst: SocketAddr,
+) {
+    let mut buffer = [0; TUN_MTU as usize];
+    let mut pending = tokio::task::JoinSet::new();
+    loop {
+        tokio::select! {
+            message = client.read(&mut buffer), if pending.len() < 32 => {
+                let Ok(n) = message else { break };
+                if n == 0 || shared.is_denied(uid) { break; }
+                let query = buffer[..n].to_vec();
+                pending.spawn(async move { resolve_dns(shared, uid, dst, &query, false).await });
+            }
+            response = pending.join_next(), if !pending.is_empty() => {
+                if let Some(Ok(Some(reply))) = response {
+                    if shared.is_denied(uid) || client.write(&reply).await.is_err() { break; }
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_secs(5)), if pending.is_empty() => break,
+        }
+    }
 }
