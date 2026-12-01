@@ -6,7 +6,7 @@ tags: [vpn, revoke]
 - runFlow: lib/dummy-install.yaml
 - runFlow: lib/vpn-start.yaml
 - runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
-- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -n me.anisabdellatif.dummy/.Main --ez vpn true"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -S -n me.anisabdellatif.dummy/.Main --ez vpn true"}}
 - extendedWaitUntil: {visible: "(?i)result: .*", timeout: 15000}
 # notification (posted at LOW importance, so it sits under "Silent")
 - runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar expand-notifications"}}

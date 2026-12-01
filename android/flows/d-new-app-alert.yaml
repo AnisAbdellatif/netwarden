@@ -8,16 +8,20 @@ tags: [alerts]
 - runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
 # known-apps set is seeded on VPN start; only apps installed afterwards can alert
 - runFlow: lib/dummy-install.yaml
-- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -n me.anisabdellatif.dummy/.Main --es url https://example.com"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -S -n me.anisabdellatif.dummy/.Main --es url https://example.com"}}
 - extendedWaitUntil: {visible: "RESULT: OK [0-9]+", timeout: 20000}
 - runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar expand-notifications"}}
 - extendedWaitUntil: {visible: Dummy Net went online for the first time, timeout: 20000}
 - assertVisible: Block it, or allow it to keep using the network.
+# with other notifications above it the alert can be collapsed (no action buttons): expand it
+- runFlow:
+    when: {notVisible: {text: Block, enabled: true}}
+    commands: [{swipe: {from: {text: Dummy Net went online for the first time}, direction: DOWN}}]
 - tapOn: {text: Block, enabled: true}
 - runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar collapse"}}
 # the block is real: the dummy app can no longer reach the internet
 - runFlow: {file: lib/adb.yaml, env: {ADB: "shell am force-stop me.anisabdellatif.dummy"}}
-- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -n me.anisabdellatif.dummy/.Main --es url https://example.com"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -S -n me.anisabdellatif.dummy/.Main --es url https://example.com"}}
 - extendedWaitUntil: {visible: "RESULT: FAIL.*", timeout: 60000}
 # and the rule shows up on the Rules tab
 - launchApp

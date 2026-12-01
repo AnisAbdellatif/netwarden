@@ -5,7 +5,7 @@ tags: [conditions]
 - runFlow: lib/fresh.yaml
 - runFlow: lib/dummy-install.yaml
 - runFlow: lib/vpn-start.yaml
-- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -n me.anisabdellatif.dummy/.Main --es url https://example.com --ez loop true"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -S -n me.anisabdellatif.dummy/.Main --es url https://example.com --ez loop true"}}
 - extendedWaitUntil: {visible: "RESULT: OK [0-9]+", timeout: 20000}
 - launchApp: {stopApp: false}
 - runFlow: lib/open-dummy.yaml

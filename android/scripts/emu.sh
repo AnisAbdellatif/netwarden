@@ -103,7 +103,7 @@ cmd_boot() {
   [[ -d $snapdir ]] && snap=(-snapshot "$SNAP" -no-snapshot-save)
   for gpu in host swiftshader_indirect; do
     # shellcheck disable=SC2086
-    nohup "$SDK/emulator/emulator" -avd "$AVD" $window -no-audio -no-boot-anim -gpu "$gpu" "${snap[@]}" >"/tmp/emu-$AVD.log" 2>&1 &
+    nohup "$SDK/emulator/emulator" -avd "$AVD" $window -no-audio -no-boot-anim -lowram -gpu "$gpu" ${snap[@]+"${snap[@]}"} >"/tmp/emu-$AVD.log" 2>&1 &
     local pid=$!
     if wait_boot $pid; then cmd_anim off; echo "booted ($gpu${snap[*]:+, snapshot $SNAP})"; return; fi
     kill $pid 2>/dev/null; echo "boot failed with -gpu $gpu; see /tmp/emu-$AVD.log" >&2; sleep 2
