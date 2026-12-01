@@ -152,6 +152,12 @@ class ScreenshotTest {
             onSetBits = {}, onSetHideSystem = {}, onSetStartOnBoot = {}, onOpenUsageAccess = {},
             onShowOnboarding = {}, onStartVpn = {}, vpnStartedAt = STARTED_AT,
             lastErrorAt = ERROR_AT, lastErrorText = "VPN revoked by another app",
+            deviceHistory = listOf(
+                uniffi.netandroid.RatePoint(200_000f, 30_000f),
+                uniffi.netandroid.RatePoint(650_000f, 80_000f),
+                uniffi.netandroid.RatePoint(420_000f, 45_000f),
+                uniffi.netandroid.RatePoint(980_000f, 110_000f),
+            ),
         )
     }
 

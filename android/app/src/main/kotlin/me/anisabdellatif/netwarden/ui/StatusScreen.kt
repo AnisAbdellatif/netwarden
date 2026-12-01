@@ -76,6 +76,7 @@ import me.anisabdellatif.netwarden.ui.components.TabularNumbers
 import me.anisabdellatif.netwarden.ui.components.ToggleRow
 import me.anisabdellatif.netwarden.ui.theme.NetWardenTheme
 import uniffi.netandroid.Feature
+import uniffi.netandroid.RatePoint
 import uniffi.netandroid.RuleRow
 import uniffi.netandroid.Snapshot
 import uniffi.netandroid.formatRate
@@ -99,7 +100,8 @@ fun StatusScreen(
     lastErrorText: String? = null,
     domains: DomainsViewModel? = null,
     onSetNewAppAlert: (Boolean) -> Unit = {},
-    onSetSiUnits: (Boolean) -> Unit = {}
+    onSetSiUnits: (Boolean) -> Unit = {},
+    deviceHistory: List<RatePoint> = emptyList()
 ) {
     val snackbar = remember { SnackbarHostState() }
     Scaffold(
@@ -376,6 +378,13 @@ fun StatusScreen(
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 drawStopIndicator = {}
                             )
+                        }
+
+                        if (deviceHistory.isNotEmpty()) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                            TrafficChart(points = deviceHistory)
                         }
                     }
                 }
