@@ -158,7 +158,10 @@ class FakeSettings(
 class FakeDeviceInfo(
     var systemPackages: Set<String> = emptySet(),
     var usageAccessGranted: Boolean = false,
-    var usageRows: List<UsageRow> = emptyList()
+    var usageRows: List<UsageRow> = emptyList(),
+    var vpnStartedAtTime: Long? = null,
+    var recordedErrorText: String? = null,
+    var recordedErrorAt: Long? = null
 ) : DeviceInfo {
     override fun isSystemApp(packageName: String): Boolean {
         if (packageName == "system" || packageName.startsWith("uid:")) {
@@ -170,4 +173,14 @@ class FakeDeviceInfo(
     override fun hasUsageAccess(): Boolean = usageAccessGranted
 
     override fun usageToday(): List<UsageRow> = usageRows
+
+    override fun vpnStartedAt(): Long? = vpnStartedAtTime
+
+    override fun lastErrorAt(errorText: String): Long? =
+        if (recordedErrorText == errorText) recordedErrorAt else null
+
+    override fun recordError(errorText: String, at: Long) {
+        recordedErrorText = errorText
+        recordedErrorAt = at
+    }
 }

@@ -39,7 +39,10 @@ data class MainUiState(
     val visibleApps: List<AppRow> = emptyList(),
     val rules: List<RuleRow> = emptyList(),
     val hasUsageAccess: Boolean = false,
-    val usage: List<UsageRow> = emptyList()
+    val usage: List<UsageRow> = emptyList(),
+    val vpnStartedAt: Long? = null,
+    val lastErrorAt: Long? = null,
+    val todayBytes: Map<String, Long> = emptyMap()
 )
 
 private data class PollData(
@@ -47,7 +50,9 @@ private data class PollData(
     val deviceHistory: List<RatePoint>,
     val rules: List<RuleRow>,
     val hasUsageAccess: Boolean,
-    val rawUsage: List<UsageRow>
+    val rawUsage: List<UsageRow>,
+    val vpnStartedAt: Long?,
+    val lastErrorAt: Long?
 )
 
 class MainViewModel(
@@ -55,14 +60,15 @@ class MainViewModel(
     private val settings: SettingsRepository,
     private val device: DeviceInfo,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val clock: () -> Long = { SystemClock.elapsedRealtime() }
+    private val clock: () -> Long = { SystemClock.elapsedRealtime() },
+    private val wallClock: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel() {
     private val refreshTrigger = Channel<Unit>(Channel.CONFLATED)
     private val queryFlow = MutableStateFlow("")
     private val sortFlow = MutableStateFlow(AppSort.Rate)
 
     @Volatile private var forceUsageRefresh = false
-    private var lastUsageTime = 0L
+    private var lastUsageTime = -30_000L
     private var cachedUsage: List<UsageRow> = emptyList()
 
     private suspend fun fetchPollData(): PollData = withContext(dispatcher) {
@@ -72,8 +78,7 @@ class MainViewModel(
         val hasAccess = device.hasUsageAccess()
         val now = clock()
 
-        val vpnOff = !snapshot.vpnRunning
-        if (vpnOff && hasAccess) {
+        if (hasAccess) {
             if (forceUsageRefresh || (now - lastUsageTime >= 30_000L)) {
                 forceUsageRefresh = false
                 lastUsageTime = now
@@ -85,12 +90,30 @@ class MainViewModel(
             cachedUsage = emptyList()
         }
 
+        val errorText = snapshot.lastError
+        val errorAt = if (errorText != null) {
+            val existingAt = device.lastErrorAt(errorText)
+            if (existingAt != null) {
+                existingAt
+            } else {
+                val stamp = wallClock()
+                device.recordError(errorText, stamp)
+                stamp
+            }
+        } else {
+            null
+        }
+
+        val startedAt = if (snapshot.vpnRunning) device.vpnStartedAt() else null
+
         PollData(
             snapshot = snapshot,
             deviceHistory = history,
             rules = rules,
             hasUsageAccess = hasAccess,
-            rawUsage = cachedUsage
+            rawUsage = cachedUsage,
+            vpnStartedAt = startedAt,
+            lastErrorAt = errorAt
         )
     }
 
@@ -147,6 +170,18 @@ class MainViewModel(
             emptyList()
         }
 
+        val todayBytes = if (pollData.hasUsageAccess) {
+            val map = mutableMapOf<String, Long>()
+            pollData.rawUsage.forEach { row ->
+                if (row.packageName != null) {
+                    map[row.packageName] = (map[row.packageName] ?: 0L) + (row.rxBytes + row.txBytes)
+                }
+            }
+            map
+        } else {
+            emptyMap()
+        }
+
         MainUiState(
             snapshot = pollData.snapshot,
             deviceHistory = pollData.deviceHistory,
@@ -156,7 +191,10 @@ class MainViewModel(
             visibleApps = filteredApps,
             rules = pollData.rules,
             hasUsageAccess = pollData.hasUsageAccess,
-            usage = filteredUsage
+            usage = filteredUsage,
+            vpnStartedAt = pollData.vpnStartedAt,
+            lastErrorAt = pollData.lastErrorAt,
+            todayBytes = todayBytes
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState(settings = settings.settings.value))
 

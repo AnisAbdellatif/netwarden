@@ -22,6 +22,7 @@
     <!-- Status Screen -->
     <string name="status_vpn_on_title">VPN on</string>
     <string name="status_vpn_on_sub">Local only</string>
+    <string name="status_vpn_on_sub_started">Local only · started %1$s</string>
     <string name="status_vpn_off_title">VPN off</string>
     <string name="status_vpn_off_sub">Not running</string>
 

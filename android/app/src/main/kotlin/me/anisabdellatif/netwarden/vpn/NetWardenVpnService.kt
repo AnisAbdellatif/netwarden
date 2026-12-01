@@ -226,6 +226,7 @@ class NetWardenVpnService : VpnService() {
                 core.startVpn(pfd.detachFd())
                 currentDns = dnsServers
                 isRunning = true
+                VpnPrefs.setStartedAt(this@NetWardenVpnService, System.currentTimeMillis())
                 VpnPrefs.setWanted(this@NetWardenVpnService, true)
                 startNotificationUpdates()
                 requestTileStateUpdate()
@@ -382,6 +383,8 @@ class NetWardenVpnService : VpnService() {
     private fun stopVpnInternal() {
         stopNotificationUpdates()
         requestTileStateUpdate()
+        VpnPrefs.setStartedAt(this, null)
+        checkAndRecordError()
         if (!isRunning) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -399,6 +402,7 @@ class NetWardenVpnService : VpnService() {
         } catch (e: Exception) {
             Log.w(TAG, "core.stopVpn error", e)
         }
+        checkAndRecordError()
         try {
             app?.core?.save()
         } catch (e: Exception) {
@@ -413,6 +417,18 @@ class NetWardenVpnService : VpnService() {
         stopSelf()
     }
 
+    private fun checkAndRecordError() {
+        val app = application as? NetWardenApp ?: return
+        val err = try {
+            app.core.snapshot().lastError
+        } catch (_: Exception) {
+            null
+        }
+        if (err != null && err != VpnPrefs.lastErrorText(this)) {
+            VpnPrefs.recordError(this, err, System.currentTimeMillis())
+        }
+    }
+
     private fun runOnExecutor(block: () -> Unit) {
         try {
             executor.execute(block)
@@ -424,6 +440,7 @@ class NetWardenVpnService : VpnService() {
     override fun onRevoke() {
         VpnPrefs.setWanted(this, false)
         notifyRevoked()
+        checkAndRecordError()
         stopVpn()
         super.onRevoke()
     }
