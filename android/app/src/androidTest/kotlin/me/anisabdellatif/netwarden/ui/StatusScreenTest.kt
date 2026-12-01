@@ -256,7 +256,7 @@ class StatusScreenTest {
     }
 
     @Test
-    fun lastErrorWithTimestampShowsErrorAndRelativeTime() {
+    fun lastErrorWithTimestampShowsErrorAndTime() {
         composeTestRule.setContent {
             StatusScreen(
                 snapshot = sampleSnapshot().copy(lastError = "Stopped: another VPN app took over"),
@@ -264,6 +264,7 @@ class StatusScreenTest {
                 settings = AppSettings(),
                 hasUsageAccess = false,
                 lastErrorAt = 1700000000000L,
+                lastErrorText = "Stopped: another VPN app took over",
                 onSetBits = {},
                 onSetHideSystem = {},
                 onSetStartOnBoot = {},

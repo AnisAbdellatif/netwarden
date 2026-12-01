@@ -266,6 +266,7 @@ class AppsScreenTest {
             AppsScreen(
                 snapshot = createSnapshot(vpnRunning = false, lastError = "another VPN app took over"),
                 lastErrorAt = 1700000000000L,
+                lastErrorText = "another VPN app took over",
                 onAppClick = {},
                 onStartVpn = {},
                 onStopVpn = {},

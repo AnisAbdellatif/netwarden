@@ -227,9 +227,15 @@ fun SectionHeader(
         Text(
             text = text,
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
         )
-        trailing?.invoke()
+        // Weighted so both sides wrap by word instead of colliding at large font scales.
+        if (trailing != null) {
+            Box(modifier = Modifier.weight(1f, fill = false), contentAlignment = Alignment.CenterEnd) {
+                trailing()
+            }
+        }
     }
 }
 

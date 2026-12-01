@@ -176,6 +176,8 @@ class FakeDeviceInfo(
 
     override fun vpnStartedAt(): Long? = vpnStartedAtTime
 
+    override fun lastErrorText(): String? = recordedErrorText
+
     override fun lastErrorAt(errorText: String): Long? =
         if (recordedErrorText == errorText) recordedErrorAt else null
 

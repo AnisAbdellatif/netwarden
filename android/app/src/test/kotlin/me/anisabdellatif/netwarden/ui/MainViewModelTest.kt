@@ -319,6 +319,26 @@ class MainViewModelTest {
     }
 
     @Test
+    fun persistedRevokeErrorShowsWhenVpnStoppedAndSnapshotHasNoError() = runTest(testDispatcher) {
+        val core = FakeNetCore(currentSnapshot = FakeNetCore.createSnapshot(vpnRunning = false))
+        val device = FakeDeviceInfo(recordedErrorText = "x")
+        val viewModel = MainViewModel(
+            core = core,
+            settings = FakeSettings(),
+            device = device,
+            dispatcher = testDispatcher,
+            clock = { 0L },
+            wallClock = { 1000L }
+        )
+
+        backgroundScope.launch { viewModel.state.collect {} }
+        testScheduler.runCurrent()
+
+        assertEquals("x", viewModel.state.value.lastErrorText)
+        assertEquals(1000L, viewModel.state.value.lastErrorAt)
+    }
+
+    @Test
     fun errorIsStampedOnceAndKeepsItsFirstTimeAndNewErrorGetsNewTime() = runTest(testDispatcher) {
         var currentWallTime = 1000L
         val core = FakeNetCore(

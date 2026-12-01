@@ -14,6 +14,7 @@ interface DeviceInfo {
     fun hasUsageAccess(): Boolean
     fun usageToday(): List<UsageRow>
     fun vpnStartedAt(): Long?
+    fun lastErrorText(): String?
     fun lastErrorAt(errorText: String): Long?
     fun recordError(errorText: String, at: Long)
 }
@@ -53,6 +54,8 @@ class AndroidDeviceInfo(private val context: Context) : DeviceInfo {
     override fun usageToday(): List<UsageRow> = UsageStatsReader.today(context)
 
     override fun vpnStartedAt(): Long? = VpnPrefs.startedAt(context)
+
+    override fun lastErrorText(): String? = VpnPrefs.lastErrorText(context)
 
     override fun lastErrorAt(errorText: String): Long? = VpnPrefs.lastErrorAt(context, errorText)
 

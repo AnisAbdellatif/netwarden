@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity() {
                 if (showConsentDialog) {
                     AlertDialog(
                         onDismissRequest = { showConsentDialog = false },
+                        title = { Text(stringResource(R.string.consent_dialog_title)) },
                         text = {
                             Text(stringResource(R.string.vpn_consent_dialog_text))
                         },
@@ -300,6 +301,7 @@ class MainActivity : ComponentActivity() {
                                     compact = isCompact,
                                     todayBytes = uiState.todayBytes,
                                     lastErrorAt = uiState.lastErrorAt,
+                                    lastErrorText = uiState.lastErrorText,
                                     onQueryChange = { viewModel.setQuery(it) },
                                     onSortChange = { viewModel.setSort(it) },
                                     onAppClick = { key -> navigateToDetail(key) },
@@ -354,6 +356,7 @@ class MainActivity : ComponentActivity() {
                                     hasUsageAccess = uiState.hasUsageAccess,
                                     vpnStartedAt = uiState.vpnStartedAt,
                                     lastErrorAt = uiState.lastErrorAt,
+                                    lastErrorText = uiState.lastErrorText,
                                     onSetBits = { viewModel.setBits(it) },
                                     onSetHideSystem = { viewModel.setHideSystem(it) },
                                     onSetStartOnBoot = { viewModel.setStartOnBoot(it) },

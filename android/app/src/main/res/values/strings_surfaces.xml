@@ -18,4 +18,5 @@
     <string name="tile_label">NetWarden</string>
     <string name="tile_subtitle_on">On · ↓ %1$s</string>
     <string name="tile_subtitle_off">Off</string>
+    <string name="vpn_error_revoked">Another VPN app took over. Starting NetWarden will turn that VPN off.</string>
 </resources>

@@ -42,6 +42,7 @@ data class MainUiState(
     val usage: List<UsageRow> = emptyList(),
     val vpnStartedAt: Long? = null,
     val lastErrorAt: Long? = null,
+    val lastErrorText: String? = null,
     val todayBytes: Map<String, Long> = emptyMap()
 )
 
@@ -52,7 +53,8 @@ private data class PollData(
     val hasUsageAccess: Boolean,
     val rawUsage: List<UsageRow>,
     val vpnStartedAt: Long?,
-    val lastErrorAt: Long?
+    val lastErrorAt: Long?,
+    val lastErrorText: String?
 )
 
 class MainViewModel(
@@ -90,7 +92,7 @@ class MainViewModel(
             cachedUsage = emptyList()
         }
 
-        val errorText = snapshot.lastError
+        val errorText = snapshot.lastError ?: if (!snapshot.vpnRunning) device.lastErrorText() else null
         val errorAt = if (errorText != null) {
             val existingAt = device.lastErrorAt(errorText)
             if (existingAt != null) {
@@ -113,7 +115,8 @@ class MainViewModel(
             hasUsageAccess = hasAccess,
             rawUsage = cachedUsage,
             vpnStartedAt = startedAt,
-            lastErrorAt = errorAt
+            lastErrorAt = errorAt,
+            lastErrorText = errorText
         )
     }
 
@@ -194,6 +197,7 @@ class MainViewModel(
             usage = filteredUsage,
             vpnStartedAt = pollData.vpnStartedAt,
             lastErrorAt = pollData.lastErrorAt,
+   lastErrorText = pollData.lastErrorText,
             todayBytes = todayBytes
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState(settings = settings.settings.value))

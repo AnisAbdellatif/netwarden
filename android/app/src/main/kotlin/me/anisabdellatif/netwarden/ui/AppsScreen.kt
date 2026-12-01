@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,7 +64,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -115,6 +119,7 @@ fun AppsScreen(
     compact: Boolean = true,
     todayBytes: Map<String, Long> = emptyMap(),
     lastErrorAt: Long? = null,
+    lastErrorText: String? = null,
     onQueryChange: (String) -> Unit = {},
     onSortChange: (AppSort) -> Unit = {},
     onAppClick: (String) -> Unit,
@@ -127,6 +132,8 @@ fun AppsScreen(
 ) {
     val searchFocusRequester = remember { FocusRequester() }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    // Not saved: only an icon tap in this composition may focus the field, never a restore.
+    var focusOnExpand by remember { mutableStateOf(false) }
     val showSearchPill = !compact || searchExpanded || query.isNotEmpty()
     val vpnRunning = snapshot?.vpnRunning == true
 
@@ -149,7 +156,10 @@ fun AppsScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                        IconButton(onClick = {
+                            searchExpanded = !searchExpanded
+                            focusOnExpand = searchExpanded
+                        }) {
                             Icon(
                                 imageVector = Icons.Outlined.Search,
                                 contentDescription = stringResource(R.string.apps_cd_search)
@@ -172,8 +182,9 @@ fun AppsScreen(
                 compact = true,
                 todayBytes = todayBytes,
                 lastErrorAt = lastErrorAt,
+                lastErrorText = lastErrorText,
                 focusRequester = searchFocusRequester,
-                autoFocus = searchExpanded,
+                autoFocus = focusOnExpand,
                 vpnRunning = vpnRunning,
                 showSearchPill = showSearchPill,
                 onQueryChange = onQueryChange,
@@ -209,6 +220,7 @@ fun AppsScreen(
             compact = false,
             todayBytes = todayBytes,
             lastErrorAt = lastErrorAt,
+            lastErrorText = lastErrorText,
             focusRequester = searchFocusRequester,
             autoFocus = false,
             vpnRunning = vpnRunning,
@@ -242,6 +254,7 @@ private fun AppsContent(
     compact: Boolean,
     todayBytes: Map<String, Long>,
     lastErrorAt: Long?,
+    lastErrorText: String?,
     focusRequester: FocusRequester,
     autoFocus: Boolean,
     vpnRunning: Boolean,
@@ -279,7 +292,7 @@ private fun AppsContent(
                 )
             }
         } else {
-            snapshot?.lastError?.let { error ->
+            lastErrorText?.let { error ->
                 item {
                     ErrorBanner(
                         errorText = error,
@@ -420,6 +433,9 @@ private fun SearchPill(
             runCatching { focusRequester.requestFocus() }
         }
     }
+    // Compose hands initial focus (and IME) to the first focusable on window attach, even in
+    // touch mode. Refuse focus until the user touches the field or autoFocus is requested.
+    var touched by remember { mutableStateOf(false) }
     TextField(
         value = query,
         onValueChange = onQueryChange,
@@ -455,6 +471,15 @@ private fun SearchPill(
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         modifier = modifier
             .fillMaxWidth()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        if (e.changes.any { it.pressed }) touched = true
+                    }
+                }
+            }
+            .focusProperties { canFocus = touched || autoFocus }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
     )
 }
@@ -622,9 +647,9 @@ private fun HeroCardOn(
                     val blockerChipText = if (blockCount == 0) {
                         stringResource(R.string.apps_chip_none)
                     } else if (snapshot?.blockerOn == true) {
-                        stringResource(R.string.apps_chip_applied, blockCount)
+                        pluralStringResource(R.plurals.apps_chip_applied, blockCount, blockCount)
                     } else {
-                        stringResource(R.string.apps_chip_not_applied, blockCount)
+                        pluralStringResource(R.plurals.apps_chip_not_applied, blockCount, blockCount)
                     }
 
                     Surface(
@@ -663,9 +688,9 @@ private fun HeroCardOn(
                     val limiterChipText = if (limitCount == 0) {
                         stringResource(R.string.apps_chip_none)
                     } else if (snapshot?.limiterOn == true) {
-                        stringResource(R.string.apps_chip_applied, limitCount)
+                        pluralStringResource(R.plurals.apps_chip_applied, limitCount, limitCount)
                     } else {
-                        stringResource(R.string.apps_chip_not_applied, limitCount)
+                        pluralStringResource(R.plurals.apps_chip_not_applied, limitCount, limitCount)
                     }
 
                     Surface(
@@ -750,7 +775,11 @@ private fun HeroCardOff(
                     )
                     val sublineText = if (rules.isNotEmpty()) {
                         if (blockCount > 0 && limitCount > 0) {
-                            stringResource(R.string.apps_blocks_and_limits_waiting, blockCount, limitCount)
+                            stringResource(
+                                R.string.apps_blocks_and_limits_waiting,
+                                pluralStringResource(R.plurals.apps_blocks_count, blockCount, blockCount),
+                                pluralStringResource(R.plurals.apps_limits_count, limitCount, limitCount)
+                            )
                         } else if (blockCount > 0) {
                             pluralStringResource(R.plurals.apps_blocks_waiting, blockCount, blockCount)
                         } else if (limitCount > 0) {
@@ -845,7 +874,7 @@ private fun ErrorBanner(
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "$message. ${stringResource(R.string.apps_error_hint)}",
+                text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onErrorContainer
             )
@@ -885,7 +914,7 @@ private fun SectionHeaderRow(
                     onClick = { onSortChange(s) },
                     selected = sort == s,
                     icon = { SegmentedButtonDefaults.Icon(active = sort == s) },
-                    label = { Text(label) }
+                    label = { Text(label, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp)) }
                 )
             }
         }

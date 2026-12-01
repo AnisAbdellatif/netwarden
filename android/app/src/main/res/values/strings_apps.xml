@@ -41,7 +41,17 @@
         <item quantity="other">%1$d limits are waiting</item>
     </plurals>
 
-    <string name="apps_blocks_and_limits_waiting">%1$d blocks and %2$d limits are waiting</string>
+    <plurals name="apps_blocks_count">
+        <item quantity="one">%1$d block</item>
+        <item quantity="other">%1$d blocks</item>
+    </plurals>
+
+    <plurals name="apps_limits_count">
+        <item quantity="one">%1$d limit</item>
+        <item quantity="other">%1$d limits</item>
+    </plurals>
+
+    <string name="apps_blocks_and_limits_waiting">%1$s and %2$s are waiting</string>
     <string name="apps_monitoring_on">Monitoring on</string>
     <string name="apps_monitoring_off">Monitoring off</string>
     <string name="apps_rules_not_enforced">Rules aren\'t enforced</string>
@@ -51,14 +61,20 @@
     <string name="apps_no_block_rules">No block rules</string>
     <string name="apps_no_limits">No limits</string>
     <string name="apps_not_applied">not applied</string>
-    <string name="apps_chip_applied">%1$d applied</string>
-    <string name="apps_chip_not_applied">%1$d not applied</string>
+    <plurals name="apps_chip_applied">
+        <item quantity="one">%1$d applied</item>
+        <item quantity="other">%1$d applied</item>
+    </plurals>
+    <plurals name="apps_chip_not_applied">
+        <item quantity="one">%1$d not applied</item>
+        <item quantity="other">%1$d not applied</item>
+    </plurals>
     <string name="apps_chip_none">None</string>
-    <string name="apps_error_hint">Starting NetWarden will turn that VPN off.</string>
     <string name="apps_error_stopped_at">Stopped at %1$s: %2$s</string>
     <string name="apps_usage_today_title">Usage today</string>
     <string name="apps_usage_from_stats">From Android usage stats</string>
     <string name="apps_badge_limit_paused">Limit paused</string>
     <string name="apps_row_total">%1$s total</string>
     <string name="apps_row_today">%1$s today</string>
+    <string name="consent_dialog_title">Allow the local VPN</string>
 </resources>

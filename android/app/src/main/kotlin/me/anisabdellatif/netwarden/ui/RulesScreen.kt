@@ -5,7 +5,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -105,25 +107,26 @@ fun RulesScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
                         selected = selectedFilter == RuleFilter.All,
                         onClick = { selectedFilter = RuleFilter.All },
-                        label = { Text(stringResource(R.string.rules_filter_all, totalCount)) },
+                        label = { Text(stringResource(R.string.rules_filter_all, totalCount), maxLines = 1, softWrap = false) },
                         shape = RoundedCornerShape(8.dp)
                     )
                     FilterChip(
                         selected = selectedFilter == RuleFilter.Blocked,
                         onClick = { selectedFilter = RuleFilter.Blocked },
-                        label = { Text(stringResource(R.string.rules_filter_blocked, blockedCount)) },
+                        label = { Text(stringResource(R.string.rules_filter_blocked, blockedCount), maxLines = 1, softWrap = false) },
                         shape = RoundedCornerShape(8.dp)
                     )
                     FilterChip(
                         selected = selectedFilter == RuleFilter.Limited,
                         onClick = { selectedFilter = RuleFilter.Limited },
-                        label = { Text(stringResource(R.string.rules_filter_limited, limitedCount)) },
+                        label = { Text(stringResource(R.string.rules_filter_limited, limitedCount), maxLines = 1, softWrap = false) },
                         shape = RoundedCornerShape(8.dp)
                     )
                 }

@@ -80,7 +80,8 @@ fun StatusScreen(
     onStartVpn: () -> Unit,
     modifier: Modifier = Modifier,
     vpnStartedAt: Long? = null,
-    lastErrorAt: Long? = null
+    lastErrorAt: Long? = null,
+ lastErrorText: String? = null
 ) {
     Scaffold(
         modifier = modifier,
@@ -313,7 +314,7 @@ fun StatusScreen(
                 }
 
                 // Last error section
-                if (snapshot.lastError != null) {
+                if (lastErrorText != null) {
                     SectionHeader(text = stringResource(R.string.status_section_last_error))
                     Surface(
                         modifier = Modifier
@@ -334,18 +335,23 @@ fun StatusScreen(
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = snapshot.lastError ?: "",
+                                    text = lastErrorText,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 if (lastErrorAt != null) {
-                                    val relativeTime = DateUtils.getRelativeDateTimeString(
-                                        context,
-                                        lastErrorAt,
-                                        DateUtils.MINUTE_IN_MILLIS,
-                                        DateUtils.WEEK_IN_MILLIS,
-                                        0
-                                    ).toString()
+                                    val relativeTime = if (DateUtils.isToday(lastErrorAt)) {
+                                        stringResource(
+                                            R.string.status_error_today,
+                                            DateFormat.getTimeFormat(context).format(Date(lastErrorAt))
+                                        )
+                                    } else {
+                                        DateUtils.formatDateTime(
+                                            context,
+                                            lastErrorAt,
+                                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME
+                                        )
+                                    }
                                     Text(
                                         text = relativeTime,
                                         style = MaterialTheme.typography.bodySmall,
