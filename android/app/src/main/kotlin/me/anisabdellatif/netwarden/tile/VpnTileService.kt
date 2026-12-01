@@ -18,19 +18,21 @@ class VpnTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
-        val tile = qsTile ?: return
         val app = application as? NetWardenApp
         val snapshot = app?.core?.snapshot()
         val isRunning = snapshot?.vpnRunning == true
+        renderTile(isRunning, snapshot?.rateDown ?: 0.0)
+    }
+
+    private fun renderTile(isRunning: Boolean, rateDown: Double) {
+        val tile = qsTile ?: return
         tile.state = if (isRunning) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = getString(R.string.tile_label)
         tile.icon = Icon.createWithResource(this, R.drawable.ic_shield)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = if (isRunning) {
-                getString(R.string.tile_subtitle_on, formatRate(snapshot.rateDown))
-            } else {
-                getString(R.string.tile_subtitle_off)
-            }
+        tile.subtitle = if (isRunning) {
+            getString(R.string.tile_subtitle_on, formatRate(rateDown))
+        } else {
+            getString(R.string.tile_subtitle_off)
         }
         tile.updateTile()
     }
@@ -42,9 +44,11 @@ class VpnTileService : TileService() {
         val isRunning = app?.core?.snapshot()?.vpnRunning == true
         if (isRunning) {
             NetWardenVpnService.stop(this)
+            renderTile(false, 0.0)
         } else {
             if (VpnService.prepare(this) == null) {
                 NetWardenVpnService.start(this)
+                renderTile(true, 0.0)
             } else {
                 val intent = Intent(this, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
