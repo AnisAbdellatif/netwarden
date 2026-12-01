@@ -3,6 +3,7 @@ package me.anisabdellatif.netwarden.ui.screenshots
 import android.app.Application
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,17 +11,22 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.util.TimeZone
 import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.stats.UsageRow
 import me.anisabdellatif.netwarden.ui.AppDetailScreen
 import me.anisabdellatif.netwarden.ui.AppSettings
+import me.anisabdellatif.netwarden.ui.ConditionsSection
+import me.anisabdellatif.netwarden.ui.ConditionsViewModel
 import me.anisabdellatif.netwarden.ui.AppsScreen
 import me.anisabdellatif.netwarden.ui.DomainsViewModel
 import me.anisabdellatif.netwarden.ui.OnboardingScreen
@@ -37,6 +43,12 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import uniffi.netandroid.AppRow
+import uniffi.netandroid.BudgetPeriod
+import uniffi.netandroid.BudgetStatus
+import uniffi.netandroid.CondAction
+import uniffi.netandroid.CondRule
+import uniffi.netandroid.NetKind
+import uniffi.netandroid.Trigger
 import uniffi.netandroid.Connection
 import uniffi.netandroid.DayUsage
 import uniffi.netandroid.DnsStats
@@ -149,6 +161,17 @@ class ScreenshotTest {
         Surface { UsageHistoryCard(key = null, load = { history }) }
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun conditions_section() {
+        val vm = conditionsVm()
+        shoot("conditions_section", interact = {
+            val active = RuntimeEnvironment.getApplication().getString(R.string.cond_active_now)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(active).fetchSemanticsNodes().isNotEmpty() }
+        }) {
+            Surface { ConditionsSection(key = "app1", model = vm, hasUsageAccess = false, onOpenUsageAccess = {}, modifier = Modifier.padding(16.dp)) }
+        }
+    }
+
     // ---- deterministic fake data ----
     private companion object {
         const val STARTED_AT = 1_773_000_000_000L // 2026-03-08 20:00 UTC
@@ -208,5 +231,21 @@ class ScreenshotTest {
         val vm = DomainsViewModel(core)
         while (vm.state.value.rules.isEmpty()) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
         return vm
+    }
+
+    /** Fixed rules with no clock dependence (no `Until`): Wi-Fi block (active), weeknight schedule limit, monthly budget. */
+    private fun conditionsVm(): ConditionsViewModel {
+        fun rule(id: ULong, action: CondAction, trigger: Trigger, enabled: Boolean = true) =
+            CondRule(id, "app1", "Firefox Browser", "org.mozilla.firefox", action, trigger, enabled)
+        val core = object : NetCore(NoHandle) {
+            override fun condRules(key: String?) = listOf(
+                rule(1uL, CondAction.Block, Trigger.Network(NetKind.WIFI)),
+                rule(2uL, CondAction.Limit(262_144u, null), Trigger.Schedule(0b0011111u, 1320u, 420u), enabled = false),
+                rule(3uL, CondAction.Block, Trigger.Budget(BudgetPeriod.Monthly(1u), 2_147_483_648uL)),
+            )
+            override fun activeCondRuleIds() = listOf(1uL)
+            override fun budgetStatus() = listOf(BudgetStatus(3uL, "app1", "Firefox Browser", 1_610_612_736uL, 2_147_483_648uL, 1_772_323_200L))
+        }
+        return ConditionsViewModel(core)
     }
 }
