@@ -3,13 +3,16 @@ package me.anisabdellatif.netwarden.tile
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import me.anisabdellatif.netwarden.NetWardenApp
+import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.ui.MainActivity
 import me.anisabdellatif.netwarden.vpn.NetWardenVpnService
+import uniffi.netandroid.formatRate
 
 class VpnTileService : TileService() {
 
@@ -17,8 +20,18 @@ class VpnTileService : TileService() {
         super.onStartListening()
         val tile = qsTile ?: return
         val app = application as? NetWardenApp
-        val isRunning = app?.core?.snapshot()?.vpnRunning == true
+        val snapshot = app?.core?.snapshot()
+        val isRunning = snapshot?.vpnRunning == true
         tile.state = if (isRunning) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = getString(R.string.tile_label)
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_shield)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = if (isRunning) {
+                getString(R.string.tile_subtitle_on, formatRate(snapshot.rateDown))
+            } else {
+                getString(R.string.tile_subtitle_off)
+            }
+        }
         tile.updateTile()
     }
 

@@ -24,6 +24,7 @@ import me.anisabdellatif.netwarden.NetWardenApp
 import me.anisabdellatif.netwarden.R
 import me.anisabdellatif.netwarden.tile.VpnTileService
 import me.anisabdellatif.netwarden.ui.MainActivity
+import uniffi.netandroid.Snapshot
 import uniffi.netandroid.formatRate
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -53,20 +54,30 @@ class NetWardenVpnService : VpnService() {
         return START_STICKY
     }
 
-    private fun buildNotification(contentText: String? = null): Notification {
-        val builder = NotificationCompat.Builder(this, NetWardenApp.NOTIFICATION_CHANNEL_VPN)
-            .setSmallIcon(R.drawable.ic_stat_vpn)
-            .setContentTitle(getString(R.string.notification_monitoring_title))
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    },
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                )
-            )
+    private fun buildNotification(snapshot: Snapshot? = null): Notification {
+        val snap = snapshot ?: (application as? NetWardenApp)?.core?.snapshot()
+        val appCount = snap?.apps?.count { it.connections > 0u } ?: 0
+        val title = resources.getQuantityString(R.plurals.notification_monitoring_title, appCount, appCount)
+        val blockerState = getString(if (snap?.blockerOn == true) R.string.notification_switch_on else R.string.notification_switch_off)
+        val limiterState = getString(if (snap?.limiterOn == true) R.string.notification_switch_on else R.string.notification_switch_off)
+        val down = formatRate(snap?.rateDown ?: 0.0)
+        val up = formatRate(snap?.rateUp ?: 0.0)
+        val text = getString(R.string.notification_monitoring_text, down, up, blockerState, limiterState)
+
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        return NotificationCompat.Builder(this, NetWardenApp.NOTIFICATION_CHANNEL_VPN)
+            .setSmallIcon(R.drawable.ic_shield)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openIntent)
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 getString(R.string.notification_action_stop),
@@ -79,15 +90,15 @@ class NetWardenVpnService : VpnService() {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
             )
+            .addAction(
+                0,
+                getString(R.string.notification_action_open),
+                openIntent
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-
-        if (contentText != null) {
-            builder.setContentText(contentText)
-        }
-
-        return builder.build()
+            .build()
     }
 
     private fun startNotificationUpdates() {
@@ -104,9 +115,8 @@ class NetWardenVpnService : VpnService() {
                 }
                 val app = application as? NetWardenApp ?: return@scheduleWithFixedDelay
                 val snapshot = app.core.snapshot()
-                val text = "↓ ${formatRate(snapshot.rateDown)}  ↑ ${formatRate(snapshot.rateUp)}"
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                nm?.notify(NOTIFICATION_ID, buildNotification(text))
+                nm?.notify(NOTIFICATION_ID, buildNotification(snapshot))
             } catch (e: Exception) {
                 Log.d(TAG, "Notification rate update failed", e)
             }
@@ -124,10 +134,19 @@ class NetWardenVpnService : VpnService() {
         ) {
             return
         }
+        val restartIntent = PendingIntent.getActivity(
+            this,
+            REVOKED_ACTION_RESTART_REQUEST_CODE,
+            Intent(this, MainActivity::class.java).apply {
+                action = MainActivity.ACTION_START_VPN
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         val notification = NotificationCompat.Builder(this, NetWardenApp.NOTIFICATION_CHANNEL_VPN)
-            .setSmallIcon(R.drawable.ic_stat_vpn)
+            .setSmallIcon(R.drawable.ic_shield)
             .setContentTitle(getString(R.string.notification_revoked_title))
-            .setContentText(getString(R.string.notification_revoked_text))
+            .setContentText(getString(R.string.notification_revoked_body))
             .setAutoCancel(true)
             .setContentIntent(
                 PendingIntent.getActivity(
@@ -138,6 +157,11 @@ class NetWardenVpnService : VpnService() {
                     },
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
+            )
+            .addAction(
+                0,
+                getString(R.string.notification_action_restart),
+                restartIntent
             )
             .build()
 
@@ -417,6 +441,7 @@ class NetWardenVpnService : VpnService() {
         const val ACTION_STOP = "me.anisabdellatif.netwarden.vpn.STOP"
         private const val NOTIFICATION_ID = 1
         private const val REVOKED_NOTIFICATION_ID = 2
+        private const val REVOKED_ACTION_RESTART_REQUEST_CODE = 3
 
         fun start(context: Context) {
             val intent = Intent(context, NetWardenVpnService::class.java).apply {
