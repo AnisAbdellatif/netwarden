@@ -1,5 +1,8 @@
 uniffi::setup_scaffolding!();
 
+mod domains;
+pub use domains::{DnsStats, DomainRule, HostList, HostSeen};
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -87,6 +90,7 @@ pub struct Connection {
     /// "ip:port", or "" when not connected.
     pub remote: String,
     pub state: String,
+    pub host: Option<String>,
 }
 
 /// One history bucket (`netcore::meter::HISTORY_BUCKET_SECONDS` long), bytes/s.
@@ -127,10 +131,12 @@ impl std::error::Error for CoreError {}
 #[derive(uniffi::Object)]
 pub struct NetCore {
     engine: Arc<Mutex<netcore::Engine>>,
+    domains: Mutex<domains::DomainStore>,
 }
 
 impl NetCore {
     fn with_engine(engine: netcore::Engine) -> Arc<Self> {
+        let domains = Mutex::new(domains::DomainStore::load(engine.config_dir()));
         let engine = Arc::new(Mutex::new(engine));
         let weak = Arc::downgrade(&engine);
         std::thread::spawn(move || {
@@ -140,7 +146,7 @@ impl NetCore {
                 std::thread::sleep(netcore::engine::TICK);
             }
         });
-        Arc::new(Self { engine })
+        Arc::new(Self { engine, domains })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, netcore::Engine> {
@@ -407,6 +413,10 @@ impl NetCore {
                 proto: c.proto.label().to_string(),
                 remote: c.remote.map(|r| r.to_string()).unwrap_or_default(),
                 state: c.state.clone(),
+                #[cfg(target_os = "android")]
+                host: c.remote.and_then(|remote| netplatform::host_for_flow(c.local, remote)),
+                #[cfg(not(target_os = "android"))]
+                host: None,
             })
             .collect()
     }

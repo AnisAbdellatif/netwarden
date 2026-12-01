@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="domains_title">Domains</string>
+    <string name="domains_global">Blocked for all apps</string>
+    <string name="domains_recent">Recent domains</string>
+    <string name="domains_hostname">Domain name</string>
+    <string name="domains_block_for_app">Block a domain for this app</string>
+    <string name="domains_block">Block</string>
+    <string name="domains_unblock">Unblock</string>
+    <string name="domains_blocked_by_rule">Blocked by rule</string>
+    <string name="domains_per_app_note">Per-app blocking works for HTTPS. Plain DNS blocking applies to all apps.</string>
+    <string name="domains_remove">Remove</string>
+    <string name="domains_lists">Host lists</string>
+    <string name="domains_list_url">Host list HTTPS URL</string>
+    <string name="domains_download">Download</string>
+    <string name="domains_downloading">Downloading host list…</string>
+    <string name="domains_steven_black">StevenBlack unified hosts</string>
+    <string name="domains_add_preset">Add %1$s</string>
+    <string name="domains_refresh">Refresh</string>
+    <string name="domains_updated">Updated %1$s</string>
+    <string name="domains_stats">DNS since app start: %1$s queries, %2$s blocked</string>
+    <string name="domains_strict_dns">Private DNS is set to a specific provider. Only HTTPS blocking by visible server name applies.</string>
+    <string name="domains_save_failed">Could not save your changes. Try again.</string>
+    <string name="domains_invalid_or_save_failed">Could not save the domain. Check the name and try again.</string>
+    <string name="domains_download_failed">Could not download or save the list. Check the HTTPS URL and try again.</string>
+    <plurals name="domains_entries">
+        <item quantity="one">%d entry</item>
+        <item quantity="other">%d entries</item>
+    </plurals>
+</resources>

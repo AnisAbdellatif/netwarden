@@ -6,6 +6,10 @@ import kotlinx.coroutines.flow.update
 import me.anisabdellatif.netwarden.stats.UsageRow
 import uniffi.netandroid.AppRow
 import uniffi.netandroid.Connection
+import uniffi.netandroid.DnsStats
+import uniffi.netandroid.DomainRule
+import uniffi.netandroid.HostList
+import uniffi.netandroid.HostSeen
 import uniffi.netandroid.Direction
 import uniffi.netandroid.Feature
 import uniffi.netandroid.NetCoreInterface
@@ -31,6 +35,17 @@ class FakeNetCore(
     val startVpnCalls = mutableListOf<Int>()
     var stopVpnCalls = 0
     var saveCalls = 0
+
+    override fun addDomainRule(pattern: String, key: String?) = Unit
+    override fun dnsStats() = DnsStats(0uL, 0uL)
+    override fun domainRules() = emptyList<DomainRule>()
+    override fun hostLists() = emptyList<HostList>()
+    override fun recentHosts(key: String) = emptyList<HostSeen>()
+    override fun removeDomainRule(pattern: String, key: String?) = Unit
+    override fun removeHostList(url: String) = Unit
+    override fun setHostList(url: String, name: String, domains: List<String>) = Unit
+    override fun setHostListEnabled(url: String, enabled: Boolean) = Unit
+    override fun setUpstreamDns(servers: List<String>) = Unit
 
     override fun snapshot(): Snapshot = currentSnapshot
 

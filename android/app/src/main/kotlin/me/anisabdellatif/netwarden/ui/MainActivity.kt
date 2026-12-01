@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
                 val context = LocalContext.current
                 val viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory)
                 val uiState by viewModel.state.collectAsStateWithLifecycle()
+                val domains: DomainsViewModel = viewModel { DomainsViewModel(app.core) }
 
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     viewModel.refreshUsage()
@@ -342,6 +343,7 @@ class MainActivity : ComponentActivity() {
                                     onResetTotals = { viewModel.resetTotals(route.key) },
                                     onSetBlockerOn = { viewModel.setBlockerOn(it) },
                                     onSetLimiterOn = { viewModel.setLimiterOn(it) },
+                                    domains = domains,
                                     showBack = isCompact
                                 )
                             }
@@ -360,6 +362,7 @@ class MainActivity : ComponentActivity() {
                                     onSetLimiterOn = { viewModel.setLimiterOn(it) },
                                     onRuleClick = { key -> navigateToDetail(key) },
                                     onClear = { key -> viewModel.clearRules(key) },
+                                    domains = domains,
                                     selectedKey = (backStack.lastOrNull() as? AppDetailRoute)?.key
                                 )
                             }

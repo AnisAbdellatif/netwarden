@@ -31,6 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,8 +77,10 @@ fun RulesScreen(
     onRuleClick: (String) -> Unit,
     onClear: (String) -> Unit,
     modifier: Modifier = Modifier,
+    domains: DomainsViewModel? = null,
     selectedKey: String? = null
 ) {
+    var showDomains by rememberSaveable { mutableStateOf(false) }
     var selectedFilter by rememberSaveable { mutableStateOf(RuleFilter.All) }
     var ruleToClear by remember { mutableStateOf<RuleRow?>(null) }
 
@@ -102,6 +107,21 @@ fun RulesScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            if (domains != null) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    listOf(R.string.nav_apps, R.string.domains_title).forEachIndexed { index, label ->
+                        SegmentedButton(
+                            selected = showDomains == (index == 1),
+                            onClick = { showDomains = index == 1 },
+                            shape = SegmentedButtonDefaults.itemShape(index, 2)
+                        ) { Text(stringResource(label), maxLines = 1, softWrap = false) }
+                    }
+                }
+                if (showDomains) {
+                    DomainsRulesSection(domains)
+                    return@Column
+                }
+            }
             // Filter chips
             if (rules.isNotEmpty()) {
                 Row(

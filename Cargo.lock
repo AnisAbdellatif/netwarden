@@ -1882,6 +1882,8 @@ dependencies = [
  "log",
  "netcore",
  "netplatform",
+ "serde",
+ "serde_json",
  "uniffi",
 ]
 
