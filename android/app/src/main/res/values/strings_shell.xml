@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_rules">Rules</string>
+    <string name="nav_status">Status</string>
+
+    <string name="cd_start_monitoring">Start monitoring</string>
+    <string name="cd_stop_monitoring">Stop monitoring</string>
+
+    <string name="vpn_consent_dialog_text">Android will ask to allow a VPN. NetWarden\'s VPN runs only on this phone; no traffic is sent to a server.</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_cancel">Cancel</string>
+</resources>

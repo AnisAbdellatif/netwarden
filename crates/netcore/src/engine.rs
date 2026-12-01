@@ -2,8 +2,9 @@
 //! and pushes the policy to the backend. The UI reads and edits it; it never calls the OS.
 
 use crate::backend::{BackendStatus, ConnInfo, NetBackend};
+use crate::ledger::{local_day, DailyLedger, RETENTION_DAYS};
 use crate::meter::{History, RateMeter};
-use crate::rules::{app_key, AppKey, Dir, FwAction, RuleSet};
+use crate::rules::{app_key, AppKey, Dir, FwAction, Policy, RuleSet};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -108,6 +109,9 @@ struct SavedApp {
 pub struct Engine {
     backend: Box<dyn NetBackend>,
     pub rules: RuleSet,
+    pub overlay: Policy,
+    pub ledger: DailyLedger,
+    pub utc_offset_secs: i64,
     pub apps: BTreeMap<AppKey, AppStats>,
     /// Whole-computer history.
     pub total_history: History,
@@ -154,6 +158,9 @@ impl Engine {
         let mut e = Engine {
             backend,
             rules: RuleSet::default(),
+            overlay: Policy::default(),
+            ledger: DailyLedger::default(),
+            utc_offset_secs: 0,
             apps: BTreeMap::new(),
             total_history: History::default(),
             total_meter: Default::default(),
@@ -220,6 +227,15 @@ impl Engine {
     }
 
     fn load(&mut self) {
+        let daily = self.config_dir.join("daily.json");
+        match std::fs::read_to_string(daily) {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(ledger) => self.ledger = ledger,
+                Err(e) => self.last_error = Some(format!("Cannot read daily usage: {e}")),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => self.last_error = Some(format!("Cannot read daily usage: {e}")),
+        }
         self.rules_mtime = self.rules_file_mtime();
         match RuleSet::load(&self.rules_file()) {
             Ok(r) => self.rules = r,
@@ -272,12 +288,21 @@ impl Engine {
         if let Ok(text) = serde_json::to_string(&saved) {
             let _ = crate::fsuser::as_user(&self.config_dir, || std::fs::write(self.totals_file(), text));
         }
+        let result = crate::fsuser::as_user(&self.config_dir, || -> std::io::Result<()> {
+            let tmp = self.config_dir.join("daily.json.tmp");
+            std::fs::write(&tmp, serde_json::to_vec(&self.ledger)?)?;
+            std::fs::rename(tmp, self.config_dir.join("daily.json"))
+        });
+        if let Err(e) = result {
+            self.last_error = Some(format!("Cannot save daily usage: {e}"));
+        }
         self.last_save = Instant::now();
     }
 
     /// Pushes the current rules to the OS and saves them.
     pub fn apply_policy(&mut self) {
         let mut policy = self.rules.policy();
+        crate::rules::merge_overlay(&mut policy, &self.overlay, self.rules.blocker_on, self.rules.limiter_on);
         crate::priority::merge(&mut policy, &self.priority_caps, |k| self.path_name(k).0);
         self.backend.apply_policy(&policy);
         self.status = self.backend.status();
@@ -403,9 +428,14 @@ impl Engine {
             }
         }
         let clock = clock_seconds();
+        let day = local_day(clock as i64, self.utc_offset_secs);
+        self.ledger.prune_at(day, RETENTION_DAYS);
         let (mut all_in, mut all_out) = (0u64, 0u64);
         for (k, a) in self.apps.iter_mut() {
             let (din, dout) = delta.get(k).copied().unwrap_or((0, 0));
+            if din != 0 || dout != 0 {
+                self.ledger.add(day, k, din, dout);
+            }
             all_in += din;
             all_out += dout;
             a.total_in += din;
@@ -563,6 +593,36 @@ mod tests {
 
     fn engine(dir: &PathBuf) -> Engine {
         Engine::with_config_dir(Box::new(NullBackend { reason: "test".into() }), true, dir.clone())
+    }
+
+    #[test]
+    fn daily_usage_survives_totals_reset_and_reload() {
+        struct Traffic(NullBackend);
+        impl NetBackend for Traffic {
+            fn status(&self) -> crate::BackendStatus { self.0.status() }
+            fn poll(&mut self) -> crate::PollResult {
+                crate::PollResult {
+                    processes: vec![crate::ProcInfo { pid: 1, name: "app".into(), path: None }],
+                    traffic: vec![crate::TrafficSample { pid: 1, bytes_in: 3, bytes_out: 4 }],
+                    ..Default::default()
+                }
+            }
+            fn apply_policy(&mut self, _: &Policy) {}
+            fn request_elevation(&mut self) -> Result<(), String> { Ok(()) }
+            fn config_dir(&self) -> PathBuf { self.0.config_dir() }
+        }
+        let dir = temp("daily-usage");
+        let mut e = Engine::with_config_dir(Box::new(Traffic(NullBackend { reason: "test".into() })), false, dir.clone());
+        e.utc_offset_secs = 86_400;
+        let before = local_day(clock_seconds() as i64, e.utc_offset_secs);
+        e.tick();
+        let after = local_day(clock_seconds() as i64, e.utc_offset_secs);
+        assert_eq!(e.ledger.sum(Some("app"), before, after), (3, 4));
+        e.reset_totals(Some("app"));
+        assert_eq!(e.apps["app"].total_in, 0);
+        assert_eq!(engine(&dir).ledger.sum(None, before, after), (3, 4));
+        assert!(!dir.join("daily.json.tmp").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

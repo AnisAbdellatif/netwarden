@@ -1,0 +1,49 @@
+appId: me.anisabdellatif.netwarden
+tags: [domains]
+---
+# Global domain rule blocks example.com in Chrome (and the dummy app); a per-app rule (SNI) blocks it only for the dummy app.
+- runFlow: lib/fresh.yaml
+- runFlow: lib/dummy-install.yaml
+- runFlow: lib/vpn-start.yaml
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
+- runFlow: lib/chrome-fre.yaml
+- launchApp: {stopApp: false}
+
+# --- global rule ---
+- tapOn: Rules
+- tapOn: Domains
+- tapOn: Domain name
+- inputText: example.com
+- hideKeyboard
+- tapOn: {text: Block, index: 0}
+- assertVisible: {text: Remove}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -S -n me.anisabdellatif.dummy/.Main --es url https://example.com"}}
+- extendedWaitUntil: {visible: "RESULT: FAIL.*", timeout: 30000}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -S -n me.anisabdellatif.dummy/.Main --es url https://example.org"}}
+- extendedWaitUntil: {visible: "RESULT: OK.*", timeout: 30000}
+- runFlow: {file: lib/chrome-expect.yaml, env: {URL: "https://example.com/?global", EXPECT: "Your connection to this site is not secure|This site can.t be reached"}}
+- assertNotVisible: Example Domain
+# remove the global rule
+- launchApp: {stopApp: false}
+- tapOn: Remove
+- assertNotVisible: {text: Remove}
+
+# --- per-app rule on Dummy Net only ---
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -S -n me.anisabdellatif.dummy/.Main --es url https://example.org --ez loop true"}}
+- extendedWaitUntil: {visible: "RESULT: OK.*", timeout: 30000}
+- launchApp: {stopApp: false}
+# bottom-nav Apps (index 1): the Rules screen also has an Apps/Domains segment
+- tapOn: {text: Apps, index: 1}
+- runFlow: lib/open-dummy.yaml
+- runFlow: {file: lib/scroll-to.yaml, env: {TARGET: "Block a domain for this app"}}
+- swipe: {start: "96%,75%", end: "96%,45%"}
+- tapOn: Block a domain for this app
+- inputText: example.com
+- hideKeyboard
+- tapOn: {text: Block, index: 0}
+- extendedWaitUntil: {visible: "example.com", timeout: 5000}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -S -n me.anisabdellatif.dummy/.Main --es url https://example.com"}}
+- extendedWaitUntil: {visible: "RESULT: FAIL.*", timeout: 30000}
+# (distinct URLs: Chrome would keep showing the cached error page for the same one)
+# Chrome is a different app: still reaches example.com
+- runFlow: {file: lib/chrome-expect.yaml, env: {URL: "https://example.com/?per-app", EXPECT: "Example Domain|Connection is secure"}}

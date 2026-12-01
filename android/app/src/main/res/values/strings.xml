@@ -1,0 +1,73 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Common -->
+    <string name="app_name">NetWarden</string>
+    <string name="common_system">System</string>
+    <string name="common_cd_back">Back</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_range_minutes">%1$d min</string>
+
+    <!-- Notification & Service -->
+    <string name="notification_action_stop">Stop</string>
+    <string name="notification_channel_alerts">Alerts</string>
+    <string name="notification_channel_name">NetWarden VPN</string>
+    <string name="notification_channel_description">Ongoing NetWarden VPN service status</string>
+    <string name="notification_revoked_title">NetWarden stopped</string>
+
+    <!-- Apps Screen -->
+    <string name="apps_cd_search">Search</string>
+    <string name="apps_cd_clear">Clear</string>
+    <string name="apps_search_placeholder">Search apps</string>
+    <string name="apps_blocker_switch">Blocker</string>
+    <string name="apps_limiter_switch">Limiter</string>
+    <string name="apps_sort_rate">Rate</string>
+    <string name="apps_sort_total">Total</string>
+    <string name="apps_sort_name">Name</string>
+    <string name="apps_empty_matching">No apps match</string>
+    <string name="apps_empty_traffic">No traffic yet.</string>
+    <string name="apps_badge_blocked">Blocked</string>
+    <string name="apps_badge_limited">Limited</string>
+    <string name="apps_row_content_description">%1$s, download %2$s, upload %3$s, total %4$s</string>
+    <string name="apps_usage_empty">No usage recorded today.</string>
+    <string name="apps_usage_permission_title">See today\'s usage while the VPN is off</string>
+    <string name="apps_usage_permission_button">Grant usage access</string>
+
+    <!-- Detail Screen -->
+    <string name="detail_connections_none">None</string>
+    <string name="detail_connections_listening">listening</string>
+    <string name="detail_connections_more" tools:ignore="PluralsCandidate">+%1$d more</string>
+    <string name="detail_block_internet">Block internet</string>
+    <string name="detail_download_limit">Download limit</string>
+    <string name="detail_upload_limit">Upload limit</string>
+    <string name="detail_reset_totals">Reset totals</string>
+    <string name="detail_limit_rate_error">Use e.g. 500KB or 2MB</string>
+    <string name="detail_limit_apply">Apply</string>
+    <string name="detail_placeholder_select_app">Select an app</string>
+
+    <!-- Rules Screen -->
+    <string name="rules_title">Rules</string>
+    <string name="rules_empty">No rules yet. Open an app to block it or limit its speed.</string>
+    <string name="rules_badge_blocked">Blocked</string>
+    <string name="rules_limit_down">↓ ≤ %1$s</string>
+    <string name="rules_limit_up">↑ ≤ %1$s</string>
+    <string name="rules_cd_delete">Remove rules for %1$s</string>
+    <string name="rules_dialog_confirm">Remove</string>
+
+    <!-- Status Screen -->
+    <string name="status_title">Status</string>
+    <string name="status_version_unknown">Unknown</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_bits_title">Show speeds in bits</string>
+    <string name="settings_bits_desc">Mb/s instead of MB/s</string>
+    <string name="settings_si_units_title">Use decimal (SI) units</string>
+    <string name="settings_si_units_desc">1000-based KB/MB instead of 1024-based</string>
+    <string name="settings_hide_system_title">Hide system apps</string>
+    <string name="settings_usage_access_title">Usage access</string>
+    <string name="settings_how_it_works_title">How NetWarden works</string>
+
+    <!-- Onboarding Screen -->
+    <string name="onboarding_continue">Continue</string>
+
+    <!-- Chart -->
+    <string name="chart_content_description" tools:ignore="PluralsCandidate">Traffic in the last %1$d minutes, peak %2$s</string>
+</resources>

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Apps Screen (WP2) -->
+    <plurals name="apps_online_count">
+        <item quantity="one">%1$d app online · nothing leaves this phone</item>
+        <item quantity="other">%1$d apps online · nothing leaves this phone</item>
+    </plurals>
+
+    <plurals name="apps_live_count">
+        <item quantity="one">Live · %1$d app</item>
+        <item quantity="other">Live · %1$d apps</item>
+    </plurals>
+
+    <plurals name="apps_block_rules_applied">
+        <item quantity="one">%1$d block rule · applied</item>
+        <item quantity="other">%1$d block rules · applied</item>
+    </plurals>
+
+    <plurals name="apps_block_rules">
+        <item quantity="one">%1$d block rule</item>
+        <item quantity="other">%1$d block rules</item>
+    </plurals>
+
+    <plurals name="apps_limits_applied">
+        <item quantity="one">%1$d limit saved · applied</item>
+        <item quantity="other">%1$d limits saved · applied</item>
+    </plurals>
+
+    <plurals name="apps_limits_saved">
+        <item quantity="one">%1$d limit saved</item>
+        <item quantity="other">%1$d limits saved</item>
+    </plurals>
+
+    <plurals name="apps_blocks_waiting">
+        <item quantity="one">%1$d block is waiting</item>
+        <item quantity="other">%1$d blocks are waiting</item>
+    </plurals>
+
+    <plurals name="apps_limits_waiting">
+        <item quantity="one">%1$d limit is waiting</item>
+        <item quantity="other">%1$d limits are waiting</item>
+    </plurals>
+
+    <plurals name="apps_blocks_count">
+        <item quantity="one">%1$d block</item>
+        <item quantity="other">%1$d blocks</item>
+    </plurals>
+
+    <plurals name="apps_limits_count">
+        <item quantity="one">%1$d limit</item>
+        <item quantity="other">%1$d limits</item>
+    </plurals>
+
+    <string name="apps_blocks_and_limits_waiting">%1$s and %2$s are waiting</string>
+    <string name="apps_monitoring_on">Monitoring on</string>
+    <string name="apps_monitoring_off">Monitoring off</string>
+    <string name="apps_rules_not_enforced">Rules aren\'t enforced</string>
+    <string name="apps_not_monitoring">Not monitoring</string>
+    <string name="apps_monitoring_off_subline_idle">Start monitoring to see live traffic</string>
+    <string name="apps_start_monitoring">Start monitoring</string>
+    <string name="apps_no_block_rules">No block rules</string>
+    <string name="apps_no_limits">No limits</string>
+    <string name="apps_not_applied">not applied</string>
+    <plurals name="apps_chip_applied">
+        <item quantity="one">%1$d applied</item>
+        <item quantity="other">%1$d applied</item>
+    </plurals>
+    <plurals name="apps_chip_not_applied">
+        <item quantity="one">%1$d not applied</item>
+        <item quantity="other">%1$d not applied</item>
+    </plurals>
+    <string name="apps_chip_none">None</string>
+    <string name="apps_error_stopped_at">Stopped at %1$s: %2$s</string>
+    <string name="apps_usage_today_title">Usage today</string>
+    <string name="apps_usage_from_stats">From Android usage stats</string>
+    <string name="apps_badge_limit_paused">Limit paused</string>
+    <string name="apps_row_total">%1$s total</string>
+    <string name="apps_row_today">%1$s today</string>
+    <string name="consent_dialog_title">Allow the local VPN</string>
+</resources>

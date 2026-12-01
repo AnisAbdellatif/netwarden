@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Usage history -->
+    <string name="history_title">Daily usage</string>
+    <string name="history_range_short">%1$dd</string>
+    <string name="history_total_month">This month</string>
+    <plurals name="history_total_range">
+        <item quantity="one">Last day</item>
+        <item quantity="other">Last %1$d days</item>
+    </plurals>
+    <plurals name="history_cd_summary">
+        <item quantity="one">Last day: %2$s total, most on %3$s (%4$s)</item>
+        <item quantity="other">Last %1$d days: %2$s total, most on %3$s (%4$s)</item>
+    </plurals>
+    <plurals name="history_cd_none">
+        <item quantity="one">Last day: no usage</item>
+        <item quantity="other">Last %1$d days: no usage</item>
+    </plurals>
+
+    <!-- New-app alert -->
+    <string name="settings_new_app_alert_title">Alert when a new app goes online</string>
+    <string name="settings_new_app_alert_desc">Get a notification the first time an app uses the network</string>
+    <string name="new_app_alert_title">%1$s went online for the first time</string>
+    <string name="new_app_alert_text">Block it, or allow it to keep using the network.</string>
+    <string name="new_app_alert_block">Block</string>
+    <string name="new_app_alert_allow">Allow</string>
+
+    <!-- Backup -->
+    <string name="settings_backup_title">Back up rules</string>
+    <string name="settings_backup_desc">Save rules, conditions and domain blocks to a file</string>
+    <string name="settings_restore_title">Restore rules</string>
+    <string name="settings_restore_desc">Load rules from a backup file</string>
+    <string name="restore_confirm_title">Restore rules?</string>
+    <string name="restore_confirm_text">Replaces all current rules, conditions and domain blocks.</string>
+    <string name="restore_confirm_action">Restore</string>
+    <string name="backup_done">Backup saved</string>
+    <string name="backup_failed">Couldn\'t save the backup</string>
+    <string name="restore_done">Rules restored</string>
+    <string name="restore_failed">Couldn\'t restore: not a valid backup</string>
+
+    <!-- Widget -->
+    <string name="widget_preview_status">On · ↓ 1.2 MB/s</string>
+    <string name="widget_description">Shows whether NetWarden is on and lets you switch it</string>
+</resources>

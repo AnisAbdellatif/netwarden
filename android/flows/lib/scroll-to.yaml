@@ -1,0 +1,9 @@
+appId: me.anisabdellatif.netwarden
+---
+# Usage: runFlow: {file: lib/scroll-to.yaml, env: {TARGET: "Block internet"}}  -- app detail screen
+# Swipes at the screen edge (the live chart in the middle swallows vertical drags), in small steps.
+- repeat:
+    while: {notVisible: "${TARGET}"}
+    times: 8
+    commands: [{swipe: {start: "96%,75%", end: "96%,45%"}}]
+- assertVisible: "${TARGET}"

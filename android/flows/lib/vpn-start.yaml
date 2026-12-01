@@ -1,0 +1,12 @@
+appId: me.anisabdellatif.netwarden
+---
+# From the Status banner on Apps: start the VPN, accepting Android's consent dialog if shown. Retries the tap: right after
+# launchApp the first tap is sometimes dropped.
+- repeat:
+    while: {visible: "(?i)monitoring off"}
+    times: 3
+    commands:
+      - tapOn: {text: Start monitoring, index: 0}
+      - runFlow: consent.yaml
+      - extendedWaitUntil: {visible: "(?i)monitoring on", timeout: 8000, optional: true}
+- assertVisible: "(?i)monitoring on"

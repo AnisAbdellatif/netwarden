@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Stat tiles (compact) -->
+    <string name="detail_stat_download_now">↓ Download now</string>
+    <string name="detail_stat_upload_now">↑ Upload now</string>
+    <string name="detail_stat_download_total">↓ Total</string>
+    <string name="detail_stat_upload_total">↑ Total</string>
+
+    <!-- Header stats (wide) -->
+    <string name="detail_stat_down_now_wide">↓ now</string>
+    <string name="detail_stat_up_now_wide">↑ now</string>
+    <string name="detail_stat_total_wide">Total</string>
+
+    <!-- Live traffic card -->
+    <string name="detail_chart_title">Live traffic</string>
+    <string name="detail_chart_now">now</string>
+    <string name="detail_chart_x_min">−%1$d min</string>
+    <string name="detail_chart_legend_download">↓ Download</string>
+    <string name="detail_chart_legend_upload">↑ Upload</string>
+
+    <!-- Rules section -->
+    <string name="detail_rules_header">Rules for this app</string>
+    <string name="detail_turn_on_limiter">Turn on Limiter</string>
+    <string name="detail_turn_on_blocker">Turn on Blocker</string>
+
+    <string name="detail_block_internet_subtitle">Wi-Fi and mobile data</string>
+    <string name="detail_limit_off">Off</string>
+    <string name="detail_limit_subtitle_paused">≤ %1$s · paused</string>
+    <string name="detail_limit_subtitle_active">≤ %1$s</string>
+
+    <string name="detail_limit_preset_256k">256 KB/s</string>
+    <string name="detail_limit_preset_1m">1 MB/s</string>
+    <string name="detail_limit_preset_5m">5 MB/s</string>
+    <string name="detail_limit_custom">Custom</string>
+    <string name="detail_limit_custom_applied">Custom · %1$s</string>
+
+    <string name="detail_custom_download_label">Custom download rate</string>
+    <string name="detail_custom_upload_label">Custom upload rate</string>
+    <string name="detail_limit_suffix">/s</string>
+    <string name="detail_limit_rate_help">Number plus KB or MB, e.g. 500KB, 2MB</string>
+
+    <!-- Open connections -->
+    <string name="detail_connections_header">Open connections · %1$d</string>
+
+    <!-- Content descriptions & Actions -->
+    <string name="detail_cd_more_options">More options</string>
+</resources>

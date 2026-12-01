@@ -1,0 +1,11 @@
+appId: me.anisabdellatif.netwarden
+---
+# Onboarding screen -> notification permission dialog -> app. No-op when already onboarded.
+- runFlow:
+    when: {visible: Continue}
+    commands:
+      - tapOn: Continue
+      - runFlow:
+          when: {visible: {text: Allow, enabled: true}}
+          commands: [{tapOn: Allow}]
+- extendedWaitUntil: {visible: "(?i)monitoring (on|off)", timeout: 15000}

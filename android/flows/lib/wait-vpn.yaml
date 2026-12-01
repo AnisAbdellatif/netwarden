@@ -1,0 +1,5 @@
+appId: me.anisabdellatif.netwarden
+---
+# Usage: runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}  -- asserts the tun interface appears/disappears
+- runFlow: {file: adb.yaml, env: {ADB: "vpn ${WANT}"}}
+- assertTrue: ${output.adbRc == 0}

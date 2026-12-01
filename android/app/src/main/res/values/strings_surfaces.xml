@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ongoing notification -->
+    <plurals name="notification_monitoring_title">
+        <item quantity="one">Monitoring %1$d app</item>
+        <item quantity="other">Monitoring %1$d apps</item>
+    </plurals>
+    <string name="notification_monitoring_text">↓ %1$s · ↑ %2$s · Blocker %3$s · Limiter %4$s</string>
+    <string name="notification_switch_on">on</string>
+    <string name="notification_switch_off">off</string>
+    <string name="notification_action_open">Open</string>
+
+    <!-- Revoked notification -->
+    <string name="notification_revoked_body">Another VPN app started. Block and limit rules are off until you restart.</string>
+    <string name="notification_action_restart">Restart</string>
+    <string name="vpn_error_revoked">Another VPN app took over. Starting NetWarden will turn that VPN off.</string>
+
+    <!-- Quick Settings tile -->
+    <string name="tile_label">NetWarden</string>
+    <string name="tile_subtitle_on">On · ↓ %1$s</string>
+    <string name="tile_subtitle_off">Off</string>
+</resources>

@@ -1,0 +1,43 @@
+appId: me.anisabdellatif.netwarden
+tags: [backup]
+---
+# Backup rules to a file, delete the rule, restore the file: the rule comes back.
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell rm -f /sdcard/Download/netwarden-rules-*.json"}}
+- runFlow: lib/fresh.yaml
+- runFlow: lib/dummy-install.yaml
+- runFlow: lib/vpn-start.yaml
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell am start -S -n me.anisabdellatif.dummy/.Main --es url https://example.com --ez loop true"}}
+- extendedWaitUntil: {visible: "RESULT: OK [0-9]+", timeout: 20000}
+- launchApp: {stopApp: false}
+- runFlow: lib/open-dummy.yaml
+- runFlow: {file: lib/scroll-to.yaml, env: {TARGET: "Block internet"}}
+- tapOn: Block internet
+- pressKey: back
+- tapOn: Rules
+- assertVisible: Dummy Net
+- assertVisible: Blocked
+# backup
+- tapOn: Status
+- scrollUntilVisible: {element: Back up rules}
+- tapOn: Back up rules
+- extendedWaitUntil: {visible: SAVE, timeout: 10000}
+- tapOn: SAVE
+- extendedWaitUntil: {visible: Backup saved, timeout: 10000}
+# delete the rule
+- tapOn: Rules
+- tapOn: Remove rules for Dummy Net
+- tapOn: Remove
+- assertVisible: No rules yet.*
+# restore
+- tapOn: Status
+- scrollUntilVisible: {element: Restore rules}
+- tapOn: Restore rules
+- extendedWaitUntil: {visible: "netwarden-rules-.*json", timeout: 10000}
+- tapOn: "netwarden-rules-.*json"
+- extendedWaitUntil: {visible: "Restore rules\\?", timeout: 10000}
+- assertVisible: Replaces all current rules, conditions and domain blocks.
+- tapOn: Restore
+- extendedWaitUntil: {visible: Rules restored, timeout: 10000}
+- tapOn: Rules
+- assertVisible: Dummy Net
+- assertVisible: Blocked

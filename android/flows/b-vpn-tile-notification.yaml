@@ -1,0 +1,38 @@
+appId: me.anisabdellatif.netwarden
+tags: [vpn]
+---
+# VPN start/stop from the app, ongoing notification with live rates + Stop action, quick-settings tile toggling.
+- runFlow: lib/fresh.yaml
+- runFlow: lib/vpn-start.yaml
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
+- assertVisible: "↓.*B/s"
+- assertVisible: "(?i)stop monitoring"
+# ongoing notification shows rates and Blocker/Limiter state
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar expand-notifications"}}
+- extendedWaitUntil: {visible: "↓ .* · ↑ .* · Blocker (on|off) · Limiter (on|off)", timeout: 8000}
+- assertVisible: {text: Stop, enabled: true}
+- assertVisible: {text: Open, enabled: true}
+# its Stop action stops the VPN
+# the notification redraws every second with new rates, so a tap can be lost mid-redraw: retry
+- evalScript: ${output.adbRc = 1}
+- repeat:
+    while: {true: "${output.adbRc != 0}"}
+    times: 3
+    commands:
+      - tapOn: {text: Stop, index: 0, optional: true}
+      - runFlow: {file: lib/adb.yaml, env: {ADB: "vpn off"}}
+- assertTrue: ${output.adbRc == 0}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar collapse"}}
+- launchApp
+- assertVisible: "(?i)monitoring off"
+# quick-settings tile: off -> on -> off
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar add-tile me.anisabdellatif.netwarden/.tile.VpnTileService"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar expand-settings"}}
+- tapOn: NetWarden
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "on"}}
+- tapOn: NetWarden
+- runFlow: {file: lib/wait-vpn.yaml, env: {WANT: "off"}}
+- runFlow: {file: lib/adb.yaml, env: {ADB: "shell cmd statusbar collapse"}}
+# app UI follows the tile
+- launchApp
+- assertVisible: "(?i)monitoring off"

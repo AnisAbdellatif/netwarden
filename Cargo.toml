@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/netcore", "crates/netplatform", "crates/netcli"]
+members = ["crates/netcore", "crates/netplatform", "crates/netcli", "crates/netandroid", "crates/uniffi-bindgen"]
 resolver = "2"
 
 [package]
