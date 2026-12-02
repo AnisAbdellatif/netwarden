@@ -231,7 +231,16 @@ impl Ctx {
     }
 
     /// Loads the rules, applies `f` and saves atomically. Nothing is written when `f` fails.
+    /// Holds `rules.json.lock` throughout, so concurrent CLI edits don't overwrite each other.
     fn edit<T>(&self, f: impl FnOnce(&mut RuleSet) -> Result<T, String>) -> Result<T, String> {
+        let lock = self.dir.join("rules.json.lock");
+        let _lock = netcore::fsuser::as_user(&self.dir, || {
+            std::fs::create_dir_all(&self.dir)?;
+            let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock)?;
+            file.lock()?;
+            Ok(file)
+        })
+        .map_err(|e| format!("{}: {e}", lock.display()))?;
         let mut rs = RuleSet::load(&self.rules_path())?;
         let v = f(&mut rs)?;
         rs.save(&self.rules_path())?;

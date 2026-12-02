@@ -99,6 +99,18 @@ fn edit_round_trip() {
 }
 
 #[test]
+fn concurrent_adds_all_survive() {
+    let e = Env::new("concurrent");
+    std::thread::scope(|s| {
+        for i in 0..8 {
+            let e = &e;
+            s.spawn(move || e.ok(&["rules", "add", "block", &format!("/bin/app{i}"), "out"]));
+        }
+    });
+    assert_eq!(e.json(&["rules", "list"])["rules"].as_array().unwrap().len(), 8);
+}
+
+#[test]
 fn errors_exit_1() {
     let e = Env::new("err");
     assert_eq!(e.cmd(&["rules", "add", "limit", "/bin/a", "down", "fast"]).0, 1);
