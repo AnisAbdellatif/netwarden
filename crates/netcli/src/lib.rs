@@ -14,6 +14,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Seconds as a non-negative, finite number.
+fn secs(s: &str) -> Result<Duration, String> {
+    let v: f64 = s.parse().map_err(|e| format!("{e}"))?;
+    Duration::try_from_secs_f64(v).map_err(|_| "expected a non-negative number of seconds".into())
+}
+
 #[derive(Parser)]
 #[command(name = "netwarden-cli", version, about = "Per-app network monitor, firewall and limiter")]
 struct Cli {
@@ -54,8 +60,8 @@ enum Cmd {
     /// Print the active apps every tick (no enforcement)
     Monitor {
         /// Seconds between prints
-        #[arg(long, default_value_t = 1.0)]
-        interval: f64,
+        #[arg(long, default_value = "1", value_parser = secs)]
+        interval: Duration,
         /// Stop after N prints
         #[arg(long)]
         count: Option<u32>,
@@ -76,8 +82,8 @@ enum Cmd {
     /// Enforce the rules headless until Ctrl-C
     Run {
         /// Stop after this many seconds
-        #[arg(long)]
-        duration: Option<f64>,
+        #[arg(long, value_parser = secs)]
+        duration: Option<Duration>,
     },
 }
 
@@ -231,7 +237,16 @@ impl Ctx {
     }
 
     /// Loads the rules, applies `f` and saves atomically. Nothing is written when `f` fails.
+    /// Holds `rules.json.lock` throughout, so concurrent CLI edits don't overwrite each other.
     fn edit<T>(&self, f: impl FnOnce(&mut RuleSet) -> Result<T, String>) -> Result<T, String> {
+        let lock = self.dir.join("rules.json.lock");
+        let _lock = netcore::fsuser::as_user(&self.dir, || {
+            std::fs::create_dir_all(&self.dir)?;
+            let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock)?;
+            file.lock()?;
+            Ok(file)
+        })
+        .map_err(|e| format!("{}: {e}", lock.display()))?;
         let mut rs = RuleSet::load(&self.rules_path())?;
         let v = f(&mut rs)?;
         rs.save(&self.rules_path())?;
@@ -476,9 +491,9 @@ impl Ctx {
         Ok(())
     }
 
-    fn monitor(&self, interval: f64, count: Option<u32>, app: Option<String>) -> Result<(), String> {
+    fn monitor(&self, interval: Duration, count: Option<u32>, app: Option<String>) -> Result<(), String> {
         let mut e = self.watch_engine();
-        let every = Duration::from_secs_f64(interval.max(0.1));
+        let every = interval.max(Duration::from_millis(100));
         // The first print waits a full interval, so rates are measured.
         let mut next = Instant::now() + every;
         for n in 0.. {
@@ -521,7 +536,7 @@ impl Ctx {
         self.say(text, v);
     }
 
-    fn run(&self, duration: Option<f64>) -> Result<(), String> {
+    fn run(&self, duration: Option<Duration>) -> Result<(), String> {
         let _lock = EnforcerLock::acquire(&self.dir)?;
         let backend = create_backend(BackendOptions { passive: false });
         if cfg!(any(windows, target_os = "linux")) && !backend.status().elevated {
@@ -534,7 +549,8 @@ impl Ctx {
         let status = |e: &Engine| status_text(e.status());
         let (mut last_status, mut last_reloads, mut last_error) = (status(&e), e.reloads, e.last_error.clone());
         self.event("started", format!("enforcing rules from {}\n{last_status}", self.dir.display()), json!({ "config_dir": self.dir }));
-        let deadline = duration.map(|d| Instant::now() + Duration::from_secs_f64(d));
+        // A duration past what Instant can hold is no deadline.
+        let deadline = duration.and_then(|d| Instant::now().checked_add(d));
         let mut next_print = Instant::now() + Duration::from_secs(10);
         while !stop.load(Ordering::SeqCst) && deadline.is_none_or(|d| Instant::now() < d) {
             e.tick();

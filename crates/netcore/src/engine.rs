@@ -7,7 +7,7 @@ use crate::meter::{History, RateMeter};
 use crate::rules::{app_key, AppKey, Dir, FwAction, Policy, RuleSet};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// How often the backend is polled. Once a second.
@@ -228,10 +228,10 @@ impl Engine {
 
     fn load(&mut self) {
         let daily = self.config_dir.join("daily.json");
-        match std::fs::read_to_string(daily) {
+        match std::fs::read_to_string(&daily) {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(ledger) => self.ledger = ledger,
-                Err(e) => self.last_error = Some(format!("Cannot read daily usage: {e}")),
+                Err(e) => self.last_error = Some(format!("Cannot read daily usage: {e}{}", self.keep_bad(&daily))),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => self.last_error = Some(format!("Cannot read daily usage: {e}")),
@@ -241,8 +241,8 @@ impl Engine {
             Ok(r) => self.rules = r,
             Err(e) => self.last_error = Some(format!("Couldn't read saved rules: {e}")),
         }
-        if let Ok(text) = std::fs::read_to_string(self.totals_file()) {
-            if let Ok(saved) = serde_json::from_str::<SavedTotals>(&text) {
+        match std::fs::read_to_string(self.totals_file()).map(|t| serde_json::from_str::<SavedTotals>(&t)) {
+            Ok(Ok(saved)) => {
                 for (k, s) in saved.apps {
                     let mut a = AppStats::new(k.clone(), s.name, s.path);
                     a.total_in = s.total_in;
@@ -252,6 +252,25 @@ impl Engine {
                 }
                 self.total_history = saved.history;
             }
+            Ok(Err(e)) => {
+                self.last_error = Some(format!("Cannot read usage totals: {e}{}", self.keep_bad(&self.totals_file())))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => self.last_error = Some(format!("Cannot read usage totals: {e}")),
+        }
+    }
+
+    /// Moves an unreadable file aside to `<name>.bad` (before the next save replaces it); the
+    /// note for the error message.
+    fn keep_bad(&self, path: &Path) -> String {
+        if self.read_only {
+            return String::new();
+        }
+        let mut bad = path.as_os_str().to_owned();
+        bad.push(".bad");
+        match crate::fsuser::as_user(&self.config_dir, || std::fs::rename(path, &bad)) {
+            Ok(()) => format!(" (kept as {})", Path::new(&bad).display()),
+            Err(_) => String::new(),
         }
     }
 
@@ -285,13 +304,14 @@ impl Engine {
                 .collect(),
             history: self.total_history.clone(),
         };
-        if let Ok(text) = serde_json::to_string(&saved) {
-            let _ = crate::fsuser::as_user(&self.config_dir, || std::fs::write(self.totals_file(), text));
+        let result = crate::fsuser::as_user(&self.config_dir, || {
+            crate::fsuser::write_atomic(&self.totals_file(), &serde_json::to_vec(&saved)?)
+        });
+        if let Err(e) = result {
+            self.last_error = Some(format!("Cannot save usage totals: {e}"));
         }
-        let result = crate::fsuser::as_user(&self.config_dir, || -> std::io::Result<()> {
-            let tmp = self.config_dir.join("daily.json.tmp");
-            std::fs::write(&tmp, serde_json::to_vec(&self.ledger)?)?;
-            std::fs::rename(tmp, self.config_dir.join("daily.json"))
+        let result = crate::fsuser::as_user(&self.config_dir, || {
+            crate::fsuser::write_atomic(&self.config_dir.join("daily.json"), &serde_json::to_vec(&self.ledger)?)
         });
         if let Err(e) = result {
             self.last_error = Some(format!("Cannot save daily usage: {e}"));
@@ -661,6 +681,21 @@ mod tests {
         rs.save(&path).unwrap(); // written after the engine's last read, before its save
         e.save();
         assert_eq!(RuleSet::load(&path).unwrap().rules.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unreadable_totals_are_reported_and_kept_aside() {
+        let dir = temp("totals");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("totals.json"), "{\"apps\":{").unwrap();
+        let mut e = Engine::with_config_dir(Box::new(NullBackend { reason: "test".into() }), false, dir.clone());
+        assert!(e.last_error.as_deref().is_some_and(|m| m.contains("totals")));
+        assert_eq!(std::fs::read_to_string(dir.join("totals.json.bad")).unwrap(), "{\"apps\":{");
+        e.save();
+        let text = std::fs::read_to_string(dir.join("totals.json")).unwrap();
+        assert!(serde_json::from_str::<SavedTotals>(&text).is_ok());
+        assert!(!std::fs::read_dir(&dir).unwrap().any(|f| f.unwrap().path().extension().is_some_and(|x| x == "tmp")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

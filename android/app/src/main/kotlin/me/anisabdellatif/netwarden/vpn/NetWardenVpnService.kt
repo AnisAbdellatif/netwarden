@@ -40,7 +40,7 @@ class NetWardenVpnService : VpnService() {
 
     private val executor = Executors.newSingleThreadExecutor()
     private var notificationUpdateExecutor: ScheduledExecutorService? = null
-    private var isRunning = false
+    @Volatile private var isRunning = false
     private var contextReporter: ContextReporter? = null
     @Volatile private var foregroundWatcher: ForegroundWatcher? = null
     @Volatile private var budgetNotifier: BudgetNotifier? = null
@@ -313,8 +313,12 @@ class NetWardenVpnService : VpnService() {
         var current: Network? = null
         fun applyBest() {
             if (!isRunning) return
-            val best = physical.entries.firstOrNull { it.value.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
-                ?: physical.entries.firstOrNull()
+            // A validated network first (a captive or broken Wi-Fi isn't the system's default), then Wi-Fi.
+            val best = physical.entries.sortedWith(
+                compareByDescending<Map.Entry<Network, NetworkCapabilities>> {
+                    it.value.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                }.thenByDescending { it.value.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+            ).firstOrNull()
             try {
                 if (best == null) {
                     current?.let { contextReporter?.lostNetwork(it) }

@@ -37,14 +37,19 @@ static VPN: Mutex<Option<vpn::Handle>> = Mutex::new(None);
 
 #[cfg(target_os = "android")]
 pub fn start_vpn(fd: i32) -> Result<(), String> {
-    let mut lock = VPN.lock().map_err(|e| e.to_string())?;
+    // We own the detached fd: close it when we can't use it, or the device stays offline.
+    let fail = |e: String| {
+        unsafe { libc::close(fd) };
+        e
+    };
+    let mut lock = VPN.lock().map_err(|e| fail(e.to_string()))?;
     if lock.is_some() {
-        return Err("VPN is already running".to_string());
+        return Err(fail("VPN is already running".to_string()));
     }
     let shim = SHIM
         .get()
         .cloned()
-        .ok_or_else(|| "Android shim not set".to_string())?;
+        .ok_or_else(|| fail("Android shim not set".to_string()))?;
     let handle = vpn::start(fd, &SHARED, shim)?;
     *lock = Some(handle);
     Ok(())

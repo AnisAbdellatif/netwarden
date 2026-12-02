@@ -133,6 +133,7 @@ private final class TCPRelay {
     private let buckets: (down: TokenBucket, up: TokenBucket)
     private let queue = DispatchQueue(label: "tcp-relay")
     private var closed = false
+    private var endedDirections = 0 // directions that ended cleanly; the relay closes when both have
 
     init(flow: NEAppProxyTCPFlow, to ep: NWHostEndpoint, buckets: (down: TokenBucket, up: TokenBucket)) {
         self.flow = flow
@@ -172,7 +173,9 @@ private final class TCPRelay {
             guard error == nil else { return self.close(error) }
             guard let data, !data.isEmpty else {
                 // The app closed its sending side: pass the end on, keep downloading.
-                return self.conn.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .idempotent)
+                return self.conn.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { e in
+                    e == nil ? self.directionEnded() : self.close(e)
+                })
             }
             self.buckets.up.pace(data.count, on: self.queue) {
                 self.conn.send(content: data, completion: .contentProcessed { e in e == nil ? self.upload() : self.close(e) })
@@ -182,15 +185,28 @@ private final class TCPRelay {
 
     private func download() {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, done, error in
-            guard let data, !data.isEmpty else { return done || error != nil ? self.close(error) : self.download() }
+            guard let data, !data.isEmpty else {
+                return error != nil ? self.close(error) : done ? self.downloadEnded() : self.download()
+            }
             self.buckets.down.pace(data.count, on: self.queue) {
                 self.flow.write(data) { e in
-                    if e != nil || done { self.close(e) } else { self.download() }
+                    if e != nil { self.close(e) } else if done { self.downloadEnded() } else { self.download() }
                 }
             }
         }
     }
 
+    /// The server closed its side: pass the end on to the app, which may still be uploading.
+    private func downloadEnded() {
+        flow.closeWriteWithError(nil)
+        directionEnded()
+    }
+    private func directionEnded() {
+        queue.async {
+            self.endedDirections += 1
+            if self.endedDirections == 2 { self.close() }
+        }
+    }
     private func close(_ error: Error? = nil) {
         queue.async {
             guard !self.closed else { return }

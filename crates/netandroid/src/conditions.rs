@@ -325,6 +325,7 @@ impl NetCore {
     }
 
     pub fn add_cond_rule(&self, key: String, action: CondAction, trigger: Trigger) -> u64 {
+        let block = matches!(action, CondAction::Block);
         let mut id = 0;
         self.edit_conditions(|store, engine| {
             let (package_name, name) = engine.path_name(&key);
@@ -346,6 +347,10 @@ impl NetCore {
                 enabled: true,
             });
         });
+        if block && id != 0 {
+            // Like a manual block: a conditional one only applies with the blocker on.
+            crate::ensure_blocker_on(&mut self.lock());
+        }
         id
     }
 
@@ -561,6 +566,7 @@ mod tests {
         let core = NetCore::with_engine(engine);
         let key = String::from("app");
         let id = core.add_cond_rule(key.clone(), CondAction::Block, Trigger::ScreenOff);
+        assert!(core.lock().rules.blocker_on);
         assert_eq!(core.rules()[0].cond_rules, 1);
         assert_eq!(CondStore::load(&dir).unwrap().rules[0].id, id);
         assert!(core.active_cond_rule_ids().is_empty());

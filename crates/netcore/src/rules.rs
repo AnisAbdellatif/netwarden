@@ -5,12 +5,18 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A stable key for an application: its lower-cased executable path (or a pseudo name such
-/// as "system" for the kernel).
+/// A stable key for an application: its executable path (or a pseudo name such as "system"
+/// for the kernel), lower-cased where paths are case-insensitive.
 pub type AppKey = String;
 
 pub fn app_key(path: &str) -> AppKey {
-    path.trim().to_lowercase()
+    // Linux paths are case-sensitive: /opt/Tools/x and /opt/tools/x are different programs.
+    // Android keeps lower-casing: package keys were stored that way.
+    if cfg!(target_os = "linux") {
+        path.trim().to_owned()
+    } else {
+        path.trim().to_lowercase()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -264,17 +270,14 @@ impl RuleSet {
         }
     }
 
-    /// Writes to `<path>.tmp` then renames, so a reader (the GUI, `run`) never sees half a file.
+    /// Writes atomically, so a reader (the GUI, `run`) never sees half a file.
     pub fn save(&self, path: &std::path::Path) -> Result<(), String> {
         let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
         let dir = path.parent().unwrap_or(std::path::Path::new("."));
         let text = serde_json::to_string_pretty(self).map_err(|e| err(&e))?;
-        let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".tmp");
         crate::fsuser::as_user(dir, || {
             std::fs::create_dir_all(dir)?;
-            std::fs::write(&tmp, text)?;
-            std::fs::rename(&tmp, path)
+            crate::fsuser::write_atomic(path, text.as_bytes())
         })
         .map_err(|e| err(&e))
     }
@@ -518,21 +521,28 @@ mod tests {
     #[test]
     fn limits_and_firewall() {
         let mut rs = RuleSet::default();
-        rs.set_limit("C:\\A.exe", "A", Dir::In, 1000);
+        rs.set_limit("c:\\a.exe", "A", Dir::In, 1000);
         assert_eq!(rs.effective_limit("c:\\a.exe", Dir::In), Some(1000));
         assert_eq!(rs.effective_limit("c:\\a.exe", Dir::Out), None);
         rs.toggle_limit("c:\\a.exe", Dir::In, false);
         assert_eq!(rs.effective_limit("c:\\a.exe", Dir::In), None);
-        rs.set_fw("C:\\A.exe", "A", Dir::Out, Some(FwAction::Deny));
+        rs.set_fw("c:\\a.exe", "A", Dir::Out, Some(FwAction::Deny));
         let p = rs.policy();
         assert!(p.apps[0].deny_out && !p.apps[0].deny_in);
         rs.add(
-            "C:\\A.exe",
+            "c:\\a.exe",
             "A",
             Dir::Both,
             RuleKind::Limit { bytes_per_sec: 5 },
         );
         assert_eq!(rs.effective_limit("c:\\a.exe", Dir::Out), Some(5));
+    }
+
+    #[test]
+    fn app_keys_follow_the_platform_case_rules() {
+        assert_eq!(app_key(" /opt/Tools/Sync "), app_key("/opt/Tools/Sync"));
+        let same = app_key("/opt/Tools/Sync") == app_key("/opt/tools/sync");
+        assert_eq!(same, !cfg!(target_os = "linux"));
     }
 
     #[test]
@@ -544,7 +554,7 @@ mod tests {
         rs.set_limit("/bin/a", "a", Dir::In, 1000);
         rs.set_fw("/bin/a", "a", Dir::Out, Some(FwAction::Deny));
         rs.save(&path).unwrap();
-        assert!(!dir.join("rules.json.tmp").exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temp file left");
         let back = RuleSet::load(&path).unwrap();
         assert_eq!(back.policy(), rs.policy());
         assert!(back.blocker_on);

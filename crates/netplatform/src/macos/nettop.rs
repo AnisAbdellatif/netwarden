@@ -47,7 +47,10 @@ pub fn parse(text: &str) -> Sample {
                 .unwrap_or(0)
         };
         let (bin, bout) = (num(c_in), num(c_out));
-        if let Some((proto, addrs)) = f[0].split_once(' ') {
+        // Process names can hold spaces ("Brave Browser H.18116"); connection rows start with
+        // the protocol.
+        let conn = f[0].split_once(' ').filter(|(p, _)| matches!(*p, "tcp4" | "tcp6" | "udp4" | "udp6"));
+        if let Some((proto, addrs)) = conn {
             let (Some(pid), Some(conn)) = (pid, parse_conn(proto, addrs)) else {
                 continue;
             };
@@ -162,13 +165,17 @@ tcp4 192.168.1.5:60178<->17.57.146.22:5223,Established,60,150,
 udp6 fe80::1%en0.5353<->*.*,,40,50,
 nesessionmanage.389,,0,0,
 udp4 *:*<->*:*,,,,
+Brave Browser H.18116,,500,600,
+tcp4 10.0.0.2:5000<->1.1.1.1:443,Established,500,600,
 ";
 
     #[test]
     fn parses_processes_and_connections() {
         let s = parse(OUT);
         assert_eq!(s.procs[&382], ("apsd".into(), 100, 200));
-        assert_eq!(s.procs.len(), 3);
+        assert_eq!(s.procs.len(), 4);
+        assert_eq!(s.procs[&18116], ("Brave Browser H".into(), 500, 600));
+        assert_eq!(s.conns[5].0.pid, 18116);
         let (c, i, o) = &s.conns[2];
         assert_eq!(
             (c.pid, c.proto, c.state.as_str(), *i, *o),
