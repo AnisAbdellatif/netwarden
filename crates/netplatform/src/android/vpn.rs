@@ -590,7 +590,8 @@ async fn read_tls_prefix(
     client: &mut (impl AsyncRead + Unpin),
     prefix: &mut Vec<u8>,
 ) -> std::io::Result<()> {
-    let mut buffer = [0; 4096];
+    // A whole TLS record: a ClientHello with large key shares runs past a few KiB.
+    let mut buffer = vec![0; 5 + 16384];
     let mut end = 5;
     loop {
         let n = client.read(&mut buffer[..end - prefix.len()]).await?;
@@ -711,7 +712,8 @@ async fn resolve_dns(
     shared.queries.fetch_add(1, Ordering::Relaxed);
     if let Some(q) = dns::parse_query(query) {
         shared.record_host(uid, &q.name);
-        if shared.domain_blocked(None, &q.name) {
+        // Per-app rules apply too when the query's owner is known (else the key matches none).
+        if shared.domain_blocked(Some(&shared.app_key_for_uid(uid)), &q.name) {
             shared.blocked_queries.fetch_add(1, Ordering::Relaxed);
             let reply = dns::blocked_reply(query);
             account_dns(shared, uid, dst, true, reply.len() + framing).await;
