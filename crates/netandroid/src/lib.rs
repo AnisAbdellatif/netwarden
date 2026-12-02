@@ -155,11 +155,18 @@ pub struct NetCore {
 
 impl NetCore {
     fn with_engine(mut engine: netcore::Engine) -> Arc<Self> {
-        let conditions = CondStore::load(engine.config_dir()).unwrap_or_else(|e| {
-            engine.last_error = Some(format!("Cannot read conditions: {e}"));
+        let dir = engine.config_dir().to_owned();
+        let conditions = CondStore::load(&dir).unwrap_or_else(|e| {
+            let kept = set_aside(&dir.join("conditions.json"));
+            engine.last_error = Some(format!("Cannot read conditions: {e}{kept}"));
             CondStore::default()
         });
-        let domains = Mutex::new(domains::DomainStore::load(engine.config_dir()));
+        let domains = domains::DomainStore::load(&dir).unwrap_or_else(|e| {
+            let kept = set_aside(&dir.join("domains.json"));
+            engine.last_error = Some(format!("Cannot read domain rules: {e}{kept}"));
+            domains::DomainStore { dir: dir.clone(), ..Default::default() }
+        });
+        let domains = Mutex::new(domains);
         let core = Arc::new(Self {
             engine: Mutex::new(engine),
             conditions: Mutex::new(conditions),
@@ -517,6 +524,17 @@ impl NetCore {
     pub fn save(&self) {
         let mut engine = self.lock();
         engine.save();
+    }
+}
+
+/// Moves an unreadable store to `<file>.bad`, so the next save can't destroy the user's rules;
+/// the note for the error message.
+fn set_aside(path: &std::path::Path) -> String {
+    let mut bad = path.as_os_str().to_owned();
+    bad.push(".bad");
+    match std::fs::rename(path, &bad) {
+        Ok(()) => format!(" (kept as {})", std::path::Path::new(&bad).display()),
+        Err(_) => String::new(),
     }
 }
 
