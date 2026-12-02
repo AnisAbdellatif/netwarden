@@ -121,7 +121,9 @@ pub async fn relay(
     shim: std::sync::Arc<dyn super::AndroidShim>,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
-    if *shutdown_rx.borrow() {
+    // An echo's owner is unknown (getConnectionOwnerUid covers TCP/UDP only): while any app is
+    // blocked, relay no pings, or a blocked app could still ping or tunnel over ICMP.
+    if *shutdown_rx.borrow() || shared.policy_features().0 {
         return;
     }
 
