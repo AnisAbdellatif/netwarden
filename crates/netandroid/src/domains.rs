@@ -81,14 +81,16 @@ fn message(error: impl std::fmt::Display) -> CoreError {
 }
 
 impl DomainStore {
-    pub(crate) fn load(dir: &Path) -> Self {
-        let mut store: Self = fs::read(dir.join("domains.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+    /// A missing file is an empty store; an unreadable one is an error (not silently emptied).
+    pub(crate) fn load(dir: &Path) -> std::io::Result<Self> {
+        let mut store: Self = match fs::read(dir.join("domains.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(e) => return Err(e),
+        };
         store.dir = dir.to_owned();
         store.apply();
-        store
+        Ok(store)
     }
 
     fn list_file(&self, url: &str) -> PathBuf {
@@ -98,7 +100,7 @@ impl DomainStore {
         self.dir.join("hostlists").join(format!("{hash:016x}.txt"))
     }
 
-    fn apply(&self) {
+    pub(crate) fn apply(&self) {
         #[cfg(target_os = "android")]
         {
             use std::collections::{HashMap, HashSet};
@@ -318,7 +320,7 @@ mod tests {
         core.set_host_list_enabled(url.into(), false).unwrap();
         core.set_host_list(url.into(), "Test".into(), vec!["abc.org".into()])
             .unwrap();
-        let store = DomainStore::load(&dir);
+        let store = DomainStore::load(&dir).unwrap();
         assert_eq!(store.rules[0].pattern, "example.org");
         assert_eq!(store.lists[0].count, 1);
         assert!(!store.lists[0].enabled);
@@ -328,6 +330,20 @@ mod tests {
         );
         core.remove_host_list(url.into()).unwrap();
         assert!(!store.list_file(url).exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unreadable_store_is_reported_and_kept() {
+        let dir = std::env::temp_dir().join(format!("nw-domains-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("domains.json"), "{\"rules\":[").unwrap();
+        let backend = Box::new(netcore::NullBackend { reason: "test".into() });
+        let core = NetCore::with_engine(netcore::Engine::with_config_dir(backend, true, dir.clone()));
+        assert!(core.lock().last_error.as_deref().is_some_and(|e| e.contains("domain rules")));
+        core.add_domain_rule("example.org".into(), None).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("domains.json.bad")).unwrap(), "{\"rules\":[");
         fs::remove_dir_all(dir).unwrap();
     }
 }

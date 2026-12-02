@@ -160,6 +160,8 @@ struct Screenshot {
 
 pub struct NetWardenApp {
     engine: Engine,
+    claim: Option<std::sync::Arc<netcore::engine::EnforcerLock>>,
+    stopped: bool,
     host: String,
     tab: Tab,
     /// None = the computer row.
@@ -206,12 +208,12 @@ impl NetWardenApp {
         screenshot: Option<PathBuf>,
         // Set when another process enforces the rules: this one only watches.
         watch_only: Option<String>,
+        claim: Option<netcore::engine::EnforcerLock>,
     ) -> Self {
         theme::apply(&cc.egui_ctx);
         // The zoom is ours (Window ▸ Zoom), so the keyboard shortcuts don't fight it.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        let mut engine = Engine::new(backend, screenshot.is_some() || watch_only.is_some());
-        engine.tick();
+        let engine = Engine::new(backend, screenshot.is_some() || watch_only.is_some());
         let host = engine.host_name();
         let ui_settings = settings::UiSettings::load(engine.config_dir());
         let window_size = if screenshot.is_none() {
@@ -222,6 +224,8 @@ impl NetWardenApp {
         let views = extra_views::Views::load(engine.config_dir());
         let mut app = NetWardenApp {
             engine,
+            claim: claim.map(std::sync::Arc::new),
+            stopped: false,
             host,
             tab: Tab::Activity,
             selected: None,
@@ -522,9 +526,16 @@ impl NetWardenApp {
                     ui.horizontal(|ui| {
                         if ui.button("Uninstall").clicked() {
                             let (tx, rx) = std::sync::mpsc::channel();
+                            // Only an enforcing instance has to stop; a watch-only one stays usable if this fails.
+                            if self.claim.is_some() { self.engine.shutdown(); self.stopped = true; }
+                            let claim = self.claim.clone();
                             let dir = dir.clone();
                             std::thread::spawn(move || {
-                                let _ = tx.send(netplatform::uninstall(&dir, false));
+                                let result = match claim {
+                                    Some(lock) => netplatform::uninstall_locked(&dir, false, &lock),
+                                    None => netplatform::uninstall(&dir, false),
+                                };
+                                let _ = tx.send(result);
                             });
                             next = Some(Uninstall::Running(rx));
                         } else if ui.button("Cancel").clicked() {
@@ -554,7 +565,10 @@ impl NetWardenApp {
                 }
                 Uninstall::Done(Err(e)) => {
                     ui.label(format!("Couldn't uninstall: {e}"));
-                    if !ui.button("OK").clicked() {
+                    if self.stopped {
+                        if ui.button("Close NetWarden").clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+                        next = Some(Uninstall::Done(Err(e)));
+                    } else if !ui.button("OK").clicked() {
                         next = Some(Uninstall::Done(Err(e)));
                     }
                 }
@@ -1008,10 +1022,14 @@ impl NetWardenApp {
     }
 }
 
-impl eframe::App for NetWardenApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+impl NetWardenApp {
+    fn update(&mut self, ctx: &egui::Context) {
+        if self.stopped {
+            self.uninstall_window(ctx);
+            ctx.request_repaint_after(Duration::from_millis(250));
+            return;
+        }
         self.apply_zoom(ctx);
-        self.engine.tick();
         let mut actions = Vec::new();
 
         // Other systems keep their native title bar; see the viewport in lib.rs.
@@ -1080,6 +1098,7 @@ impl eframe::App for NetWardenApp {
             }
         }
         self.uninstall_window(ctx);
+        if self.stopped { ctx.request_repaint(); return; }
         self.limit_editor_window(ctx);
         settings_dialog::show(self, ctx);
         if self.screenshot.is_none() && self.settings_dialog.is_none() {
@@ -1090,13 +1109,51 @@ impl eframe::App for NetWardenApp {
         ctx.request_repaint_after(Duration::from_millis(250));
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn shutdown(&mut self) {
+        if self.stopped { return; }
         if self.screenshot.is_none() {
             if let Some(size) = self.window_size {
                 settings::save_window_size(self.engine.config_dir(), size);
             }
         }
         self.engine.shutdown();
+    }
+}
+
+/// Poll even when the compositor stops delivering frames to a hidden window.
+pub struct Desktop {
+    app: std::sync::Arc<std::sync::Mutex<NetWardenApp>>,
+    stop: std::sync::mpsc::Sender<()>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Desktop {
+    pub fn new(cc: &eframe::CreationContext<'_>, backend: Box<dyn NetBackend>, screenshot: Option<PathBuf>,
+               notice: Option<String>, claim: Option<netcore::engine::EnforcerLock>) -> Self {
+        let app = std::sync::Arc::new(std::sync::Mutex::new(NetWardenApp::new(cc, backend, screenshot, notice, claim)));
+        let state = app.clone();
+        let (stop, rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || loop {
+            {
+                let mut app = state.lock().unwrap();
+                if app.stopped { break; }
+                app.engine.tick();
+            }
+            if rx.recv_timeout(netcore::engine::TICK) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) { break; }
+        });
+        Self { app, stop, worker: Some(worker) }
+    }
+}
+
+impl eframe::App for Desktop {
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.app.lock().unwrap().update(ctx);
+    }
+
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        let _ = self.stop.send(());
+        if let Some(worker) = self.worker.take() { let _ = worker.join(); }
+        self.app.lock().unwrap().shutdown();
     }
 }
 

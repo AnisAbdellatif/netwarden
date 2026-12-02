@@ -19,6 +19,19 @@ pub fn as_user<T>(dir: &Path, f: impl FnOnce() -> io::Result<T>) -> io::Result<T
     f()
 }
 
+/// Writes `bytes` to a uniquely named temp file beside `path`, then renames it over `path`, so
+/// readers never see half a file and concurrent writers (GUI, CLI) never share a temp file.
+/// Call inside [`as_user`].
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.{n}.tmp", std::process::id()));
+    std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
 /// The (uid, gid, home) of the user who ran NetWarden through pkexec or sudo, while running as root.
 #[cfg(target_os = "linux")]
 pub fn invoking_user() -> Option<(u32, u32, std::path::PathBuf)> {

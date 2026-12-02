@@ -339,6 +339,10 @@ impl NetBackend for LinuxBackend {
     fn heartbeat(&mut self) {
         if let Some(e) = &self.enforcer {
             e.heartbeat();
+            if self.policy.has_limits() {
+                let policy = self.policy.clone();
+                self.enforce_error = self.enforce(&policy).err();
+            }
         }
     }
 

@@ -214,7 +214,7 @@ fn parse_packet(p: &[u8]) -> Option<(u8, IpAddr, u16, IpAddr, u16)> {
         4 if p.len() >= 20 => {
             let ihl = ((p[0] & 0x0f) as usize) * 4;
             let frag = (((p[6] & 0x1f) as u16) << 8) | p[7] as u16;
-            if frag != 0 {
+            if frag != 0 || ihl < 20 {
                 return None;
             }
             let s: [u8; 4] = p[12..16].try_into().ok()?;
@@ -224,7 +224,19 @@ fn parse_packet(p: &[u8]) -> Option<(u8, IpAddr, u16, IpAddr, u16)> {
         6 if p.len() >= 40 => {
             let s: [u8; 16] = p[8..24].try_into().ok()?;
             let d: [u8; 16] = p[24..40].try_into().ok()?;
-            (p[6], IpAddr::V6(s.into()), IpAddr::V6(d.into()), 40)
+            let (mut next, mut at) = (p[6], 40);
+            loop {
+                let size = match next {
+                    0 | 43 | 60 => (*p.get(at + 1)? as usize + 1) * 8,
+                    51 => (*p.get(at + 1)? as usize + 2) * 4,
+                    44 if u16::from_be_bytes([*p.get(at + 2)?, *p.get(at + 3)?]) & 0xfff8 == 0 => 8,
+                    44 => return None,
+                    _ => break,
+                };
+                next = *p.get(at)?;
+                at += size;
+            }
+            (next, IpAddr::V6(s.into()), IpAddr::V6(d.into()), at)
         }
         _ => return None,
     };
@@ -453,12 +465,18 @@ fn net_loop(s: Arc<Shared>) {
         let b = buckets
             .entry((app, outbound))
             .or_insert_with(|| Bucket { clock: VirtualClock::new(rate), queue: VecDeque::new() });
-        let delay = b.clock.schedule(pkt.len(), now);
+        // Over the backlog or the queue cap: drop without charging the limit.
+        let delay = if b.queue.len() < MAX_QUEUED_PACKETS { b.clock.schedule(pkt.len(), now) } else { None };
+        let delay = match delay {
+            Some(d) => d,
+            None => {
+                s.dropped.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+        };
         if delay == 0.0 && b.queue.is_empty() {
             drop(buckets);
             s.send(pkt, &addr);
-        } else if b.queue.len() >= MAX_QUEUED_PACKETS {
-            s.dropped.fetch_add(1, Ordering::Relaxed);
         } else {
             // Keep order: a packet never leaves before the ones held ahead of it.
             let due = b.queue.back().map_or(now + delay, |(t, _, _)| t.max(now + delay));
@@ -510,6 +528,17 @@ mod tests {
         assert_eq!((proto, sport, dport), (6, 50000, 443));
         assert_eq!(src, "192.168.1.10".parse::<IpAddr>().unwrap());
         assert_eq!(dst, "93.184.216.34".parse::<IpAddr>().unwrap());
+    }
+
+    #[test]
+    fn parses_ipv6_options_and_first_fragment() {
+        let mut p = vec![0; 40];
+        p[0] = 0x60; p[6] = 60;
+        p.extend([44, 0, 0, 0, 0, 0, 0, 0, 17, 0, 0, 1, 0, 0, 0, 0, 0, 53, 1, 187]);
+        assert_eq!(parse_packet(&p).map(|(p, _, s, _, d)| (p, s, d)), Some((17, 53, 443)));
+        assert!(parse_packet(&p[..50]).is_none());
+        p[51] = 8;
+        assert!(parse_packet(&p).is_none());
     }
 
     #[test]

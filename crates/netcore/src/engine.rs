@@ -7,7 +7,7 @@ use crate::meter::{History, RateMeter};
 use crate::rules::{app_key, AppKey, Dir, FwAction, Policy, RuleSet};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// How often the backend is polled. Once a second.
@@ -228,10 +228,10 @@ impl Engine {
 
     fn load(&mut self) {
         let daily = self.config_dir.join("daily.json");
-        match std::fs::read_to_string(daily) {
+        match std::fs::read_to_string(&daily) {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(ledger) => self.ledger = ledger,
-                Err(e) => self.last_error = Some(format!("Cannot read daily usage: {e}")),
+                Err(e) => self.last_error = Some(format!("Cannot read daily usage: {e}{}", self.keep_bad(&daily))),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => self.last_error = Some(format!("Cannot read daily usage: {e}")),
@@ -241,8 +241,8 @@ impl Engine {
             Ok(r) => self.rules = r,
             Err(e) => self.last_error = Some(format!("Couldn't read saved rules: {e}")),
         }
-        if let Ok(text) = std::fs::read_to_string(self.totals_file()) {
-            if let Ok(saved) = serde_json::from_str::<SavedTotals>(&text) {
+        match std::fs::read_to_string(self.totals_file()).map(|t| serde_json::from_str::<SavedTotals>(&t)) {
+            Ok(Ok(saved)) => {
                 for (k, s) in saved.apps {
                     let mut a = AppStats::new(k.clone(), s.name, s.path);
                     a.total_in = s.total_in;
@@ -252,6 +252,25 @@ impl Engine {
                 }
                 self.total_history = saved.history;
             }
+            Ok(Err(e)) => {
+                self.last_error = Some(format!("Cannot read usage totals: {e}{}", self.keep_bad(&self.totals_file())))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => self.last_error = Some(format!("Cannot read usage totals: {e}")),
+        }
+    }
+
+    /// Moves an unreadable file aside to `<name>.bad` (before the next save replaces it); the
+    /// note for the error message.
+    fn keep_bad(&self, path: &Path) -> String {
+        if self.read_only {
+            return String::new();
+        }
+        let mut bad = path.as_os_str().to_owned();
+        bad.push(".bad");
+        match crate::fsuser::as_user(&self.config_dir, || std::fs::rename(path, &bad)) {
+            Ok(()) => format!(" (kept as {})", Path::new(&bad).display()),
+            Err(_) => String::new(),
         }
     }
 
@@ -285,13 +304,14 @@ impl Engine {
                 .collect(),
             history: self.total_history.clone(),
         };
-        if let Ok(text) = serde_json::to_string(&saved) {
-            let _ = crate::fsuser::as_user(&self.config_dir, || std::fs::write(self.totals_file(), text));
+        let result = crate::fsuser::as_user(&self.config_dir, || {
+            crate::fsuser::write_atomic(&self.totals_file(), &serde_json::to_vec(&saved)?)
+        });
+        if let Err(e) = result {
+            self.last_error = Some(format!("Cannot save usage totals: {e}"));
         }
-        let result = crate::fsuser::as_user(&self.config_dir, || -> std::io::Result<()> {
-            let tmp = self.config_dir.join("daily.json.tmp");
-            std::fs::write(&tmp, serde_json::to_vec(&self.ledger)?)?;
-            std::fs::rename(tmp, self.config_dir.join("daily.json"))
+        let result = crate::fsuser::as_user(&self.config_dir, || {
+            crate::fsuser::write_atomic(&self.config_dir.join("daily.json"), &serde_json::to_vec(&self.ledger)?)
         });
         if let Err(e) = result {
             self.last_error = Some(format!("Cannot save daily usage: {e}"));
@@ -560,22 +580,74 @@ impl Engine {
 }
 
 /// Exclusive claim on enforcing rules, held for the life of the process (the OS drops it on exit).
-pub struct EnforcerLock(#[allow(dead_code)] std::fs::File);
+pub struct EnforcerLock(#[allow(dead_code)] LockHandle);
+#[cfg(windows)]
+type LockHandle = std::os::windows::io::OwnedHandle;
+#[cfg(target_os = "macos")]
+type LockHandle = std::net::UdpSocket;
+#[cfg(not(any(windows, target_os = "macos")))]
+type LockHandle = std::fs::File;
+
+const BUSY: &str = "NetWarden is already enforcing rules (the app or another netwarden run)";
 
 impl EnforcerLock {
-    pub fn acquire(dir: &std::path::Path) -> Result<EnforcerLock, String> {
-        crate::fsuser::as_user(dir, || std::fs::create_dir_all(dir)).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let path = dir.join("enforcer.lock");
-        let file = crate::fsuser::as_user(dir, || {
-            std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&path)
-        })
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-        match file.try_lock() {
-            Ok(()) => Ok(EnforcerLock(file)),
-            Err(std::fs::TryLockError::WouldBlock) => {
-                Err("NetWarden is already enforcing rules (the app or another netwarden run)".into())
+    pub fn acquire(_dir: &std::path::Path) -> Result<Self, String> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::FromRawHandle;
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn CreateMutexW(attrs: *const std::ffi::c_void, owner: i32, name: *const u16) -> *mut std::ffi::c_void;
+                fn GetLastError() -> u32;
             }
-            Err(std::fs::TryLockError::Error(e)) => Err(format!("{}: {e}", path.display())),
+            // Exclusivity is the named object's lifetime, not thread ownership of the mutex.
+            let name: Vec<_> = "Global\\NetWarden-Enforcer\0".encode_utf16().collect();
+            let raw = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+            let code = unsafe { GetLastError() };
+            // Access denied: an elevated process (or another user) made it, so it exists.
+            if raw.is_null() && code == 5 { return Err(BUSY.into()); }
+            if raw.is_null() { return Err(std::io::Error::from_raw_os_error(code as i32).to_string()); }
+            let handle = unsafe { LockHandle::from_raw_handle(raw) };
+            if code == 183 { return Err(BUSY.into()); } // ERROR_ALREADY_EXISTS
+            Ok(Self(handle))
+        }
+        #[cfg(target_os = "macos")]
+        {
+            // The extension's controllers are unprivileged users; use a kernel-owned name
+            // that cannot be unlinked by one user while another holds it. No data is exchanged.
+            LockHandle::bind((std::net::Ipv4Addr::LOCALHOST, 47839)).map(Self).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AddrInUse { format!("{BUSY} or port 47839 is occupied") } else { e.to_string() }
+            })
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            use std::fs::{OpenOptions, TryLockError};
+            let lock = |file: std::fs::File, path: &std::path::Path| match file.try_lock() {
+                Ok(()) => Ok(Self(file)),
+                Err(TryLockError::WouldBlock) => Err(BUSY.to_string()),
+                Err(TryLockError::Error(e)) => Err(format!("{}: {e}", path.display())),
+            };
+            // System-wide like the nft table and ifb devices. Only root creates it in /run, so no
+            // one else can unlink it while it's held. A non-root process can't enforce: it only
+            // checks it (any error = nobody to ask) and then claims its config folder as before.
+            #[cfg(target_os = "linux")]
+            {
+                let path = std::path::Path::new("/run/netwarden-enforcer.lock");
+                let root = crate::fsuser::is_root();
+                let file = OpenOptions::new().read(true).write(root).create(root).truncate(false).open(path);
+                match file {
+                    Ok(f) if root => return lock(f, path),
+                    Ok(f) => drop(lock(f, path)?),
+                    Err(e) if root => return Err(format!("{}: {e}", path.display())),
+                    Err(_) => {}
+                }
+            }
+            let dir = _dir;
+            crate::fsuser::as_user(dir, || std::fs::create_dir_all(dir)).map_err(|e| format!("{}: {e}", dir.display()))?;
+            let path = dir.join("enforcer.lock");
+            let file = crate::fsuser::as_user(dir, || OpenOptions::new().create(true).write(true).truncate(false).open(&path))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            lock(file, &path)
         }
     }
 }
@@ -665,6 +737,21 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_totals_are_reported_and_kept_aside() {
+        let dir = temp("totals");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("totals.json"), "{\"apps\":{").unwrap();
+        let mut e = Engine::with_config_dir(Box::new(NullBackend { reason: "test".into() }), false, dir.clone());
+        assert!(e.last_error.as_deref().is_some_and(|m| m.contains("totals")));
+        assert_eq!(std::fs::read_to_string(dir.join("totals.json.bad")).unwrap(), "{\"apps\":{");
+        e.save();
+        let text = std::fs::read_to_string(dir.join("totals.json")).unwrap();
+        assert!(serde_json::from_str::<SavedTotals>(&text).is_ok());
+        assert!(!std::fs::read_dir(&dir).unwrap().any(|f| f.unwrap().path().extension().is_some_and(|x| x == "tmp")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn heartbeats_only_when_enforcing_and_every_heartbeat_period() {
         use std::sync::atomic::{AtomicU32, Ordering};
         use std::sync::Arc;
@@ -695,8 +782,10 @@ mod tests {
     #[test]
     fn enforcer_lock_is_exclusive() {
         let dir = temp("lock");
+        #[cfg(target_os = "linux")]
+        if !crate::fsuser::is_root() { return; }
         let first = EnforcerLock::acquire(&dir).unwrap();
-        assert!(EnforcerLock::acquire(&dir).is_err());
+        assert!(EnforcerLock::acquire(&dir.join("other")).is_err());
         drop(first);
         assert!(EnforcerLock::acquire(&dir).is_ok());
         let _ = std::fs::remove_dir_all(&dir);

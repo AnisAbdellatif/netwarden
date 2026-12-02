@@ -33,13 +33,16 @@ impl NetCore {
         .to_string()
     }
 
+    /// Replaces every store, or none: all three files are staged before any replaces the old.
     pub fn import_config(&self, json: String) -> Result<(), CoreError> {
         let mut backup: Backup = serde_json::from_str(&json).map_err(invalid)?;
         if backup.version != VERSION {
             return Err(invalid(format!("unsupported version {}", backup.version)));
         }
-        if backup.domains.rules.iter().any(|r| normalize(&r.pattern).is_none()) {
-            return Err(invalid("bad domain pattern"));
+        // Stored as the app stores its own entries, so they match on removal and enforcement.
+        for rule in &mut backup.domains.rules {
+            rule.pattern = normalize(&rule.pattern).ok_or_else(|| invalid("bad domain pattern"))?;
+            rule.key = rule.key.as_deref().map(netcore::app_key);
         }
         if backup.domains.lists.iter().any(|l| !l.url.starts_with("https://")) {
             return Err(invalid("host list URL must be https"));
@@ -48,19 +51,47 @@ impl NetCore {
             list.count = 0;
             list.updated_unix = 0;
         }
+        for rule in &mut backup.conditions.rules {
+            rule.key = netcore::app_key(&rule.key);
+        }
         let max_id = backup.conditions.rules.iter().map(|r| r.id).max().unwrap_or(0);
         backup.conditions.next_id = backup.conditions.next_id.max(max_id);
 
         let mut engine = self.lock();
+        let dir = engine.config_dir().to_owned();
+        let json = |r: serde_json::Result<Vec<u8>>| r.map_err(|e| CoreError::Message(e.to_string()));
+        let files = [
+            ("rules.json", json(serde_json::to_vec_pretty(&backup.rules))?),
+            ("conditions.json", json(serde_json::to_vec_pretty(&backup.conditions))?),
+            ("domains.json", json(serde_json::to_vec_pretty(&backup.domains))?),
+        ];
+        let staged = |name: &str| dir.join(format!("{name}.import"));
+        let write = || -> std::io::Result<()> {
+            std::fs::create_dir_all(&dir)?;
+            for (name, bytes) in &files {
+                std::fs::write(staged(name), bytes)?;
+            }
+            for (name, _) in &files {
+                std::fs::rename(staged(name), dir.join(name))?;
+            }
+            Ok(())
+        };
+        if let Err(e) = write() {
+            for (name, _) in &files {
+                let _ = std::fs::remove_file(staged(name));
+            }
+            return Err(CoreError::Message(format!("Cannot import: {e}")));
+        }
+
         engine.rules = backup.rules;
         engine.rules_changed();
-        backup.conditions.save(&mut engine);
         *self.conditions.lock().unwrap_or_else(|e| e.into_inner()) = backup.conditions;
         self.reevaluate(&mut engine);
         let mut domains = backup.domains;
-        domains.dir = engine.config_dir().to_owned();
-        let mut current = self.domains();
-        domains.save_into(&mut current)
+        domains.dir = dir;
+        domains.apply();
+        *self.domains() = domains;
+        Ok(())
     }
 }
 
@@ -101,6 +132,21 @@ mod tests {
         assert!(b.import_config("{".into()).is_err());
         assert!(b.import_config(json.replace("\"version\":1", "\"version\":9")).is_err());
         assert_eq!(b.domain_rules().len(), 1, "failed import changes nothing");
+
+        // A store that can't be written fails the import before any store is replaced.
+        std::fs::create_dir_all(dir_b.join("domains.json.import")).unwrap();
+        assert!(b.import_config(a.export_config().replace("ads.example.org", "new.example.org")).is_err());
+        assert_eq!(b.domain_rules()[0].pattern, "ads.example.org");
+        assert!(!dir_b.join("rules.json.import").exists());
+        std::fs::remove_dir(dir_b.join("domains.json.import")).unwrap();
+
+        // Imported patterns and keys are stored normalized, so they can be removed.
+        let messy = json.replace("\"key\":null,\"pattern\":\"ads.example.org\"", "\"key\":\"Com.App\",\"pattern\":\"*.Ads.Example.ORG.\"");
+        assert_ne!(messy, json);
+        b.import_config(messy).unwrap();
+        assert_eq!(b.domain_rules()[0].pattern, "ads.example.org");
+        b.remove_domain_rule("ads.example.org".into(), Some("Com.App".into())).unwrap();
+        assert!(b.domain_rules().is_empty());
         let _ = std::fs::remove_dir_all(dir_a);
         let _ = std::fs::remove_dir_all(dir_b);
     }

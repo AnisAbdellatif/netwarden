@@ -473,8 +473,13 @@ impl Pacer {
         }
     }
 
+    /// A new rate drops the backlog: it was scheduled at the old rate.
     fn set_rate(&mut self, rate: u32) {
-        self.rate = rate.max(1) as f64;
+        let rate = rate.max(1) as f64;
+        if rate != self.rate {
+            self.rate = rate;
+            self.next = None;
+        }
     }
 
     /// Accounts `bytes` read at `now`; returns how long the reader must wait.
@@ -604,6 +609,13 @@ mod tests {
 
         // Direction without limit has 0 delay
         assert_eq!(shared.delay(1001, false, 1000, 0.0), 0.0);
+
+        // Raising the limit drops the backlog scheduled at the old rate.
+        assert!(shared.delay(1001, true, 10_000, 0.0) > 10.0);
+        let mut faster = policy.clone();
+        faster.apps[0].limit_in = Some(1_000_000);
+        shared.set_policy(&faster);
+        assert!(shared.delay(1001, true, 1000, 0.0) < 0.01);
     }
 
     #[test]

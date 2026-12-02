@@ -3,6 +3,7 @@
 
 mod adapters;
 mod conns;
+pub(crate) mod update_acl;
 mod divert;
 mod etw;
 mod icons;
@@ -68,8 +69,8 @@ impl WindowsBackend {
     pub fn new(options: BackendOptions) -> Self {
         let elevated = unsafe { IsUserAnAdmin().as_bool() };
         let config_dir = crate::config_dir();
-        let etw = elevated.then(etw::EtwMonitor::start);
         let enforcing = elevated && !options.passive;
+        let etw = elevated.then(|| etw::EtwMonitor::start(enforcing));
         let wfp = Arc::new(Mutex::new(enforcing.then(wfp::WfpBlocker::open)));
         let limiter = Arc::new(Mutex::new(None));
         let lease = Arc::new(Lease { state: Mutex::new((Instant::now(), false)), stop: AtomicBool::new(false) });
@@ -314,13 +315,19 @@ impl NetBackend for WindowsBackend {
         // registered; the WFP filters live in a dynamic session and are already gone.
         let sc = |arg: &str| std::process::Command::new("sc").args([arg, "WinDivert"]).output().map_err(|e| format!("couldn't run sc: {e}"));
         let q = sc("query")?;
+        if q.status.code() == Some(1060) {
+            return Ok(Vec::new());
+        }
         if !q.status.success() {
-            return Ok(Vec::new()); // 1060: service not installed
+            return Err(format!("sc query WinDivert: {}", String::from_utf8_lossy(&q.stdout).trim()));
         }
         if !self.elevated {
             return Err("removing the WinDivert driver service needs administrator rights".into());
         }
-        let _ = sc("stop")?;
+        let stopped = sc("stop")?;
+        if !stopped.status.success() && stopped.status.code() != Some(1062) { // ERROR_SERVICE_NOT_ACTIVE
+            return Err(format!("sc stop WinDivert: {}", String::from_utf8_lossy(&stopped.stdout).trim()));
+        }
         let d = sc("delete")?;
         if !d.status.success() {
             return Err(format!("sc delete WinDivert: {}", String::from_utf8_lossy(&d.stdout).trim()));

@@ -31,7 +31,7 @@ pub enum State {
 
 enum Msg {
     Latest(Option<String>),
-    Staged(String, Result<Vec<(PathBuf, PathBuf)>, String>),
+    Staged(String, Result<Vec<Staged>, String>),
     Installed(Result<(), String>),
 }
 
@@ -39,8 +39,8 @@ pub struct Updater {
     pub state: State,
     /// Set once the new version is running: the window should close.
     pub restart: bool,
-    /// (new file, file it replaces), the CLI before the app.
-    staged: Vec<(PathBuf, PathBuf)>,
+    /// Verified artifacts, the CLI before the app.
+    staged: Vec<Staged>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     next_check: Instant,
@@ -139,33 +139,56 @@ fn with_suffix(p: &Path, s: &str) -> PathBuf {
     o.into()
 }
 
-/// Downloads the app and CLI binaries of `version` next to the running ones as `<name>.new`, after
-/// checking every signature; nothing is written unless all of them are good.
-fn stage(version: &str) -> Result<Vec<(PathBuf, PathBuf)>, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let dir = exe.parent().ok_or("no install directory")?;
-    let cli = dir.join(format!("netwarden-cli{}", std::env::consts::EXE_SUFFIX));
-    let mut files = vec![];
-    if cli.exists() {
-        files.push(("netwarden-cli", cli));
+struct Staged {
+    new: PathBuf,
+    target: PathBuf,
+    asset: String,
+    sig: Vec<u8>,
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) { let _ = std::fs::remove_file(&self.new); }
+}
+
+fn trusted_path(path: &Path) -> Result<(), String> {
+    for (depth, part) in path.ancestors().enumerate() {
+        #[cfg(unix)]
+        let safe = {
+            use std::os::unix::fs::MetadataExt;
+            let m = std::fs::symlink_metadata(part).map_err(|e| e.to_string())?;
+            (m.is_dir() || m.is_file()) && m.uid() == 0 && m.mode() & 0o022 == 0
+        };
+        #[cfg(windows)]
+        let safe = netplatform::protected_update_path(part, depth > 1);
+        let _ = depth;
+        if !safe { return Err(format!("untrusted update location: {}", part.display())); }
     }
+    Ok(())
+}
+
+fn stage(version: &str) -> Result<Vec<Staged>, String> {
+    use std::io::Write;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    trusted_path(&exe)?;
+    let cli = exe.with_file_name(format!("netwarden-cli{}", std::env::consts::EXE_SUFFIX));
+    let mut files = vec![];
+    if cli.exists() { trusted_path(&cli)?; files.push(("netwarden-cli", cli)); }
     files.push(("netwarden", exe));
-    let mut downloaded = vec![];
+    let mut staged = vec![];
     for (name, target) in files {
         let asset = asset(name);
         let url = format!("https://github.com/{REPO}/releases/download/v{version}/{asset}");
         let (bytes, sig) = (fetch(&url)?, fetch(&format!("{url}.sig"))?);
         verified(&signed_message(&asset, version, &bytes), &sig, &PUBKEY)?;
-        downloaded.push((bytes, target));
-    }
-    let mut staged = vec![];
-    for (bytes, target) in downloaded {
-        let new = with_suffix(&target, ".new");
-        std::fs::write(&new, bytes).map_err(|e| format!("can't write {}: {e}", new.display()))?;
+        let new = with_suffix(&target, &format!(".{}.new", std::process::id()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
         #[cfg(unix)]
-        std::fs::set_permissions(&new, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .map_err(|e| e.to_string())?;
-        staged.push((new, target));
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o755);
+        let mut f = options.open(&new).map_err(|e| format!("{}: {e}", new.display()))?;
+        staged.push(Staged { new, target, asset, sig });
+        trusted_path(&staged.last().unwrap().new)?;
+        f.write_all(&bytes).map_err(|e| e.to_string())?;
     }
     Ok(staged)
 }
@@ -175,8 +198,8 @@ fn stage(version: &str) -> Result<Vec<(PathBuf, PathBuf)>, String> {
 fn swap(new: &Path, target: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
-        let old = with_suffix(target, ".old");
-        let _ = std::fs::remove_file(&old);
+        let old = with_suffix(target, &format!(".{}.old", std::process::id()));
+        if old.exists() { return Err(std::io::ErrorKind::AlreadyExists.into()); }
         std::fs::rename(target, &old)?;
         if let Err(e) = std::fs::rename(new, target) {
             let _ = std::fs::rename(&old, target);
@@ -190,26 +213,35 @@ fn swap(new: &Path, target: &Path) -> std::io::Result<()> {
 
 /// Swaps the staged files in and starts the new app; it waits for this process to let go of the
 /// enforcer lock (see `NETWARDEN_RELAUNCHED` in lib.rs).
-fn apply(staged: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+fn apply(staged: &[Staged], version: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    for (new, target) in staged {
-        swap(new, target).map_err(|e| format!("can't replace {}: {e}", target.display()))?;
+    for f in staged {
+        trusted_path(&f.target)?;
+        trusted_path(&f.new)?;
+        let bytes = std::fs::read(&f.new).map_err(|e| e.to_string())?;
+        verified(&signed_message(&f.asset, version, &bytes), &f.sig, &PUBKEY)?;
+    }
+    for f in staged {
+        swap(&f.new, &f.target).map_err(|e| format!("can't replace {}: {e}", f.target.display()))?;
     }
     cmd(&exe)
         .args(std::env::args_os().skip(1))
         .env("NETWARDEN_RELAUNCHED", "1")
+        .env("NETWARDEN_UPDATE_PARENT", std::process::id().to_string())
         .spawn()
         .map_err(|e| format!("updated, but couldn't restart: {e}"))?;
     Ok(())
 }
 
-/// Removes what the last update left behind (Windows can't delete a running exe).
+/// Only the relaunched process knows which install's old executables it inherited.
+#[cfg(windows)]
 fn clean() {
+    let Some(pid) = std::env::var("NETWARDEN_UPDATE_PARENT").ok().and_then(|v| v.parse::<u32>().ok()) else { return };
     if let Ok(exe) = std::env::current_exe() {
-        let cli = exe.with_file_name(format!("netwarden-cli{}", std::env::consts::EXE_SUFFIX));
+        let cli = exe.with_file_name("netwarden-cli.exe");
         for p in [exe, cli] {
-            let _ = std::fs::remove_file(with_suffix(&p, ".old"));
-            let _ = std::fs::remove_file(with_suffix(&p, ".new"));
+            let old = with_suffix(&p, &format!(".{pid}.old"));
+            if trusted_path(&old).is_ok() { let _ = std::fs::remove_file(old); }
         }
     }
 }
@@ -297,6 +329,7 @@ fn open_release_page(beta: bool) {
 
 impl Updater {
     pub fn new(beta: bool) -> Self {
+        #[cfg(windows)]
         clean();
         let (tx, rx) = channel();
         Updater {
@@ -374,7 +407,7 @@ impl Updater {
 
     pub fn install(&mut self) {
         match self.state {
-            State::Ready(_) => match apply(&self.staged) {
+            State::Ready(ref v) => match apply(&self.staged, v) {
                 Ok(()) => self.restart = true,
                 Err(e) => self.state = State::Failed(e),
             },
@@ -401,6 +434,7 @@ impl Updater {
     }
 
     pub fn dismiss(&mut self) {
+        self.staged.clear();
         self.state = State::Idle;
     }
 }
@@ -441,6 +475,19 @@ mod tests {
         ] {
             assert!(verified(&other, &*sig, &*kp.pk).is_err());
         }
+    }
+
+    #[test]
+    fn staged_cleanup_leaves_other_downloads_alone() {
+        let dir = std::env::temp_dir().join(format!("nw-owned-stage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (new, other) = (dir.join("ours"), dir.join("theirs"));
+        std::fs::write(&new, []).unwrap();
+        std::fs::write(&other, []).unwrap();
+        assert!(trusted_path(&new).is_err());
+        drop(Staged { new: new.clone(), target: dir.join("app"), asset: String::new(), sig: vec![] });
+        assert!(!new.exists() && other.exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

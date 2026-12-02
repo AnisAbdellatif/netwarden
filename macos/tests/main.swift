@@ -16,6 +16,9 @@ let bk = Rules.shared.buckets(for: "/usr/bin/curl")
 assert(bk.down.take(1000) > 0 && bk.up.take(1_000_000) == 0)
 Rules.shared.update("")
 assert(bk.down.take(1_000_000) == 0, "removed limit frees running flows")
+Rules.shared.update("0\t0\t500\t0\t/usr/bin/curl\n")
+assert(Rules.shared.buckets(for: "/usr/bin/curl").down === bk.down, "a live flow's buckets are shared")
+assert(bk.down.take(1000) > 0, "a new limit reaches running flows")
 
 // pace: waiting flows follow rate changes within one 0.25 s step.
 func paced(_ n: Int, newRate: Double) -> TimeInterval {

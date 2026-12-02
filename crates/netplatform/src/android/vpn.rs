@@ -92,6 +92,7 @@ pub fn start(
         Ok(rt) => rt,
         Err(e) => {
             log::warn!("failed to build tokio runtime: {e}");
+            unsafe { libc::close(fd) };
             return Err(format!("failed to build tokio runtime: {e}"));
         }
     };
@@ -275,8 +276,9 @@ async fn handle_tcp(
                             shared.add_bytes(uid, false, n as u64, dst.ip());
                             shared.add_flow_bytes(flow_id, false, n as u64);
                             let delay = shared.delay(uid, false, n, now_secs());
-                            if delay > 0.0 {
-                                tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                            if !pace(delay, shared, uid, &mut up_shutdown, &mut up_policy).await {
+                                let _ = up_done_tx.send(true);
+                                break;
                             }
                             if remote_write.write_all(&buf[..n]).await.is_err() {
                                 let _ = up_done_tx.send(true);
@@ -325,16 +327,17 @@ async fn handle_tcp(
                 read_res = remote_read.read(&mut buf[..chunk]) => {
                     match read_res {
                         Ok(0) => {
+                            // Half-close: the app may still be uploading.
                             let _ = client_write.shutdown().await;
-                            let _ = down_done_tx.send(true);
                             break;
                         }
                         Ok(n) => {
                             shared.add_bytes(uid, true, n as u64, dst.ip());
                             shared.add_flow_bytes(flow_id, true, n as u64);
                             let delay = shared.delay(uid, true, n, now_secs());
-                            if delay > 0.0 {
-                                tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                            if !pace(delay, shared, uid, &mut down_shutdown, &mut down_policy).await {
+                                let _ = down_done_tx.send(true);
+                                break;
                             }
                             if client_write.write_all(&buf[..n]).await.is_err() {
                                 let _ = down_done_tx.send(true);
@@ -441,8 +444,9 @@ async fn handle_udp(
                             shared.add_bytes(uid, false, n as u64, dst.ip());
                             shared.add_flow_bytes(flow_id, false, n as u64);
                             let delay = shared.delay(uid, false, n, now_secs());
-                            if delay > 0.0 {
-                                tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                            if !pace(delay, shared, uid, &mut up_shutdown, &mut up_policy).await {
+                                let _ = up_done_tx.send(true);
+                                break;
                             }
                             if up_remote.send(&buf[..n]).await.is_err() {
                                 let _ = up_done_tx.send(true);
@@ -500,8 +504,9 @@ async fn handle_udp(
                             shared.add_bytes(uid, true, n as u64, dst.ip());
                             shared.add_flow_bytes(flow_id, true, n as u64);
                             let delay = shared.delay(uid, true, n, now_secs());
-                            if delay > 0.0 {
-                                tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+                            if !pace(delay, shared, uid, &mut down_shutdown, &mut down_policy).await {
+                                let _ = down_done_tx.send(true);
+                                break;
                             }
                             if client_write.write_all(&buf[..n]).await.is_err() {
                                 let _ = down_done_tx.send(true);
@@ -563,11 +568,31 @@ async fn handle_udp(
     shared.close_flow(flow_id);
 }
 
+/// Waits out a pacing delay, cut short by shutdown or a policy change (the limit may be gone).
+/// False when the flow must end instead: shutting down, or the app was denied meanwhile.
+async fn pace(
+    delay: f64,
+    shared: &Shared,
+    uid: u32,
+    shutdown: &mut watch::Receiver<bool>,
+    policy: &mut watch::Receiver<u64>,
+) -> bool {
+    if delay > 0.0 {
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs_f64(delay)) => {}
+            _ = shutdown.changed() => {}
+            _ = policy.changed() => {}
+        }
+    }
+    !*shutdown.borrow() && !shared.is_denied(uid)
+}
+
 async fn read_tls_prefix(
     client: &mut (impl AsyncRead + Unpin),
     prefix: &mut Vec<u8>,
 ) -> std::io::Result<()> {
-    let mut buffer = [0; 4096];
+    // A whole TLS record: a ClientHello with large key shares runs past a few KiB.
+    let mut buffer = vec![0; 5 + 16384];
     let mut end = 5;
     loop {
         let n = client.read(&mut buffer[..end - prefix.len()]).await?;
@@ -688,7 +713,8 @@ async fn resolve_dns(
     shared.queries.fetch_add(1, Ordering::Relaxed);
     if let Some(q) = dns::parse_query(query) {
         shared.record_host(uid, &q.name);
-        if shared.domain_blocked(None, &q.name) {
+        // Per-app rules apply too when the query's owner is known (else the key matches none).
+        if shared.domain_blocked(Some(&shared.app_key_for_uid(uid)), &q.name) {
             shared.blocked_queries.fetch_add(1, Ordering::Relaxed);
             let reply = dns::blocked_reply(query);
             account_dns(shared, uid, dst, true, reply.len() + framing).await;

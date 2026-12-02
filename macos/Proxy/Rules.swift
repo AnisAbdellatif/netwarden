@@ -13,7 +13,9 @@ final class Rules {
     static let shared = Rules()
     private let lock = NSLock()
     private var rules: [String: AppRule] = [:]
-    private var buckets: [String: (down: TokenBucket, up: TokenBucket)] = [:]
+    /// Held weakly: a pair lives while some flow relays with it, then its entry is pruned.
+    private struct Pair { weak var down: TokenBucket?; weak var up: TokenBucket? }
+    private var buckets: [String: Pair] = [:]
 
     /// Lines of "deny_in\tdeny_out\tlimit_in\tlimit_out\tkey" (key = lowercased executable
     /// path), from `policy_text` in crates/netplatform/src/macos/mod.rs. Empty = no rules.
@@ -29,8 +31,8 @@ final class Rules {
         rules = new
         // Flows already being relayed keep their bucket; a removed limit makes it unlimited.
         for (key, b) in buckets {
-            b.down.setRate(new[key]?.limitIn ?? 0)
-            b.up.setRate(new[key]?.limitOut ?? 0)
+            b.down?.setRate(new[key]?.limitIn ?? 0)
+            b.up?.setRate(new[key]?.limitOut ?? 0)
         }
     }
 
@@ -45,20 +47,22 @@ final class Rules {
     /// The app's shared download and upload buckets: all its flows draw from the same limit.
     func buckets(for key: String) -> (down: TokenBucket, up: TokenBucket) {
         lock.lock(); defer { lock.unlock() }
-        if let b = buckets[key] { return b }
+        if let p = buckets[key], let down = p.down, let up = p.up { return (down, up) }
         let b = (down: TokenBucket(), up: TokenBucket())
         b.down.setRate(rules[key]?.limitIn ?? 0)
         b.up.setRate(rules[key]?.limitOut ?? 0)
-        buckets[key] = b
+        buckets = buckets.filter { $0.value.down != nil }
+        buckets[key] = Pair(down: b.down, up: b.up)
         return b
     }
 
     /// Same key as `app_key` on the Rust side: the lowercased executable path.
     static func key(_ token: Data?) -> String? {
         guard let token, token.count == MemoryLayout<audit_token_t>.size else { return nil }
-        let pid = pid_t(bitPattern: token.withUnsafeBytes { $0.load(as: audit_token_t.self) }.val.5)
+        var t = token.withUnsafeBytes { $0.loadUnaligned(as: audit_token_t.self) }
         var buf = [CChar](repeating: 0, count: 4096) // PROC_PIDPATHINFO_MAXSIZE
-        guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { return nil }
+        // By audit token, not pid: fails rather than naming another process if the pid was reused.
+        guard proc_pidpath_audittoken(&t, &buf, UInt32(buf.count)) > 0 else { return nil }
         return String(cString: buf).lowercased()
     }
 }
