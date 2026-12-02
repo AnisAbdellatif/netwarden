@@ -44,7 +44,7 @@ impl Drop for Env {
 #[test]
 fn add_list_and_policy() {
     let e = Env::new("add");
-    let id = e.json(&["rules", "add", "limit", "/usr/bin/Curl", "down", "500KB/s"])["id"].as_u64().unwrap();
+    let id = e.json(&["rules", "add", "limit", "/usr/bin/curl", "down", "500KB/s"])["id"].as_u64().unwrap();
     e.ok(&["rules", "add", "limit", "/usr/bin/curl", "up", "10Mbit"]);
     e.ok(&["rules", "add", "block", "/opt/app", "out"]);
     e.ok(&["rules", "add", "allow", "/opt/other", "in"]);
@@ -120,6 +120,10 @@ fn errors_exit_1() {
     assert_eq!(e.cmd(&["rules", "enable", "99"]).0, 1);
     assert_eq!(e.cmd(&["priority", "mode", "manual"]).0, 1);
     assert_eq!(e.cmd(&["rules", "add", "limit", "/bin/a", "sideways", "1KB"]).0, 2);
+    for bad in ["inf", "NaN", "-1", "1e300"] {
+        assert_eq!(e.cmd(&["monitor", "--interval", bad]).0, 2, "{bad}");
+        assert_eq!(e.cmd(&["run", "--duration", bad]).0, 2, "{bad}");
+    }
 
     // A failed rm changes nothing.
     let id = e.json(&["rules", "add", "block", "/bin/a", "out"])["id"].to_string();
