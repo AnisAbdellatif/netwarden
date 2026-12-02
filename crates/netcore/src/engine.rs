@@ -560,22 +560,74 @@ impl Engine {
 }
 
 /// Exclusive claim on enforcing rules, held for the life of the process (the OS drops it on exit).
-pub struct EnforcerLock(#[allow(dead_code)] std::fs::File);
+pub struct EnforcerLock(#[allow(dead_code)] LockHandle);
+#[cfg(windows)]
+type LockHandle = std::os::windows::io::OwnedHandle;
+#[cfg(target_os = "macos")]
+type LockHandle = std::net::UdpSocket;
+#[cfg(not(any(windows, target_os = "macos")))]
+type LockHandle = std::fs::File;
+
+const BUSY: &str = "NetWarden is already enforcing rules (the app or another netwarden run)";
 
 impl EnforcerLock {
-    pub fn acquire(dir: &std::path::Path) -> Result<EnforcerLock, String> {
-        crate::fsuser::as_user(dir, || std::fs::create_dir_all(dir)).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let path = dir.join("enforcer.lock");
-        let file = crate::fsuser::as_user(dir, || {
-            std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&path)
-        })
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-        match file.try_lock() {
-            Ok(()) => Ok(EnforcerLock(file)),
-            Err(std::fs::TryLockError::WouldBlock) => {
-                Err("NetWarden is already enforcing rules (the app or another netwarden run)".into())
+    pub fn acquire(_dir: &std::path::Path) -> Result<Self, String> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::FromRawHandle;
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn CreateMutexW(attrs: *const std::ffi::c_void, owner: i32, name: *const u16) -> *mut std::ffi::c_void;
+                fn GetLastError() -> u32;
             }
-            Err(std::fs::TryLockError::Error(e)) => Err(format!("{}: {e}", path.display())),
+            // Exclusivity is the named object's lifetime, not thread ownership of the mutex.
+            let name: Vec<_> = "Global\\NetWarden-Enforcer\0".encode_utf16().collect();
+            let raw = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+            let code = unsafe { GetLastError() };
+            // Access denied: an elevated process (or another user) made it, so it exists.
+            if raw.is_null() && code == 5 { return Err(BUSY.into()); }
+            if raw.is_null() { return Err(std::io::Error::from_raw_os_error(code as i32).to_string()); }
+            let handle = unsafe { LockHandle::from_raw_handle(raw) };
+            if code == 183 { return Err(BUSY.into()); } // ERROR_ALREADY_EXISTS
+            Ok(Self(handle))
+        }
+        #[cfg(target_os = "macos")]
+        {
+            // The extension's controllers are unprivileged users; use a kernel-owned name
+            // that cannot be unlinked by one user while another holds it. No data is exchanged.
+            LockHandle::bind((std::net::Ipv4Addr::LOCALHOST, 47839)).map(Self).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AddrInUse { format!("{BUSY} or port 47839 is occupied") } else { e.to_string() }
+            })
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            use std::fs::{OpenOptions, TryLockError};
+            let lock = |file: std::fs::File, path: &std::path::Path| match file.try_lock() {
+                Ok(()) => Ok(Self(file)),
+                Err(TryLockError::WouldBlock) => Err(BUSY.to_string()),
+                Err(TryLockError::Error(e)) => Err(format!("{}: {e}", path.display())),
+            };
+            // System-wide like the nft table and ifb devices. Only root creates it in /run, so no
+            // one else can unlink it while it's held. A non-root process can't enforce: it only
+            // checks it (any error = nobody to ask) and then claims its config folder as before.
+            #[cfg(target_os = "linux")]
+            {
+                let path = std::path::Path::new("/run/netwarden-enforcer.lock");
+                let root = crate::fsuser::is_root();
+                let file = OpenOptions::new().read(true).write(root).create(root).truncate(false).open(path);
+                match file {
+                    Ok(f) if root => return lock(f, path),
+                    Ok(f) => drop(lock(f, path)?),
+                    Err(e) if root => return Err(format!("{}: {e}", path.display())),
+                    Err(_) => {}
+                }
+            }
+            let dir = _dir;
+            crate::fsuser::as_user(dir, || std::fs::create_dir_all(dir)).map_err(|e| format!("{}: {e}", dir.display()))?;
+            let path = dir.join("enforcer.lock");
+            let file = crate::fsuser::as_user(dir, || OpenOptions::new().create(true).write(true).truncate(false).open(&path))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            lock(file, &path)
         }
     }
 }
@@ -695,8 +747,10 @@ mod tests {
     #[test]
     fn enforcer_lock_is_exclusive() {
         let dir = temp("lock");
+        #[cfg(target_os = "linux")]
+        if !crate::fsuser::is_root() { return; }
         let first = EnforcerLock::acquire(&dir).unwrap();
-        assert!(EnforcerLock::acquire(&dir).is_err());
+        assert!(EnforcerLock::acquire(&dir.join("other")).is_err());
         drop(first);
         assert!(EnforcerLock::acquire(&dir).is_ok());
         let _ = std::fs::remove_dir_all(&dir);

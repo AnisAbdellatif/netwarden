@@ -81,29 +81,84 @@ pub fn create_backend(options: BackendOptions) -> Box<dyn NetBackend> {
 }
 
 /// Files NetWarden keeps in its config folder.
-const CONFIG_FILES: [&str; 6] = [
-    "rules.json",
-    "totals.json",
-    "views.json",
-    "window-size.json",
-    "ui.json",
-    "enforcer.lock",
+const CONFIG_FILES: &[&str] = &[
+    "rules.json", "totals.json", "daily.json", "views.json", "window-size.json", "ui.json",
 ];
 
 /// Removes the OS-level components (see [`NetBackend::uninstall`]) and, unless `keep_data`, the
-/// known files of `config_dir`. Returns what it removed.
+/// known files of `config_dir`. Refuses while another process enforces rules. Returns what it removed.
 pub fn uninstall(config_dir: &std::path::Path, keep_data: bool) -> Result<Vec<String>, String> {
+    let lock = netcore::engine::EnforcerLock::acquire(config_dir)?;
+    uninstall_locked(config_dir, keep_data, &lock)
+}
+
+/// [`uninstall`] for a process that already holds the claim (the app, after shutting its
+/// backend down).
+pub fn uninstall_locked(config_dir: &std::path::Path, keep_data: bool, _lock: &netcore::engine::EnforcerLock) -> Result<Vec<String>, String> {
     let mut removed = create_backend(BackendOptions { passive: true }).uninstall()?;
     if !keep_data {
-        // Known files only: --config-dir may point at a folder that holds other things.
-        for f in CONFIG_FILES {
-            if std::fs::remove_file(config_dir.join(f)).is_ok() {
-                removed.push(f.to_string());
-            }
-        }
-        let _ = std::fs::remove_dir(config_dir); // only when empty
+        remove_config(config_dir, &mut removed)?;
     }
     Ok(removed)
+}
+
+/// A known file, its temp copies (`<name>[.<pid>.<n>].tmp`), the copies set aside (`.bad`,
+/// `.import`) and the rules' edit lock. Not `enforcer.lock`: never unlink a lock someone may hold.
+fn owned(name: &str) -> bool {
+    name == "rules.json.lock"
+        || CONFIG_FILES.iter().any(|f| match name.strip_prefix(f) {
+            Some("" | ".bad" | ".import") => true,
+            Some(rest) => rest.starts_with('.') && rest.ends_with(".tmp"),
+            None => false,
+        })
+}
+
+fn remove_config(dir: &std::path::Path, removed: &mut Vec<String>) -> Result<(), String> {
+    use std::io::ErrorKind::{DirectoryNotEmpty, NotFound};
+    let fail = |p: &std::path::Path, e: std::io::Error| format!("{}: {e}", p.display());
+    // Known files only: --config-dir may point at a folder that holds other things.
+    let mut names: Vec<String> = match std::fs::read_dir(dir) {
+        Ok(entries) => entries.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| owned(n)).collect(),
+        Err(e) if e.kind() == NotFound => return Ok(()),
+        Err(e) => return Err(fail(dir, e)),
+    };
+    names.sort();
+    for name in names {
+        let path = dir.join(&name);
+        match std::fs::remove_file(&path) {
+            Ok(()) => removed.push(name),
+            Err(e) if e.kind() == NotFound => {}
+            Err(e) => return Err(fail(&path, e)),
+        }
+    }
+    match std::fs::remove_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if matches!(e.kind(), NotFound | DirectoryNotEmpty) => Ok(()),
+        Err(e) => Err(fail(dir, e)),
+    }
+}
+
+#[test]
+fn uninstall_removes_only_owned_data_and_reports_failures() {
+    let dir = std::env::temp_dir().join(format!("nw-uninstall-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ours = ["daily.json", "daily.json.tmp", "rules.json.42.7.tmp", "totals.json.bad", "rules.json.import", "rules.json.lock"];
+    for f in ours.iter().chain(&["other.tmp", "enforcer.lock", "rules.jsonx", "ui.json.bak"]) {
+        std::fs::write(dir.join(f), "").unwrap();
+    }
+    let mut removed = vec![];
+    remove_config(&dir, &mut removed).unwrap();
+    let mut expected = ours.to_vec();
+    expected.sort();
+    assert_eq!(removed, expected);
+    for f in ["other.tmp", "enforcer.lock", "rules.jsonx", "ui.json.bak"] {
+        assert!(dir.join(f).exists(), "{f}");
+    }
+    std::fs::create_dir(dir.join("rules.json")).unwrap();
+    assert!(remove_config(&dir, &mut removed).unwrap_err().contains("rules.json"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    // A folder that was never made is nothing to remove.
+    remove_config(&dir, &mut removed).unwrap();
 }
 
 /// The system's interface font file, so the window looks native (Segoe UI on Windows).
