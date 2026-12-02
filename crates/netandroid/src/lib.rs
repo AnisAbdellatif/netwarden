@@ -280,7 +280,9 @@ impl NetCore {
                 limit_down: engine.rules.effective_limit(&a.key, netcore::Dir::In),
                 limit_up: engine.rules.effective_limit(&a.key, netcore::Dir::Out),
                 cond_rules: conditions.rules.iter().filter(|r| r.key == a.key).count() as u32,
-                cond_blocking: engine.overlay.get(&a.key).is_some_and(|p| p.deny_out),
+                // The overlay's blocks apply only with the blocker on (merge_overlay).
+                cond_blocking: engine.rules.blocker_on
+                    && engine.overlay.get(&a.key).is_some_and(|p| p.deny_out),
             })
             .collect();
 
@@ -412,10 +414,7 @@ impl NetCore {
         let mut engine = self.lock();
         if blocked {
             engine.set_fw(&key, netcore::Dir::Both, Some(netcore::FwAction::Deny));
-            if !engine.rules.blocker_on {
-                engine.rules.blocker_on = true;
-                engine.rules_changed();
-            }
+            ensure_blocker_on(&mut engine);
         } else {
             engine.set_fw(&key, netcore::Dir::Both, None);
         }
@@ -521,6 +520,14 @@ impl NetCore {
     }
 }
 
+/// Blocks (manual or conditional) only apply with the blocker on; adding one turns it on.
+pub(crate) fn ensure_blocker_on(engine: &mut netcore::Engine) {
+    if !engine.rules.blocker_on {
+        engine.rules.blocker_on = true;
+        engine.rules_changed();
+    }
+}
+
 #[cfg(target_os = "android")]
 fn vpn_running() -> bool {
     netplatform::vpn_running()
@@ -551,7 +558,8 @@ fn format_si_bytes(bytes: f64, bits: bool) -> String {
     };
     let mut scaled = val;
     let mut idx = 0;
-    while scaled.abs() >= 1000.0 && idx + 1 < labels.len() {
+    // 999.5 and up would print as "1000" of this unit.
+    while scaled.abs() >= 999.5 && idx + 1 < labels.len() {
         scaled /= 1000.0;
         idx += 1;
     }
@@ -597,8 +605,12 @@ pub fn parse_rate(text: String) -> Option<u32> {
 mod tests {
     use super::*;
 
+    /// BITS and SI are process-wide: tests that set them take turns.
+    static UNITS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn test_facade() {
+        let _units = UNITS.lock().unwrap_or_else(|e| e.into_inner());
         let temp_dir = std::env::temp_dir().join(format!("nw-test-facade-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp_dir);
         let backend = Box::new(netcore::NullBackend {
@@ -680,6 +692,7 @@ mod tests {
 
     #[test]
     fn test_units_si_and_bits() {
+        let _units = UNITS.lock().unwrap_or_else(|e| e.into_inner());
         set_units_si(false);
         set_units_bits(false);
         assert_eq!(format_bytes(1024.0), "1 KB");
@@ -688,6 +701,8 @@ mod tests {
         set_units_si(true);
         assert_eq!(format_bytes(1000.0), "1 KB");
         assert_eq!(format_bytes(1_500_000.0), "1.50 MB");
+        assert_eq!(format_bytes(999_600.0), "1.00 MB");
+        assert_eq!(format_bytes(999_400.0), "999 KB");
         assert_eq!(format_rate(0.0), "0 B/s");
 
         set_units_bits(true);
