@@ -90,7 +90,7 @@ pub fn run() -> eframe::Result<()> {
     eframe::run_native(
         "NetWarden",
         options,
-        Box::new(move |cc| Ok(Box::new(ui::NetWardenApp::new(cc, backend, screenshot, lock_notice.clone())))),
+        Box::new(move |cc| Ok(Box::new(ui::Desktop::new(cc, backend, screenshot, lock_notice, lock.and_then(Result::ok))))),
     )
 }
 
