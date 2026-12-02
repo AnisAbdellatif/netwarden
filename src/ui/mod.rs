@@ -526,8 +526,8 @@ impl NetWardenApp {
                     ui.horizontal(|ui| {
                         if ui.button("Uninstall").clicked() {
                             let (tx, rx) = std::sync::mpsc::channel();
-                            if self.claim.is_some() { self.engine.shutdown(); }
-                            self.stopped = true;
+                            // Only an enforcing instance has to stop; a watch-only one stays usable if this fails.
+                            if self.claim.is_some() { self.engine.shutdown(); self.stopped = true; }
                             let claim = self.claim.clone();
                             let dir = dir.clone();
                             std::thread::spawn(move || {
@@ -565,8 +565,12 @@ impl NetWardenApp {
                 }
                 Uninstall::Done(Err(e)) => {
                     ui.label(format!("Couldn't uninstall: {e}"));
-                    if ui.button("Close NetWarden").clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
-                    next = Some(Uninstall::Done(Err(e)));
+                    if self.stopped {
+                        if ui.button("Close NetWarden").clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+                        next = Some(Uninstall::Done(Err(e)));
+                    } else if !ui.button("OK").clicked() {
+                        next = Some(Uninstall::Done(Err(e)));
+                    }
                 }
             }
         });

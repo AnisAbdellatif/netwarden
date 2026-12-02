@@ -112,7 +112,7 @@ pub fn remove_leftovers() -> Vec<String> {
         }
         let hit = HOOK.iter().zip(IFB).filter(|(hook, ifb)| {
             run("tc", &["filter", "show", "dev", &dev, hook, "pref", PRIO], None).is_ok_and(|s|
-                s.contains("matchall handle 0x1") && s.contains(&format!("Redirect to device {ifb})")))
+                s.contains("matchall") && s.contains("handle 0x1") && s.contains(&format!("Redirect to device {ifb})")))
                 && del_filter(&dev, hook)
         }).count();
         if hit > 0 {
