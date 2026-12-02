@@ -145,7 +145,7 @@ mod tests {
         assert_ne!(messy, json);
         b.import_config(messy).unwrap();
         assert_eq!(b.domain_rules()[0].pattern, "ads.example.org");
-        b.remove_domain_rule("ads.example.org".into(), Some("com.app".into())).unwrap();
+        b.remove_domain_rule("ads.example.org".into(), Some("Com.App".into())).unwrap();
         assert!(b.domain_rules().is_empty());
         let _ = std::fs::remove_dir_all(dir_a);
         let _ = std::fs::remove_dir_all(dir_b);
