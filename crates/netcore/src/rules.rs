@@ -264,17 +264,14 @@ impl RuleSet {
         }
     }
 
-    /// Writes to `<path>.tmp` then renames, so a reader (the GUI, `run`) never sees half a file.
+    /// Writes atomically, so a reader (the GUI, `run`) never sees half a file.
     pub fn save(&self, path: &std::path::Path) -> Result<(), String> {
         let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
         let dir = path.parent().unwrap_or(std::path::Path::new("."));
         let text = serde_json::to_string_pretty(self).map_err(|e| err(&e))?;
-        let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".tmp");
         crate::fsuser::as_user(dir, || {
             std::fs::create_dir_all(dir)?;
-            std::fs::write(&tmp, text)?;
-            std::fs::rename(&tmp, path)
+            crate::fsuser::write_atomic(path, text.as_bytes())
         })
         .map_err(|e| err(&e))
     }
@@ -544,7 +541,7 @@ mod tests {
         rs.set_limit("/bin/a", "a", Dir::In, 1000);
         rs.set_fw("/bin/a", "a", Dir::Out, Some(FwAction::Deny));
         rs.save(&path).unwrap();
-        assert!(!dir.join("rules.json.tmp").exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temp file left");
         let back = RuleSet::load(&path).unwrap();
         assert_eq!(back.policy(), rs.policy());
         assert!(back.blocker_on);
