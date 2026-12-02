@@ -92,6 +92,7 @@ pub fn start(
         Ok(rt) => rt,
         Err(e) => {
             log::warn!("failed to build tokio runtime: {e}");
+            unsafe { libc::close(fd) };
             return Err(format!("failed to build tokio runtime: {e}"));
         }
     };
