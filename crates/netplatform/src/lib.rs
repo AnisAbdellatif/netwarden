@@ -9,6 +9,8 @@ mod linux;
 mod macos;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use windows::update_acl::protected as protected_update_path;
 #[cfg(target_os = "android")]
 pub use android::{
     dns_counters, domain_blocked, flow_bytes, host_for_flow, recent_hosts, set_domain_policy,

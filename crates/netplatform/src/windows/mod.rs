@@ -3,6 +3,7 @@
 
 mod adapters;
 mod conns;
+pub(crate) mod update_acl;
 mod divert;
 mod etw;
 mod icons;
