@@ -30,11 +30,20 @@ pub struct EtwMonitor {
 }
 
 impl EtwMonitor {
-    pub fn start() -> Self {
+    /// `enforcer`: this process holds the enforcer lock, so a session under the shared name can
+    /// only be a crashed run's leftover (which would block ours) and is stopped. Every other
+    /// process (watch-only, the CLI's monitor) uses its own name and never stops anyone's.
+    pub fn start(enforcer: bool) -> Self {
         let counters: Counters = Arc::default();
         let c2 = counters.clone();
-        // A session left over from a crash would block ours.
-        let _ = stop_trace_by_name(SESSION_NAME);
+        let session = if enforcer {
+            let _ = stop_trace_by_name(SESSION_NAME);
+            SESSION_NAME.to_string()
+        } else {
+            // shortcut: a crashed watcher's session lingers until reboot; enumerate sessions
+            // (QueryAllTracesW) to clean those if it shows up in practice.
+            format!("{SESSION_NAME}-{}", std::process::id())
+        };
         let provider = Provider::by_guid(KERNEL_NETWORK)
             .any(KEYWORDS)
             .add_callback(move |record: &EventRecord, locator: &SchemaLocator| {
@@ -73,7 +82,7 @@ impl EtwMonitor {
                 }
             })
             .build();
-        match UserTrace::new().named(SESSION_NAME.to_string()).enable(provider).start_and_process() {
+        match UserTrace::new().named(session).enable(provider).start_and_process() {
             Ok(trace) => EtwMonitor { counters, trace: Some(trace), error: None },
             Err(e) => EtwMonitor { counters, trace: None, error: Some(format!("{e:?}")) },
         }

@@ -68,8 +68,8 @@ impl WindowsBackend {
     pub fn new(options: BackendOptions) -> Self {
         let elevated = unsafe { IsUserAnAdmin().as_bool() };
         let config_dir = crate::config_dir();
-        let etw = elevated.then(etw::EtwMonitor::start);
         let enforcing = elevated && !options.passive;
+        let etw = elevated.then(|| etw::EtwMonitor::start(enforcing));
         let wfp = Arc::new(Mutex::new(enforcing.then(wfp::WfpBlocker::open)));
         let limiter = Arc::new(Mutex::new(None));
         let lease = Arc::new(Lease { state: Mutex::new((Instant::now(), false)), stop: AtomicBool::new(false) });
