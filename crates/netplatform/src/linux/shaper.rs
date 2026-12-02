@@ -41,20 +41,23 @@ impl Shaper {
             self.limits.clear();
             self.ready = true;
         }
-        let lines = line_devices();
+        let lines = line_devices()?;
         let gone: Vec<String> = self.lines.keys().filter(|d| !lines.contains(d)).cloned().collect();
         for dev in gone {
-            unredirect(&dev, self.lines.remove(&dev).unwrap_or(false));
+            unredirect(&dev, &HOOK, self.lines.remove(&dev).unwrap_or(false));
         }
         for dev in lines {
             if !self.lines.contains_key(&dev) {
                 let added = run("tc", &["qdisc", "add", "dev", &dev, "clsact"], None).is_ok();
-                self.lines.insert(dev.clone(), added);
-                for (hook, ifb) in HOOK.iter().zip(IFB) {
-                    #[rustfmt::skip]
-                    run("tc", &["filter", "replace", "dev", &dev, hook, "prio", PRIO, "handle", "1", "matchall",
-                        "action", "connmark", "pipe", "action", "mirred", "egress", "redirect", "dev", ifb], None)?;
+                for (i, (hook, ifb)) in HOOK.iter().zip(IFB).enumerate() {
+                    // replace: a filter a crashed run left at our prio is taken over, not an error.
+                    if let Err(e) = run("tc", &["filter", "replace", "dev", &dev, hook, "prio", PRIO, "handle", "1", "matchall",
+                        "action", "connmark", "pipe", "action", "mirred", "egress", "redirect", "dev", ifb], None) {
+                        unredirect(&dev, &HOOK[..i], added);
+                        return Err(e);
+                    }
                 }
+                self.lines.insert(dev, added);
             }
         }
         for (&class, &(down, up)) in limits {
@@ -82,7 +85,7 @@ impl Shaper {
 
     pub fn stop(&mut self) {
         for (dev, added) in std::mem::take(&mut self.lines) {
-            unredirect(&dev, added);
+            unredirect(&dev, &HOOK, added);
         }
         if std::mem::take(&mut self.ready) {
             for dev in IFB {
@@ -107,7 +110,11 @@ pub fn remove_leftovers() -> Vec<String> {
         if IFB.contains(&dev.as_str()) {
             continue;
         }
-        let hit = HOOK.iter().filter(|hook| run("tc", &["filter", "del", "dev", &dev, hook, "prio", PRIO], None).is_ok()).count();
+        let hit = HOOK.iter().zip(IFB).filter(|(hook, ifb)| {
+            run("tc", &["filter", "show", "dev", &dev, hook, "pref", PRIO], None).is_ok_and(|s|
+                s.contains("matchall handle 0x1") && s.contains(&format!("Redirect to device {ifb})")))
+                && del_filter(&dev, hook)
+        }).count();
         if hit > 0 {
             found.push(format!("traffic-control filters on {dev}"));
         }
@@ -120,13 +127,14 @@ pub fn remove_leftovers() -> Vec<String> {
     found
 }
 
-fn unredirect(dev: &str, remove_clsact: bool) {
-    if remove_clsact {
+fn del_filter(dev: &str, hook: &str) -> bool {
+    run("tc", &["filter", "del", "dev", dev, hook, "protocol", "all", "prio", PRIO, "handle", "1", "matchall"], None).is_ok()
+}
+
+fn unredirect(dev: &str, installed: &[&str], added: bool) {
+    for hook in installed { del_filter(dev, hook); }
+    if added && HOOK.iter().all(|hook| run("tc", &["filter", "show", "dev", dev, hook], None).is_ok_and(|s| s.trim().is_empty())) {
         let _ = run("tc", &["qdisc", "del", "dev", dev, "clsact"], None);
-    } else {
-        for hook in HOOK {
-            let _ = run("tc", &["filter", "del", "dev", dev, hook, "prio", PRIO], None);
-        }
     }
 }
 
@@ -155,15 +163,17 @@ fn del_class(ifb: &str, class: u16) {
 }
 
 /// Interfaces with a default route in any routing table (VPNs often use their own table).
-fn line_devices() -> Vec<String> {
-    let mut devs: Vec<String> = ["-4", "-6"]
-        .iter()
-        .filter_map(|fam| run("ip", &[fam, "-o", "route", "show", "table", "all"], None).ok())
-        .flat_map(|out| default_devs(&out))
-        .collect();
+/// Fails only when no family can be read, so one missing family (IPv6 off) doesn't stop limits,
+/// and a failed read doesn't take the redirects off every line.
+fn line_devices() -> Result<Vec<String>, String> {
+    let outs = ["-4", "-6"].map(|fam| run("ip", &[fam, "-o", "route", "show", "table", "all"], None));
+    if let [Err(e), Err(_)] = &outs {
+        return Err(e.clone());
+    }
+    let mut devs: Vec<String> = outs.iter().flatten().flat_map(|out| default_devs(out)).collect();
     devs.sort();
     devs.dedup();
-    devs
+    Ok(devs)
 }
 
 fn default_devs(routes: &str) -> Vec<String> {

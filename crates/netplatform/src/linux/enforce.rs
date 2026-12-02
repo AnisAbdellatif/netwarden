@@ -30,6 +30,8 @@ fn alive() -> String {
     format!("tcp timeout {s}s, udp timeout {s}s")
 }
 pub const FREE: u16 = 1;
+/// Packets of a connection whose owner can't be found that are asked about before it's FREE.
+const UNKNOWN_TRIES: u32 = 3;
 const FIRST: u16 = 2;
 pub const DENY: u16 = 0xffff;
 /// Queue 0 gets connections this computer opened, queue 1 connections from outside.
@@ -174,6 +176,8 @@ impl Enforcer {
             }
             d.deny = deny;
             let script = if self.installed {
+                // Wraps after 256 edits; harmless, as every packet of a connection renews its
+                // generation, so only one idle through all 256 could carry a stale verdict.
                 d.gen = d.gen.wrapping_add(1);
                 format!(
                     "flush set inet netwarden gen\nadd element inet netwarden gen {{ {:#x} }}\n",
@@ -437,6 +441,7 @@ fn serve(sock: nl::Socket, shared: Arc<Mutex<Decisions>>, stop: Arc<AtomicBool>)
     let diag = diag::open().ok();
     let mut owners = HashMap::new();
     let mut repeats: HashMap<(Proto, SocketAddr, SocketAddr), u32> = HashMap::new();
+    let mut unknown: HashMap<(Proto, SocketAddr, SocketAddr), u32> = HashMap::new();
     let mut buf = vec![0u8; 256 * 1024];
     while !stop.load(Ordering::SeqCst) {
         let Ok(msgs) = sock.recv(&mut buf) else {
@@ -481,11 +486,24 @@ fn serve(sock: nl::Socket, shared: Arc<Mutex<Decisions>>, stop: Arc<AtomicBool>)
                         }
                         _ => d.id(&k, Some(pid)),
                     },
-                    None => FREE,
+                    // Owner not found (socket closed, /proc read failed, diag error): leave the
+                    // mark unset so the next packets ask again, then give up (kernel sockets
+                    // such as WireGuard's have no process, and every ask scans /proc).
+                    None => {
+                        if unknown.len() > 4096 {
+                            unknown.clear();
+                        }
+                        let n = tuple.map(|t| {
+                            let n = unknown.entry(t).or_default();
+                            *n += 1;
+                            *n
+                        });
+                        if n.is_some_and(|n| n <= UNKNOWN_TRIES) { 0 } else { FREE }
+                    }
                 };
                 (d.gen, class)
             };
-            let mark = TAG | (gen as u32) << 16 | class as u32;
+            let mark = if class == 0 { 0 } else { TAG | (gen as u32) << 16 | class as u32 };
             // A denied new connection's conntrack entry dies with a dropped packet, mark and
             // all; repeating the packet lets the nftables rule reject it (fast failure, RST).
             // Should the mark not stick, stop repeating after a few rounds and just drop.
