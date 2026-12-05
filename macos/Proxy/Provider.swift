@@ -1,6 +1,6 @@
-// Transparent proxy for speed limits. Only apps with a speed limit (every app while a priority
-// rule is on) are relayed, from the moment a connection opens; connections opened before stay
-// direct. Flows are paced by their app's token buckets.
+// Transparent proxy for speed limits. Every app's flow is relayed through our own connection
+// from the moment it opens, so a limit set later also slows connections already open. Flows
+// are paced by their app's token buckets, unlimited unless the app has a limit.
 import Network
 import NetworkExtension
 import os.log
@@ -11,8 +11,10 @@ final class Provider: NETransparentProxyProvider {
     private var lastMessage = Date()
     private var watchdog: DispatchSourceTimer?
 
-    /// The app sends its rules every 5 s (`netcore::backend::HEARTBEAT`). When the messages stop for 30 s (`LEASE`: crash, force quit or hang) the rules are
-    /// dropped too; the next message brings them back.
+    /// The app sends its rules every 5 s (`netcore::backend::HEARTBEAT`) and an empty set on
+    /// quit. When the messages stop for 30 s (`LEASE`: crash, force quit or hang) the rules are
+    /// dropped too; the next message brings them back. Relaying goes on either way, so flows
+    /// opened while NetWarden is closed can still be limited once it runs again.
     private func startWatchdog() {
         lastMessage = Date()
         let t = DispatchSource.makeTimerSource(queue: .main)
@@ -62,7 +64,7 @@ final class Provider: NETransparentProxyProvider {
     private var relayed = 0
 
     override func handleNewFlow(_ flow: NEAppProxyFlow) -> Bool {
-        guard let key = Rules.key(flow.metaData.sourceAppAuditToken), !Self.passThrough(key), Rules.shared.shouldRelay(key) else { return false }
+        guard let key = Rules.key(flow.metaData.sourceAppAuditToken), !Self.passThrough(key) else { return false }
         let buckets = Rules.shared.buckets(for: key)
         relayed += 1
         if relayed % 200 == 1 { log.info("relayed \(self.relayed) flows, latest from \(key, privacy: .public)") }

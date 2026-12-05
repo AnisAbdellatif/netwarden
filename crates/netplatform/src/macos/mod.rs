@@ -84,9 +84,6 @@ fn extension_state(which: i32) -> (i32, String) {
 fn policy_text(policy: &Policy) -> String {
     let flag = |b: bool| if b { "1" } else { "0" };
     let mut out = String::new();
-    if policy.relay_all {
-        out.push_str("relay_all\n");
-    }
     for a in policy.apps.iter().filter(|a| a.deny_in || a.deny_out || a.limit_in.is_some() || a.limit_out.is_some()) {
         if a.key.contains('\n') { continue; }
         out += &format!("{}\t{}\t{}\t{}\t{}\n", flag(a.deny_in), flag(a.deny_out),
@@ -308,7 +305,7 @@ impl NetBackend for MacBackend {
             firewall: self.feature(1, p.apps.iter().any(|a| a.deny_in || a.deny_out)),
             limiter: self.feature(0, p.has_limits()),
             limiter_hint: Some(
-                "Blocking and speed limits use the NetWarden network extension and apply only while NetWarden is open. Blocking also cuts connections that were already open; a new speed limit slows only connections the app opens after it is set (with a priority rule on, open connections are covered too)."
+                "Blocking and speed limits use the NetWarden network extension and apply only while NetWarden is open. The extension relays every connection from boot, so they also cover connections opened before NetWarden started."
                     .into(),
             ),
         }
@@ -482,17 +479,14 @@ mod tests {
             deny_in: false,
             deny_out,
         };
-        let mut p = Policy {
+        let p = Policy {
             apps: vec![
                 app("/a b/x", true, None),
                 app("/y", false, Some(5000)),
                 app("/none", false, None),
             ],
-            relay_all: false,
         };
         assert_eq!(policy_text(&p), "0\t1\t0\t0\t/a b/x\n0\t0\t5000\t0\t/y\n");
-        p.relay_all = true;
-        assert!(policy_text(&p).starts_with("relay_all\n"));
     }
 
     #[test]

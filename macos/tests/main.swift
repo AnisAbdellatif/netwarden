@@ -21,14 +21,6 @@ assert(Rules.shared.buckets(for: "/usr/bin/curl").down === bk.down, "a live flow
 assert(bk.down.take(1000) > 0, "a new limit reaches running flows")
 
 // pace: waiting flows follow rate changes within one 0.25 s step.
-Rules.shared.update("1\t0\t0\t0\t/blocked\n0\t0\t500\t0\t/limited\n")
-assert(Rules.shared.shouldRelay("/limited"), "limited app is relayed")
-assert(!Rules.shared.shouldRelay("/blocked") && !Rules.shared.shouldRelay("/other"), "unlimited apps go direct")
-Rules.shared.update("relay_all\n")
-assert(Rules.shared.shouldRelay("/other"), "relay_all relays everything")
-Rules.shared.update("")
-assert(!Rules.shared.shouldRelay("/other"), "empty rules relay nothing")
-
 func paced(_ n: Int, newRate: Double) -> TimeInterval {
     let b = TokenBucket(), q = DispatchQueue(label: "t"), done = DispatchSemaphore(value: 0), start = Date()
     b.setRate(1000)

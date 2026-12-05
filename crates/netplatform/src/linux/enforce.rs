@@ -628,7 +628,8 @@ mod tests {
             deny_out: false,
         };
         let p = |r| Policy {
-            apps: vec![app("/a", Some(r)), app("/b", Some(9))], ..Default::default() };
+            apps: vec![app("/a", Some(r)), app("/b", Some(9))],
+        };
         // No blocking changed: no new generation (so no nft call), just the limits.
         let limits = e.set_policy(&p(500)).unwrap();
         assert_eq!(

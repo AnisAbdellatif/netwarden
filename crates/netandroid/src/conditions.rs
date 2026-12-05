@@ -285,7 +285,8 @@ impl NetCore {
             }
         }
         let overlay = Policy {
-            apps: apps.into_values().collect(), ..Default::default() };
+            apps: apps.into_values().collect(),
+        };
         if engine.overlay != overlay {
             engine.overlay = overlay;
             engine.apply_policy();

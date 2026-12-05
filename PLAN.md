@@ -94,3 +94,9 @@ Launching the app cut the internet, dropped Tailscale and hung the window (hang 
 - The proxy runs only while the app runs and the policy needs it (a limit or `relay_all`): on-demand is off, `Extension.syncProxy` starts/stops it from `setPolicy` and the heartbeat; quitting stops it. The content filter stays on from boot.
 - `MacBackend` samples `nettop` on a background thread (`latest`), and `networksetup`/`scutil` are warmed there, so slow subprocesses no longer freeze the window.
 - Status and README text describe what a speed limit covers (connections opened after it is set; all while a priority rule is on).
+
+## 2026-12-05: relay-all from boot restored
+
+The "proxy only while a limit needs it" change (fix/audit-macos task 2) and relaying only limited apps (fix/mac-coexist) were reverted: relaying every connection from boot is the point, so a new limit also slows connections already open. Kept: the filter save is skipped when unchanged, subprocess timeouts, nettop sampling off the UI thread, and the netcore audit fixes.
+
+Logs from the 15:48 outage contradict the earlier theory. The filter save only caused an "update configuration" and Tailscale stayed Running. Tailscale went down 90 s later because its own app sent a stop (`Received a stop command from Tailscale[785] with reason 1`) and restarted the tunnel 2 s after. Likely the Tailscale app's control traffic, relayed by us, stalled. Root cause still open: reproduce in the UTM VM with Tailscale and AdGuard (automatic proxy), with the proxy's relay logging on.

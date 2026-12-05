@@ -13,9 +13,6 @@ final class Rules {
     static let shared = Rules()
     private let lock = NSLock()
     private var rules: [String: AppRule] = [:]
-    /// Set while a priority rule is on: relay every flow so priority caps also reach open
-    /// connections. Off otherwise: relaying everything conflicts with other proxies and VPNs.
-    private var relayAll = false
     /// Held weakly: a pair lives while some flow relays with it, then its entry is pruned.
     private struct Pair { weak var down: TokenBucket?; weak var up: TokenBucket? }
     private var buckets: [String: Pair] = [:]
@@ -24,9 +21,7 @@ final class Rules {
     /// path), from `policy_text` in crates/netplatform/src/macos/mod.rs. Empty = no rules.
     func update(_ text: String) {
         var new: [String: AppRule] = [:]
-        var all = false
         for line in text.split(separator: "\n") {
-            if line == "relay_all" { all = true; continue }
             let f = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false)
             guard f.count == 5 else { continue }
             new[String(f[4])] = AppRule(denyIn: f[0] == "1", denyOut: f[1] == "1",
@@ -34,7 +29,6 @@ final class Rules {
         }
         lock.lock(); defer { lock.unlock() }
         rules = new
-        relayAll = all
         // Flows already being relayed keep their bucket; a removed limit makes it unlimited.
         for (key, b) in buckets {
             b.down?.setRate(new[key]?.limitIn ?? 0)
@@ -48,14 +42,6 @@ final class Rules {
         guard !empty, let key = Self.key(token) else { return nil }
         lock.lock(); defer { lock.unlock() }
         return rules[key].map { (key, $0) }
-    }
-
-    /// Whether a new flow of this app goes through the relay: only apps with a speed limit, unless relay-all is on.
-    func shouldRelay(_ key: String) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        if relayAll { return true }
-        guard let r = rules[key] else { return false }
-        return r.limitIn > 0 || r.limitOut > 0
     }
 
     /// The app's shared download and upload buckets: all its flows draw from the same limit.
