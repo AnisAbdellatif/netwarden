@@ -10,7 +10,7 @@ NetWarden lists every app with network connections and shows its download and up
 - **Blocker:** allow or deny an app's incoming or outgoing connections, using the Windows Filtering Platform (Windows), a network content filter (macOS) or nftables (Linux).
 - **Limiter:** per-app download and upload speed limits, using the WinDivert packet driver (Windows), a transparent proxy (macOS) or the kernel's traffic control (Linux).
 - **Traffic chart:** the last 2, 10 or 20 minutes, kept across restarts.
-- **Status page:** shows whether monitoring, blocking and limiting are available on this computer, and runs network checks every minute: loopback, internet, IPv6, DNS, a web request (catches captive portals and stalled traffic), the system proxy, DNS servers, other network extensions and VPNs, and on macOS the extension's relay health (connection loops, many failures, running out of sockets). A failing check shows in the status bar. `netwarden-cli doctor` runs the same checks.
+- **Status page:** shows whether monitoring, blocking and limiting are available on this computer, and runs network checks every minute: loopback, internet, IPv6, DNS, a web request (catches captive portals and stalled traffic), the system proxy, DNS servers, other network extensions and VPNs, and on macOS the extension's relay health (connection loops, many failures, running out of sockets). A failing check shows in the status bar. **Save report** writes the checks, the network setup, NetWarden's recent logs and crash reports to a text file to send to a developer; one is also saved when a check starts failing (at most every 10 minutes) and when NetWarden crashes. Reports go to the `reports` folder in the settings folder (newest 20 kept); they list your apps and the addresses they connect to, so read one before sharing it. `netwarden-cli doctor [--report]` does the same from a terminal.
 
 ## Requirements
 
@@ -60,7 +60,7 @@ netwarden-cli status
 netwarden-cli rules add limit /Applications/Safari.app/Contents/MacOS/Safari down 500KB
 netwarden-cli rules add block curl out
 netwarden-cli rules list
-netwarden-cli doctor         # network checks: internet, DNS, proxies, VPNs
+netwarden-cli doctor --report  # network checks; --report also saves a report to send
 netwarden-cli rules rm 3
 netwarden-cli run            # enforce headless until Ctrl-C (not while the app is open)
 ```

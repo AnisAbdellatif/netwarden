@@ -308,7 +308,11 @@ fn upgrade(_beta: bool) -> Result<(), String> {
 /// Opens the page in the user's browser, never in an elevated one: Windows through Explorer (the
 /// unelevated shell), Linux as the user who started NetWarden through pkexec/sudo.
 fn open_release_page(beta: bool) {
-    let url = format!("https://github.com/{REPO}/releases{}", if beta { "" } else { "/latest" });
+    open_external(&format!("https://github.com/{REPO}/releases{}", if beta { "" } else { "/latest" }));
+}
+
+/// Opens a URL or folder with the desktop's default app, as the user (see [`open_release_page`]).
+pub(super) fn open_external(url: &str) {
     #[cfg(target_os = "macos")]
     let _ = cmd("open").arg(url).spawn();
     #[cfg(windows)]

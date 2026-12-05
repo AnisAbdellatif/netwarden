@@ -5,7 +5,7 @@
 mod doctor;
 mod nettop;
 
-pub use doctor::system_checks;
+pub use doctor::{diagnostics, system_checks};
 
 /// Runs a command, giving up (and killing it) after `secs`: a stalled network must not freeze the caller.
 pub(crate) fn run_timeout(cmd: &mut std::process::Command, secs: u64) -> Option<std::process::Output> {

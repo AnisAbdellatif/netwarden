@@ -199,6 +199,61 @@ fn http() -> Check {
     }
 }
 
+/// Reports kept in `<config dir>/reports`; older ones are deleted.
+const KEEP_REPORTS: usize = 20;
+
+/// `2026-12-05T15-56-42Z`: UTC, sortable, safe in file names.
+pub fn utc_stamp(unix: u64) -> String {
+    // Days to civil date (Howard Hinnant's algorithm).
+    let (days, secs) = ((unix / 86400) as i64, unix % 86400);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}-{:02}-{:02}Z", secs / 3600, secs / 60 % 60, secs % 60)
+}
+
+pub fn now_stamp() -> String {
+    utc_stamp(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()))
+}
+
+/// A plain-text report to send to a developer: `header` lines, the checks, then raw sections
+/// (title, text) such as system settings and logs.
+pub fn report(header: &str, checks: &[Check], sections: &[(String, String)]) -> String {
+    let mut t = format!("NetWarden report {}\n{header}\n\n== Checks ==\n", now_stamp());
+    for c in checks {
+        t += &format!("{:<5} {}: {}\n", format!("{:?}", c.level).to_lowercase(), c.name, c.detail);
+    }
+    for (title, text) in sections {
+        t += &format!("\n== {title} ==\n{}\n", text.trim_end());
+    }
+    t
+}
+
+/// Writes `<config dir>/reports/<kind>-<stamp>.txt` and deletes all but the newest
+/// [`KEEP_REPORTS`]. Returns the file's path.
+pub fn save_report(config_dir: &std::path::Path, kind: &str, text: &str) -> std::io::Result<std::path::PathBuf> {
+    let dir = config_dir.join("reports");
+    crate::fsuser::as_user(config_dir, || {
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(format!("{kind}-{}.txt", now_stamp()));
+        std::fs::write(&path, text)?;
+        let mut old: Vec<_> = std::fs::read_dir(&dir)?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "txt")).collect();
+        // Sort by the stamp, after the kind prefix.
+        old.sort_by_key(|p| p.file_name().and_then(|n| n.to_str()).and_then(|n| n.split_once('-')).map(|(_, s)| s.to_string()));
+        let n = old.len().saturating_sub(KEEP_REPORTS);
+        for p in &old[..n] {
+            let _ = std::fs::remove_file(p);
+        }
+        Ok(path)
+    })
+}
+
 /// The worst level in a set of checks (Ok when empty).
 pub fn worst(checks: &[Check]) -> Level {
     checks.iter().map(|c| c.level).max().unwrap_or(Level::Ok)
@@ -211,6 +266,19 @@ mod tests {
     #[test]
     fn loopback_works() {
         assert_eq!(loopback().level, Level::Ok);
+    }
+
+    #[test]
+    fn stamps_and_reports() {
+        assert_eq!(utc_stamp(0), "1970-01-01T00-00-00Z");
+        assert_eq!(utc_stamp(1_796_484_677), "2026-12-05T15-31-17Z");
+        let dir = std::env::temp_dir().join(format!("nw-report-{}", std::process::id()));
+        let checks = [Check::new("DNS", Level::Fail, "no answer")];
+        let text = report("v1", &checks, &[("Logs".into(), "line\n".into())]);
+        assert!(text.contains("fail  DNS: no answer\n") && text.ends_with("== Logs ==\nline\n"), "{text}");
+        let p = save_report(&dir, "manual", &text).unwrap();
+        assert_eq!(std::fs::read_to_string(p).unwrap(), text);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -35,6 +35,23 @@ pub fn system_checks() -> Vec<netcore::doctor::Check> {
     Vec::new()
 }
 
+/// Raw sections (title, text) for a doctor report: the OS's network setup and NetWarden's own
+/// logs and crash reports where the OS keeps them. Blocking, up to about 20 s.
+pub fn diagnostics() -> Vec<(String, String)> {
+    #[cfg(target_os = "macos")]
+    return macos::diagnostics();
+    #[cfg(target_os = "linux")]
+    return [("DNS (/etc/resolv.conf)", "cat", &["/etc/resolv.conf"][..]), ("Routes (ip route)", "ip", &["route"]), ("Addresses (ip addr)", "ip", &["addr"])]
+        .into_iter()
+        .map(|(t, c, a)| {
+            let o = std::process::Command::new(c).args(a).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+            (t.to_string(), o.unwrap_or_else(|e| e.to_string()))
+        })
+        .collect();
+    #[allow(unreachable_code)]
+    Vec::new()
+}
+
 #[cfg(target_os = "linux")]
 fn linux_dns() -> Vec<netcore::doctor::Check> {
     use netcore::doctor::{Check, Level};

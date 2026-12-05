@@ -30,6 +30,56 @@ pub fn system_checks() -> Vec<Check> {
     v
 }
 
+/// Raw sections for a report: the network setup, the extension's recent log and crash reports.
+pub fn diagnostics() -> Vec<(String, String)> {
+    let mut v = Vec::new();
+    for (title, cmd, args) in [
+        ("macOS version", "/usr/bin/sw_vers", &[][..]),
+        ("System proxy (scutil --proxy)", "/usr/sbin/scutil", &["--proxy"][..]),
+        ("DNS (scutil --dns)", "/usr/sbin/scutil", &["--dns"]),
+        ("VPN services (scutil --nc list)", "/usr/sbin/scutil", &["--nc", "list"]),
+        ("System extensions", "/usr/bin/systemextensionsctl", &["list"]),
+        ("Routes (netstat -rn)", "/usr/sbin/netstat", &["-rn"]),
+    ] {
+        v.push((title.to_string(), out(cmd, args).unwrap_or_else(|| "(no answer)".into())));
+    }
+    let pred = format!("subsystem == \"{}\"", super::EXTENSION_ID);
+    let log = run_timeout(Command::new("/usr/bin/log").args(["show", "--last", "10m", "--info", "--style", "compact", "--predicate", &pred]), 20)
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_else(|| "(log show didn't answer)".into());
+    v.push(("Extension log, last 10 minutes (last 1000 lines)".into(), tail(&log, 1000)));
+    v.push(("Crash reports".into(), crash_reports()));
+    v
+}
+
+fn tail(t: &str, n: usize) -> String {
+    let lines: Vec<&str> = t.lines().collect();
+    lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+/// NetWarden's and its extension's crash reports from the last week: names, and the newest in full.
+fn crash_reports() -> String {
+    let mut dirs = vec![std::path::PathBuf::from("/Library/Logs/DiagnosticReports")];
+    if let Some(h) = std::env::var_os("HOME") {
+        dirs.push(std::path::Path::new(&h).join("Library/Logs/DiagnosticReports"));
+    }
+    let week = std::time::SystemTime::now() - std::time::Duration::from_secs(7 * 86400);
+    let mut found: Vec<(std::time::SystemTime, std::path::PathBuf)> = dirs
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flatten()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().to_lowercase().contains("netwarden"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .filter(|(t, _)| *t > week)
+        .collect();
+    found.sort();
+    let Some((_, newest)) = found.last() else { return "none in the last 7 days".into() };
+    let names: Vec<String> = found.iter().map(|(_, p)| p.display().to_string()).collect();
+    let body = std::fs::read_to_string(newest).map(|t| tail(&t, 400)).unwrap_or_default();
+    format!("{}\n\n-- newest: {} --\n{body}", names.join("\n"), newest.display())
+}
+
 fn value<'a>(t: &'a str, key: &str) -> Option<&'a str> {
     t.lines().find_map(|l| {
         l.trim()

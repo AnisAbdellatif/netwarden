@@ -7,6 +7,7 @@ use eframe::egui;
 use std::path::PathBuf;
 
 pub fn run() -> eframe::Result<()> {
+    crash_reports(netplatform::config_dir());
     let args: Vec<String> = std::env::args().collect();
     let screenshot = args
         .iter()
@@ -111,4 +112,22 @@ pub extern "C" fn netwarden_cli(shim: netplatform::MacShim, argc: i32, argv: *co
         .map(|i| unsafe { std::ffi::CStr::from_ptr(*argv.add(i)) }.to_string_lossy().into_owned())
         .collect();
     netcli::main(args)
+}
+
+/// Saves each panic, with a backtrace, as `<config dir>/reports/crash-<time>.txt` (beside the
+/// doctor's reports), then lets the default hook print it.
+fn crash_reports(dir: PathBuf) {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let text = format!(
+            "NetWarden {} on {} ({}) crashed in thread {thread}\n\n{info}\n\n{}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            std::backtrace::Backtrace::force_capture()
+        );
+        let _ = netcore::doctor::save_report(&dir, "crash", &text);
+        prev(info);
+    }));
 }

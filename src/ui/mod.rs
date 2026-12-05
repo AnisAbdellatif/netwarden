@@ -1042,7 +1042,8 @@ impl NetWardenApp {
         }
         self.apply_zoom(ctx);
         if self.screenshot.is_none() {
-            self.doctor.tick(ctx, false);
+            let engine = &self.engine;
+            self.doctor.tick(ctx, false, false, || doctor::snapshot(engine));
         }
         let mut actions = Vec::new();
 
