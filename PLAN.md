@@ -88,3 +88,9 @@ Same design, retried one change at a time with an automatic back-out:
 ## 2026-12-05: coexistence with AdGuard (automatic proxy) and Tailscale
 
 Launching the app cut the internet, dropped Tailscale and hung the window (hang report: main thread in `poll`; extension CPU report: path-evaluation storm). Fixes (untested against Tailscale; verify in the UTM VM): relay only apps with a limit (relay-all is opt-in via `NETWARDEN_RELAY_ALL=1`, `relay_all` line in the policy text); `startFilter` skips `saveToPreferences` when the filter is already configured (a save reloads all network extensions); `nettop`, `networksetup` and `scutil` calls time out (`run_timeout`) so a stalled network can't freeze the poller or the UI.
+
+## 2026-12-05: audit fixes
+- `relay_all` now comes from the policy (`Policy.relay_all`, set by the engine while the limiter is on and a priority rule is enabled), not from `NETWARDEN_RELAY_ALL`.
+- The proxy runs only while the app runs and the policy needs it (a limit or `relay_all`): on-demand is off, `Extension.syncProxy` starts/stops it from `setPolicy` and the heartbeat; quitting stops it. The content filter stays on from boot.
+- `MacBackend` samples `nettop` on a background thread (`latest`), and `networksetup`/`scutil` are warmed there, so slow subprocesses no longer freeze the window.
+- Status and README text describe what a speed limit covers (connections opened after it is set; all while a priority rule is on).

@@ -183,6 +183,8 @@ pub struct AppPolicy {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Policy {
     pub apps: Vec<AppPolicy>,
+    /// Relay every connection (macOS proxy), so priority caps also reach connections already open.
+    pub relay_all: bool,
 }
 
 impl Policy {
@@ -459,7 +461,7 @@ impl RuleSet {
             })
             .filter(|a| a.limit_in.is_some() || a.limit_out.is_some() || a.deny_in || a.deny_out)
             .collect();
-        Policy { apps }
+        Policy { apps, relay_all: false }
     }
 }
 
@@ -473,11 +475,11 @@ mod tests {
             key: "a".into(), path: "/a".into(), deny_in: true, deny_out: false,
             limit_in: Some(10), limit_out: Some(20),
         };
-        let base = Policy { apps: vec![app.clone()] };
+        let base = Policy { apps: vec![app.clone()], ..Default::default() };
         let overlay = Policy { apps: vec![
             AppPolicy { deny_in: false, deny_out: true, limit_in: Some(15), limit_out: Some(5), ..app.clone() },
             AppPolicy { key: "b".into(), path: "/b".into(), ..app },
-        ] };
+        ], ..Default::default() };
         let mut disabled = base.clone();
         merge_overlay(&mut disabled, &overlay, false, false);
         assert_eq!(disabled, base);

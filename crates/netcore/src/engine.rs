@@ -324,6 +324,7 @@ impl Engine {
         let mut policy = self.rules.policy();
         crate::rules::merge_overlay(&mut policy, &self.overlay, self.rules.blocker_on, self.rules.limiter_on);
         crate::priority::merge(&mut policy, &self.priority_caps, |k| self.path_name(k).0);
+        policy.relay_all = self.rules.limiter_on && self.rules.rules.iter().any(|r| r.enabled && r.is_priority());
         self.backend.apply_policy(&policy);
         self.status = self.backend.status();
     }
@@ -788,6 +789,32 @@ mod tests {
         assert!(EnforcerLock::acquire(&dir.join("other")).is_err());
         drop(first);
         assert!(EnforcerLock::acquire(&dir).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relay_all_follows_enabled_priority_rule() {
+        use std::sync::{Arc, Mutex};
+        struct Cap(Arc<Mutex<Policy>>, NullBackend);
+        impl NetBackend for Cap {
+            fn status(&self) -> crate::BackendStatus { self.1.status() }
+            fn poll(&mut self) -> crate::PollResult { Default::default() }
+            fn apply_policy(&mut self, p: &Policy) { *self.0.lock().unwrap() = p.clone(); }
+            fn request_elevation(&mut self) -> Result<(), String> { Ok(()) }
+            fn config_dir(&self) -> PathBuf { self.1.config_dir() }
+        }
+        let dir = temp("relay");
+        let seen = Arc::new(Mutex::new(Policy::default()));
+        let b = Cap(seen.clone(), NullBackend { reason: "test".into() });
+        let mut e = Engine::with_config_dir(Box::new(b), false, dir.clone());
+        e.set_priority("/a", Some(crate::rules::Priority::High));
+        assert!(seen.lock().unwrap().relay_all);
+        e.rules.limiter_on = false;
+        e.apply_policy();
+        assert!(!seen.lock().unwrap().relay_all);
+        e.rules.limiter_on = true;
+        e.set_priority("/a", None);
+        assert!(!seen.lock().unwrap().relay_all);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

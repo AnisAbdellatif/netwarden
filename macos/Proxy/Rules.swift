@@ -13,8 +13,8 @@ final class Rules {
     static let shared = Rules()
     private let lock = NSLock()
     private var rules: [String: AppRule] = [:]
-    /// Opt-in (NETWARDEN_RELAY_ALL=1 for the app): relay every flow, so a limit also reaches open
-    /// connections. Off by default: relaying everything conflicts with other proxies and VPNs.
+    /// Set while a priority rule is on: relay every flow so priority caps also reach open
+    /// connections. Off otherwise: relaying everything conflicts with other proxies and VPNs.
     private var relayAll = false
     /// Held weakly: a pair lives while some flow relays with it, then its entry is pruned.
     private struct Pair { weak var down: TokenBucket?; weak var up: TokenBucket? }

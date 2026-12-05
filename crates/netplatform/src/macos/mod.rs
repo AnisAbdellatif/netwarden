@@ -41,8 +41,8 @@ pub struct MacShim {
     /// message into `msg` and returns 0 off, 1 waiting (installing or for approval), 2 running,
     /// 3 failed.
     pub state: extern "C" fn(which: i32, msg: *mut c_char, len: usize) -> i32,
-    /// Drop the rules (on quit). The proxy and filter keep running so they still cover
-    /// connections opened while the app is closed; rules apply only while it runs.
+    /// Drop the rules and stop the proxy (on quit). The filter keeps running; rules apply only
+    /// while the app runs.
     pub stop: extern "C" fn(),
     /// The rules for the extension, in the format of [`policy_text`].
     pub set_policy: extern "C" fn(text: *const c_char),
@@ -84,7 +84,7 @@ fn extension_state(which: i32) -> (i32, String) {
 fn policy_text(policy: &Policy) -> String {
     let flag = |b: bool| if b { "1" } else { "0" };
     let mut out = String::new();
-    if std::env::var_os("NETWARDEN_RELAY_ALL").is_some_and(|v| v == "1") {
+    if policy.relay_all {
         out.push_str("relay_all\n");
     }
     for a in policy.apps.iter().filter(|a| a.deny_in || a.deny_out || a.limit_in.is_some() || a.limit_out.is_some()) {
@@ -126,6 +126,19 @@ pub struct MacBackend {
     // The one network extension and its policy are system-wide (no per-user NE config), so a
     // non-admin pushing rules would overwrite everyone's. Only admins may change the policy.
     admin: bool,
+    // Newest nettop sample, taken by a background thread so a slow nettop never blocks the UI.
+    latest: std::sync::Arc<std::sync::Mutex<Option<Result<nettop::Sample, String>>>>,
+    seen_first: bool,
+}
+
+static HOST: OnceLock<String> = OnceLock::new();
+
+fn computer_name() -> String {
+    run_timeout(std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]), 3)
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "This computer".into())
 }
 
 impl MacBackend {
@@ -134,7 +147,21 @@ impl MacBackend {
         if let (Some(shim), false, true) = (SHIM.get(), options.passive, admin) {
             (shim.activate)();
         }
+        let latest = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let weak = std::sync::Arc::downgrade(&latest);
+        std::thread::spawn(move || {
+            ports();
+            let _ = HOST.set(computer_name());
+            while let Some(latest) = weak.upgrade() {
+                let s = nettop::sample();
+                *latest.lock().unwrap() = Some(s);
+                drop(latest);
+                std::thread::sleep(netcore::engine::TICK);
+            }
+        });
         MacBackend {
+            latest,
+            seen_first: false,
             last_line: HashMap::new(),
             options,
             differ: Default::default(),
@@ -281,14 +308,24 @@ impl NetBackend for MacBackend {
             firewall: self.feature(1, p.apps.iter().any(|a| a.deny_in || a.deny_out)),
             limiter: self.feature(0, p.has_limits()),
             limiter_hint: Some(
-                "Blocking and speed limits use the NetWarden network extension and apply only while NetWarden is open. The extension keeps running in the background, so they also cover connections opened before NetWarden started."
+                "Blocking and speed limits use the NetWarden network extension and apply only while NetWarden is open. Blocking also cuts connections that were already open; a new speed limit slows only connections the app opens after it is set (with a priority rule on, open connections are covered too)."
                     .into(),
             ),
         }
     }
 
     fn poll(&mut self) -> PollResult {
-        let sample = match nettop::sample() {
+        let mut taken = self.latest.lock().unwrap().take();
+        if taken.is_none() && !self.seen_first {
+            for _ in 0..120 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                taken = self.latest.lock().unwrap().take();
+                if taken.is_some() { break; }
+            }
+        }
+        let Some(taken) = taken else { return PollResult::default() };
+        self.seen_first = true;
+        let sample = match taken {
             Ok(s) => {
                 self.monitor_error = None;
                 s
@@ -403,11 +440,7 @@ impl NetBackend for MacBackend {
     }
 
     fn host_name(&self) -> String {
-        run_timeout(std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]), 3)
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "This computer".into())
+        HOST.get().cloned().unwrap_or_else(|| "This computer".into())
     }
 
     fn app_icon(&mut self, path: &str) -> Option<AppIcon> {
@@ -449,14 +482,17 @@ mod tests {
             deny_in: false,
             deny_out,
         };
-        let p = Policy {
+        let mut p = Policy {
             apps: vec![
                 app("/a b/x", true, None),
                 app("/y", false, Some(5000)),
                 app("/none", false, None),
             ],
+            relay_all: false,
         };
         assert_eq!(policy_text(&p), "0\t1\t0\t0\t/a b/x\n0\t0\t5000\t0\t/y\n");
+        p.relay_all = true;
+        assert!(policy_text(&p).starts_with("relay_all\n"));
     }
 
     #[test]

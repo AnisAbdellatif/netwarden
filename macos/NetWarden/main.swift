@@ -1,7 +1,8 @@
-// App bundle entry point: installs the network extension and turns its proxy (speed limits)
-// and content filter (blocking) on at the Rust app's request. Both then stay on, from boot;
-// rules apply only while the app runs and sends them. The app then hands the main thread to
-// it (winit runs the NSApplication loop, which also drains the main queue these callbacks use).
+// App bundle entry point: installs the network extension and turns its content filter (blocking)
+// on at the Rust app's request; the filter then stays on, from boot. The proxy (speed limits)
+// runs only while the app runs and a limit or priority rule needs it. The app then hands the main
+// thread to it (winit runs the NSApplication loop, which also drains the main queue these
+// callbacks use).
 import AppKit
 import NetworkExtension
 import SystemExtensions
@@ -41,7 +42,11 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
         switch status {
         case .connected: return (2, "running")
         case .connecting, .reasserting: return (1, "starting the proxy")
-        default: return (3, "the proxy stopped (System Settings → Network → VPN & Filters)")
+        default:
+            if (status == .disconnected || status == .invalid) && !Extension.needsProxy(policy) {
+                return (2, "ready (starts when a speed limit or priority is set)")
+            }
+            return (3, "the proxy stopped (System Settings → Network → VPN & Filters)")
         }
     }
 
@@ -91,42 +96,53 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
 
     /// Called on the main queue. The extension reads the rules from the proxy's messages.
     func setPolicy(_ text: String) {
-        policy = text
+        lock.lock(); policy = text; lock.unlock()
+        syncProxy()
+    }
+
+    /// The proxy is needed while a rule limits speed (fields 3, 4) or `relay_all` is set.
+    private static func needsProxy(_ policy: String) -> Bool {
+        policy.split(separator: "\n").contains { line in
+            if line == "relay_all" { return true }
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false)
+            return f.count == 5 && ((Double(f[2]) ?? 0) > 0 || (Double(f[3]) ?? 0) > 0)
+        }
+    }
+
+    /// Starts or stops the proxy to match the policy, then sends it.
+    private func syncProxy() {
+        lock.lock(); let text = policy; lock.unlock()
+        guard let m = manager else { return }
+        let needed = Extension.needsProxy(text)
+        switch m.connection.status {
+        case .disconnected, .invalid: if needed { try? m.connection.startVPNTunnel() }
+        case .connected, .connecting, .reasserting: if !needed { m.connection.stopVPNTunnel() }
+        default: break
+        }
         send()
     }
 
     private func send() {
         guard let m = manager, m.connection.status == .connected else { return }
-        try? (m.connection as? NETunnelProviderSession)?.sendProviderMessage(Data(policy.utf8))
+        lock.lock(); let text = policy; lock.unlock()
+        try? (m.connection as? NETunnelProviderSession)?.sendProviderMessage(Data(text.utf8))
     }
 
-    /// Restarts the proxy when it stopped. The rules' heartbeat comes from the Rust engine
+    /// Starts, stops or restarts the proxy as the policy needs (restarts it after macOS replaced
+    /// the extension with a new build). The rules' heartbeat comes from the Rust engine
     /// (`NetBackend::heartbeat`, every 5 s through `set_policy`); when it stops (the engine
     /// crashed, hung or was killed) the extension drops the rules and keeps relaying without
     /// limits. See `Provider.startWatchdog`.
     private func startHeartbeat(_ m: NETransparentProxyManager) {
         heartbeat?.invalidate()
-        heartbeat = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
-            switch m.connection.status {
-            // Also restarts the proxy after macOS replaced the extension with a new build.
-            case .disconnected, .invalid: try? m.connection.startVPNTunnel()
-            default: break
-            }
-        }
+        heartbeat = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in self.syncProxy() }
     }
 
-    /// On quit: only the rules stop. The proxy and filter keep running (from boot, too), so
-    /// connections opened while NetWarden is closed stay under control once it runs again.
+    /// On quit: the rules and the proxy stop; the filter keeps running.
     func stop() {
         heartbeat?.invalidate()
-        policy = ""
-        guard let s = manager?.connection as? NETunnelProviderSession, s.status == .connected else { return }
-        stopping += 1
-        do {
-            try s.sendProviderMessage(Data("\n".utf8)) { _ in self.stopping -= 1 }
-        } catch {
-            stopping -= 1
-        }
+        lock.lock(); policy = ""; lock.unlock()
+        manager?.connection.stopVPNTunnel()
     }
 
     /// `NetWarden --disable-extension`: switches the proxy and filter off in the saved settings
@@ -233,16 +249,13 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
             if let error { return self.set(3, "couldn't read the proxy settings: \(error.localizedDescription)") }
             let m = managers?.first ?? NETransparentProxyManager()
             let start = {
-                do {
-                    try m.connection.startVPNTunnel()
-                    self.lock.lock(); self.manager = m; self.lock.unlock()
-                    self.set(2, "running")
-                    self.startHeartbeat(m)
-                } catch {
-                    self.set(3, "couldn't start the proxy: \(error.localizedDescription)")
-                }
+                self.lock.lock(); self.manager = m; self.lock.unlock()
+                self.set(2, "ready")
+                self.startHeartbeat(m)
+                self.syncProxy()
             }
-            if m.isEnabled, m.isOnDemandEnabled, m.protocolConfiguration != nil { return start() }
+            // Older installs also have the on-demand rule, which is saved off once below.
+            if m.isEnabled, !m.isOnDemandEnabled, m.protocolConfiguration != nil { return start() }
             // First run: macOS asks the person to allow the proxy configuration.
             let proto = NETunnelProviderProtocol()
             proto.providerBundleIdentifier = extensionID
@@ -250,9 +263,8 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
             m.protocolConfiguration = proto
             m.localizedDescription = "NetWarden"
             m.isEnabled = true
-            // Start at boot and keep running, so every connection is relayed from its start.
-            m.onDemandRules = [NEOnDemandRuleConnect()]
-            m.isOnDemandEnabled = true
+            m.onDemandRules = nil
+            m.isOnDemandEnabled = false
             m.saveToPreferences { error in
                 if let error {
                     // Fails with "IPC failed" while macOS is still swapping in a new extension build.

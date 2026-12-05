@@ -572,8 +572,7 @@ mod tests {
                 limit_out: None,
                 deny_in: false,
                 deny_out: true,
-            }],
-        };
+            }], ..Default::default() };
         shared.set_policy(&policy);
         assert!(shared.is_denied(1001));
 
@@ -600,8 +599,7 @@ mod tests {
                 limit_out: None,
                 deny_in: false,
                 deny_out: false,
-            }],
-        };
+            }], ..Default::default() };
         shared.set_policy(&policy);
 
         let d = shared.delay(1001, true, 1000, 0.0);
@@ -681,8 +679,7 @@ mod tests {
                 limit_out,
                 deny_in: false,
                 deny_out: false,
-            }],
-        };
+            }], ..Default::default() };
 
         // 10_000 B/s → 2500
         shared.set_policy(&make_policy(Some(10_000), None));
@@ -710,8 +707,7 @@ mod tests {
                 limit_out: None,
                 deny_in: false,
                 deny_out: false,
-            }],
-        };
+            }], ..Default::default() };
         shared.set_policy(&policy);
 
         let mut t = 0.0;
@@ -743,8 +739,7 @@ mod tests {
                 limit_out: None,
                 deny_in: false,
                 deny_out: false,
-            }],
-        });
+            }], ..Default::default() });
         let mut ready = vec![0.0f64; 30];
         let mut total = 0usize;
         loop {
