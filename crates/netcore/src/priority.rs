@@ -299,6 +299,7 @@ mod tests {
                 deny_in: false,
                 deny_out: true,
             }],
+            ..Default::default()
         };
         let caps: Caps = [(k("a"), (Some(500), Some(50))), (k("b"), (Some(7), None))].into();
         merge(&mut p, &caps, |key| key.to_uppercase());
