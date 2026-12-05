@@ -119,12 +119,12 @@ pub fn show(
     ctx: &egui::Context,
 ) {
     ui.add_space(4.0);
-    filter_row(app, ui);
+    filter_row(app, ui, actions);
     ui.add_space(6.0);
     table(app, ui, actions, ctx);
 }
 
-fn filter_row(app: &mut NetWardenApp, ui: &mut egui::Ui) {
+fn filter_row(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         // Keep the original filter strip height after removing the Rate and sort controls.
         ui.set_min_height(28.0);
@@ -150,26 +150,18 @@ fn filter_row(app: &mut NetWardenApp, ui: &mut egui::Ui) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             ui.add_space(6.0);
-            if ui
-                .add(egui::Label::new(RichText::new("⚙").size(19.0)).sense(Sense::click()))
-                .on_hover_text("Show totals and connection columns")
-                .clicked()
-            {
-                app.more_columns = !app.more_columns;
+            let icon = |ui: &mut egui::Ui, g: &str, tip: &str| {
+                ui.add(egui::Label::new(RichText::new(g).size(19.0)).sense(Sense::click()))
+                    .on_hover_text(tip)
+                    .clicked()
+            };
+            if icon(ui, "⚙", "Activity settings") {
+                let mut dialog = super::settings_dialog::SettingsDialog::new(app);
+                dialog.page = 6; // Client > Activity
+                app.settings_dialog = Some(dialog);
             }
-            if ui
-                .add(egui::Label::new(RichText::new("⟳").size(19.0)).sense(Sense::click()))
-                .on_hover_text("Reset sorting")
-                .clicked()
-            {
-                app.sort = SortCol::Status;
-                app.sort_desc = true;
-            }
-            if theme::mark(ui, theme::Mark::Collapse, theme::TEXT, 22.0)
-                .on_hover_text("Collapse all")
-                .clicked()
-            {
-                app.expanded.clear();
+            if icon(ui, "↩", "Reset all totals") {
+                actions.push(Action::ResetTotals(None));
             }
         });
     });
