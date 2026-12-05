@@ -12,6 +12,7 @@ mod lists;
 mod rules_view;
 pub(crate) mod settings;
 mod settings_dialog;
+mod about;
 mod doctor;
 mod status_view;
 mod theme;
@@ -185,6 +186,7 @@ pub struct NetWardenApp {
     new_rule: rules_view::NewRuleForm,
     notice: Option<String>,
     uninstall: Option<Uninstall>,
+    about: bool,
     screenshot: Option<Screenshot>,
     /// 2-second history buckets shown across the chart.
     chart_buckets: usize,
@@ -246,6 +248,7 @@ impl NetWardenApp {
             limit_editor: None,
             new_rule: Default::default(),
             uninstall: None,
+            about: false,
             notice: watch_only.map(|m| format!("{m}.\nThis window only watches; rule changes are disabled.")),
             screenshot: screenshot.map(|path| Screenshot {
                 path,
@@ -267,6 +270,7 @@ impl NetWardenApp {
             updater: update::Updater::new(ui_settings.beta),
             doctor: doctor::Doctor::default(),
         };
+        app.about = app.screenshot.is_some() && std::env::var_os("NETWARDEN_SHOT_ABOUT").is_some();
         // Dev aid: `NETWARDEN_SHOT_OPTIONS=<page>` with --screenshot captures the Options dialog on that page.
         if let Some(page) = app
             .screenshot
@@ -761,6 +765,11 @@ impl NetWardenApp {
                 });
             });
             ui.menu_button("Help", |ui| {
+                if ui.button("About NetWarden").clicked() {
+                    self.about = true;
+                    ui.close();
+                }
+                ui.separator();
                 ui.label("NetWarden — per-app network monitor, firewall and limiter.");
                 ui.label(
                     RichText::new("Speed limits use the free WinDivert driver.").color(theme::DIM),
@@ -1113,6 +1122,7 @@ impl NetWardenApp {
             }
         }
         self.uninstall_window(ctx);
+        about::show(self, ctx);
         if self.stopped { ctx.request_repaint(); return; }
         self.limit_editor_window(ctx);
         settings_dialog::show(self, ctx);
