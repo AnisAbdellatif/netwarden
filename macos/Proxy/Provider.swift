@@ -70,7 +70,7 @@ final class Provider: NETransparentProxyProvider {
         if relayed % 200 == 1 { log.info("relayed \(self.relayed) flows, latest from \(key, privacy: .public)") }
         if let tcp = flow as? NEAppProxyTCPFlow, let ep = tcp.remoteEndpoint as? NWHostEndpoint {
             if ep.hostname == "localhost" { return false } // loopback addresses are excluded in startProxy
-            TCPRelay(flow: tcp, to: ep, buckets: buckets).start()
+            TCPRelay(flow: tcp, to: ep, buckets: buckets, key: key).start()
             return true
         }
         if let udp = flow as? NEAppProxyUDPFlow {
@@ -134,9 +134,12 @@ private final class TCPRelay {
     private let queue = DispatchQueue(label: "tcp-relay")
     private var closed = false
     private var endedDirections = 0 // directions that ended cleanly; the relay closes when both have
+    private let label: String // app and destination, for the failure log
+    private let started = Date()
 
-    init(flow: NEAppProxyTCPFlow, to ep: NWHostEndpoint, buckets: (down: TokenBucket, up: TokenBucket)) {
+    init(flow: NEAppProxyTCPFlow, to ep: NWHostEndpoint, buckets: (down: TokenBucket, up: TokenBucket), key: String) {
         self.flow = flow
+        label = "\(key) -> \(ep.hostname):\(ep.port)"
         self.buckets = buckets
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true // the app's own Nagle setting isn't visible; don't add a delay on top
@@ -153,6 +156,8 @@ private final class TCPRelay {
         conn.stateUpdateHandler = { state in
             switch state {
             case .ready:
+                let t = Date().timeIntervalSince(self.started)
+                if t > 1 { log.info("slow connect \(t, format: .fixed(precision: 1)) s: \(self.label, privacy: .public)") }
                 self.flow.open(withLocalEndpoint: nil) { error in
                     if error != nil { return self.close(error) }
                     self.upload()
@@ -160,7 +165,9 @@ private final class TCPRelay {
                 }
             // Refused, unreachable or timed out: NWConnection waits for a network change to
             // retry, but the app should fail now, like its own socket would.
-            case .waiting(let e), .failed(let e): self.close(e)
+            case .waiting(let e), .failed(let e):
+                log.info("connect failed after \(Date().timeIntervalSince(self.started), format: .fixed(precision: 1)) s: \(self.label, privacy: .public): \(e.debugDescription, privacy: .public)")
+                self.close(e)
             case .cancelled: self.close()
             default: break
             }
@@ -211,6 +218,7 @@ private final class TCPRelay {
         queue.async {
             guard !self.closed else { return }
             self.closed = true
+            if let error { log.info("relay ended with error after \(Date().timeIntervalSince(self.started), format: .fixed(precision: 1)) s: \(self.label, privacy: .public): \(String(describing: error), privacy: .public)") }
             self.conn.stateUpdateHandler = nil // breaks the conn → handler → self cycle
             self.conn.cancel()
             let e = flowError(error)
