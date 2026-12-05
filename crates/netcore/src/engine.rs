@@ -45,6 +45,8 @@ pub struct AppStats {
     pub running: bool,
     last_active: Option<Instant>,
     name_checked: bool,
+    /// Local day of the last traffic, or of being seen running.
+    last_day: i32,
 }
 
 /// State shown for a connection that closed less than [`LINGER`] ago.
@@ -72,6 +74,7 @@ impl AppStats {
             running: false,
             last_active: None,
             name_checked: false,
+            last_day: 0,
         }
     }
 
@@ -104,6 +107,8 @@ struct SavedApp {
     total_out: u64,
     #[serde(default)]
     history: History,
+    #[serde(default)]
+    last_day: i32,
 }
 
 pub struct Engine {
@@ -239,15 +244,22 @@ impl Engine {
         self.rules_mtime = self.rules_file_mtime();
         match RuleSet::load(&self.rules_file()) {
             Ok(r) => self.rules = r,
-            Err(e) => self.last_error = Some(format!("Couldn't read saved rules: {e}")),
+            Err(e) => {
+                // Moved aside (only when readable, i.e. a parse error) so the next edit can't overwrite it.
+                let kept = if std::fs::read_to_string(self.rules_file()).is_ok() { self.keep_bad(&self.rules_file()) } else { String::new() };
+                self.last_error = Some(format!("Couldn't read saved rules: {e}{kept}"))
+            }
         }
         match std::fs::read_to_string(self.totals_file()).map(|t| serde_json::from_str::<SavedTotals>(&t)) {
             Ok(Ok(saved)) => {
+                let today = local_day(clock_seconds() as i64, self.utc_offset_secs);
                 for (k, s) in saved.apps {
                     let mut a = AppStats::new(k.clone(), s.name, s.path);
                     a.total_in = s.total_in;
                     a.total_out = s.total_out;
                     a.history = s.history;
+                    // Files from older versions count as seen today.
+                    a.last_day = if s.last_day == 0 { today } else { s.last_day };
                     self.apps.insert(k, a);
                 }
                 self.total_history = saved.history;
@@ -288,6 +300,9 @@ impl Engine {
                 Err(e) => self.last_error = Some(format!("Couldn't save rules: {e}")),
             }
         }
+        let today = local_day(clock_seconds() as i64, self.utc_offset_secs);
+        let rules = &self.rules;
+        self.apps.retain(|k, a| a.running || today - a.last_day <= RETENTION_DAYS || rules.rules.iter().any(|r| r.key() == *k));
         let saved = SavedTotals {
             apps: self
                 .apps
@@ -298,7 +313,7 @@ impl Engine {
                     let history = if a.history.is_empty() { History::default() } else { a.history.clone() };
                     (
                         k.clone(),
-                        SavedApp { name: a.name.clone(), path: a.path.clone(), total_in: a.total_in, total_out: a.total_out, history },
+                        SavedApp { name: a.name.clone(), path: a.path.clone(), total_in: a.total_in, total_out: a.total_out, history, last_day: a.last_day },
                     )
                 })
                 .collect(),
@@ -458,6 +473,9 @@ impl Engine {
             }
             all_in += din;
             all_out += dout;
+            if a.running || din + dout > 0 {
+                a.last_day = day;
+            }
             a.total_in += din;
             a.total_out += dout;
             a.session_in += din;
@@ -748,6 +766,49 @@ mod tests {
         let text = std::fs::read_to_string(dir.join("totals.json")).unwrap();
         assert!(serde_json::from_str::<SavedTotals>(&text).is_ok());
         assert!(!std::fs::read_dir(&dir).unwrap().any(|f| f.unwrap().path().extension().is_some_and(|x| x == "tmp")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn broken_rules_are_kept_aside() {
+        let dir = temp("badrules");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rules.json"), "{").unwrap();
+        let mut e = Engine::with_config_dir(Box::new(NullBackend { reason: "t".into() }), false, dir.clone());
+        assert!(e.last_error.as_deref().is_some_and(|m| m.contains("rules.json.bad")));
+        e.set_limit("/a", Dir::In, 1000);
+        assert_eq!(std::fs::read_to_string(dir.join("rules.json.bad")).unwrap(), "{");
+        assert_eq!(RuleSet::load(&dir.join("rules.json")).unwrap().rules.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_idle_apps_are_dropped() {
+        let dir = temp("idle");
+        std::fs::create_dir_all(&dir).unwrap();
+        let today = local_day(clock_seconds() as i64, 0);
+        let app = |d: Option<i32>| {
+            let day = d.map_or(String::new(), |d| format!(",\"last_day\":{d}"));
+            format!("{{\"name\":\"n\",\"path\":\"p\",\"total_in\":5,\"total_out\":0{day}}}")
+        };
+        let totals = format!(
+            "{{\"apps\":{{\"/old\":{},\"/fresh\":{},\"/ruled\":{},\"/legacy\":{}}}}}",
+            app(Some(today - 100)), app(Some(today - 1)), app(Some(today - 100)), app(None)
+        );
+        std::fs::write(dir.join("totals.json"), totals).unwrap();
+        let mut rs = RuleSet::default();
+        rs.set_limit("/ruled", "r", Dir::In, 1000);
+        rs.save(&dir.join("rules.json")).unwrap();
+        let check = |e: &Engine| {
+            for k in ["/fresh", "/ruled", "/legacy"] {
+                assert!(e.apps.contains_key(k), "{k}");
+            }
+            assert!(!e.apps.contains_key("/old"));
+        };
+        let mut e = Engine::with_config_dir(Box::new(NullBackend { reason: "t".into() }), false, dir.clone());
+        e.save();
+        check(&e);
+        check(&Engine::with_config_dir(Box::new(NullBackend { reason: "t".into() }), false, dir.clone()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
