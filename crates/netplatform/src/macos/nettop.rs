@@ -17,10 +17,11 @@ pub struct Sample {
 }
 
 pub fn sample() -> Result<Sample, String> {
-    let out = Command::new("/usr/bin/nettop")
-        .args(["-L", "1", "-x", "-n", "-J", "state,bytes_in,bytes_out"])
-        .output()
-        .map_err(|e| format!("couldn't run nettop: {e}"))?;
+    let out = super::run_timeout(
+        Command::new("/usr/bin/nettop").args(["-L", "1", "-x", "-n", "-J", "state,bytes_in,bytes_out"]),
+        5,
+    )
+    .ok_or("nettop didn't answer in 5 s")?;
     if !out.status.success() {
         return Err(format!(
             "nettop failed: {}",

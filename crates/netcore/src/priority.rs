@@ -125,10 +125,17 @@ impl Controller {
             CapacityMode::Delay => {
                 let congested = self.probe.get_or_insert_with(Probe::start).congested();
                 for d in 0..2 {
-                    let f = &mut self.found[d];
-                    if *f <= 0.0 {
-                        *f = self.peak[d];
+                    if self.found[d] <= 0.0 {
+                        self.found[d] = self.peak[d];
                     }
+                }
+                // Delay up while we use far less than the estimate: not our queue (VPN, route change).
+                if congested == Some(true) && (0..2).all(|d| total[d] < 0.5 * self.found[d]) {
+                    self.probe.as_ref().unwrap().rebase();
+                    return self.found;
+                }
+                for d in 0..2 {
+                    let f = &mut self.found[d];
                     *f = match congested {
                         // Multiplicative decrease from what actually got through.
                         Some(true) => (f.min(total[d]) * 0.85).max(4.0 * FLOOR),
@@ -184,6 +191,16 @@ impl Probe {
         Probe { samples }
     }
 
+    /// Forgets the old samples so the current route's delay becomes the base.
+    fn rebase(&self) {
+        self.samples.lock().unwrap().retain(|x| x.0.elapsed() < Duration::from_secs(3));
+    }
+
+    #[cfg(test)]
+    fn with_samples(v: Vec<(Instant, f64)>) -> Probe {
+        Probe { samples: Arc::new(Mutex::new(v.into())) }
+    }
+
     /// None when there are no recent answers.
     fn congested(&self) -> Option<bool> {
         let s = self.samples.lock().unwrap();
@@ -227,6 +244,27 @@ mod tests {
 
     fn k(s: &str) -> AppKey {
         s.to_string()
+    }
+
+    #[test]
+    fn delay_mode_rebases_on_route_change() {
+        let run = |total: f64| {
+            let mut c = Controller::default();
+            let s = PrioritySettings { mode: CapacityMode::Peak, down: 0, up: 0 };
+            c.capacity(&s, [1e6, 1e6], 1.0, true);
+            let now = Instant::now();
+            c.probe = Some(Probe::with_samples(vec![
+                (now.checked_sub(Duration::from_secs(60)).unwrap(), 0.020),
+                (now.checked_sub(Duration::from_secs(1)).unwrap(), 0.080),
+            ]));
+            let s = PrioritySettings { mode: CapacityMode::Delay, down: 0, up: 0 };
+            (c.capacity(&s, [total; 2], 1.0, true), c)
+        };
+        let (r, c) = run(1000.0);
+        assert!(r[0] > 0.9e6);
+        assert_eq!(c.probe.as_ref().unwrap().congested(), Some(false));
+        let (r, _) = run(0.9e6);
+        assert!(r[0] < 0.9e6);
     }
 
     #[test]

@@ -12,6 +12,7 @@ mod lists;
 mod rules_view;
 pub(crate) mod settings;
 mod settings_dialog;
+mod doctor;
 mod status_view;
 mod theme;
 mod update;
@@ -199,6 +200,7 @@ pub struct NetWardenApp {
     size_changed: Option<Instant>,
     views: extra_views::Views,
     updater: update::Updater,
+    doctor: doctor::Doctor,
 }
 
 impl NetWardenApp {
@@ -263,6 +265,7 @@ impl NetWardenApp {
             size_changed: None,
             views,
             updater: update::Updater::new(ui_settings.beta),
+            doctor: doctor::Doctor::default(),
         };
         // Dev aid: `NETWARDEN_SHOT_OPTIONS=<page>` with --screenshot captures the Options dialog on that page.
         if let Some(page) = app
@@ -945,6 +948,14 @@ impl NetWardenApp {
                         {
                             self.tab = Tab::Status;
                         }
+                    } else if let Some(c) = self.doctor.failure(self.engine.backend_checks()) {
+                        if ui
+                            .link(RichText::new(format!("• {}: problem — see Status", c.name)).size(13.0).color(theme::DENY))
+                            .on_hover_text(&c.detail)
+                            .clicked()
+                        {
+                            self.tab = Tab::Status;
+                        }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let label = if self.visibility == Visibility::All {
@@ -1030,6 +1041,10 @@ impl NetWardenApp {
             return;
         }
         self.apply_zoom(ctx);
+        if self.screenshot.is_none() {
+            let engine = &self.engine;
+            self.doctor.tick(ctx, false, false, || doctor::snapshot(engine));
+        }
         let mut actions = Vec::new();
 
         // Other systems keep their native title bar; see the viewport in lib.rs.

@@ -2,6 +2,7 @@
 //! [`backend::NetBackend`] trait that each operating system implements.
 
 pub mod backend;
+pub mod doctor;
 pub mod engine;
 pub mod fsuser;
 pub mod ledger;

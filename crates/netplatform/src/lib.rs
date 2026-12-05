@@ -24,6 +24,46 @@ pub use macos::{set_mac_shim, MacShim};
 use netcore::NetBackend;
 use std::path::PathBuf;
 
+/// The OS's network setup for the doctor (system proxy, DNS servers, other network extensions,
+/// VPNs): blocking, a few seconds at most. Pairs with [`netcore::doctor::network_checks`].
+pub fn system_checks() -> Vec<netcore::doctor::Check> {
+    #[cfg(target_os = "macos")]
+    return macos::system_checks();
+    #[cfg(target_os = "linux")]
+    return linux_dns();
+    #[allow(unreachable_code)]
+    Vec::new()
+}
+
+/// Raw sections (title, text) for a doctor report: the OS's network setup and NetWarden's own
+/// logs and crash reports where the OS keeps them. Blocking, up to about 20 s.
+pub fn diagnostics() -> Vec<(String, String)> {
+    #[cfg(target_os = "macos")]
+    return macos::diagnostics();
+    #[cfg(target_os = "linux")]
+    return [("DNS (/etc/resolv.conf)", "cat", &["/etc/resolv.conf"][..]), ("Routes (ip route)", "ip", &["route"]), ("Addresses (ip addr)", "ip", &["addr"])]
+        .into_iter()
+        .map(|(t, c, a)| {
+            let o = std::process::Command::new(c).args(a).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+            (t.to_string(), o.unwrap_or_else(|e| e.to_string()))
+        })
+        .collect();
+    #[allow(unreachable_code)]
+    Vec::new()
+}
+
+#[cfg(target_os = "linux")]
+fn linux_dns() -> Vec<netcore::doctor::Check> {
+    use netcore::doctor::{Check, Level};
+    let Ok(t) = std::fs::read_to_string("/etc/resolv.conf") else { return Vec::new() };
+    let servers: Vec<&str> = t.lines().filter_map(|l| l.trim().strip_prefix("nameserver")).map(str::trim).collect();
+    vec![if servers.is_empty() {
+        Check::new("DNS servers", Level::Warn, "none in /etc/resolv.conf")
+    } else {
+        Check::new("DNS servers", Level::Info, servers.join(", "))
+    }]
+}
+
 /// Where rules and settings live: `NETWARDEN_CONFIG_DIR` if set, else the per-OS location.
 pub fn config_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("NETWARDEN_CONFIG_DIR").filter(|d| !d.is_empty()) {

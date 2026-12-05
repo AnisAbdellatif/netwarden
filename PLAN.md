@@ -84,3 +84,23 @@ Same design, retried one change at a time with an automatic back-out:
 - QUIC (UDP) can only be delayed or dropped, not smoothly shaped.
 - Developer ID entitlement names and the release script are unverified until the first release run.
 - Extension process appears in nettop's list like any other app.
+
+## 2026-12-05: coexistence with AdGuard (automatic proxy) and Tailscale
+
+Launching the app cut the internet, dropped Tailscale and hung the window (hang report: main thread in `poll`; extension CPU report: path-evaluation storm). Fixes (untested against Tailscale; verify in the UTM VM): relay only apps with a limit (relay-all is opt-in via `NETWARDEN_RELAY_ALL=1`, `relay_all` line in the policy text); `startFilter` skips `saveToPreferences` when the filter is already configured (a save reloads all network extensions); `nettop`, `networksetup` and `scutil` calls time out (`run_timeout`) so a stalled network can't freeze the poller or the UI.
+
+## 2026-12-05: audit fixes
+- `relay_all` now comes from the policy (`Policy.relay_all`, set by the engine while the limiter is on and a priority rule is enabled), not from `NETWARDEN_RELAY_ALL`.
+- The proxy runs only while the app runs and the policy needs it (a limit or `relay_all`): on-demand is off, `Extension.syncProxy` starts/stops it from `setPolicy` and the heartbeat; quitting stops it. The content filter stays on from boot.
+- `MacBackend` samples `nettop` on a background thread (`latest`), and `networksetup`/`scutil` are warmed there, so slow subprocesses no longer freeze the window.
+- Status and README text describe what a speed limit covers (connections opened after it is set; all while a priority rule is on).
+
+## 2026-12-05: relay-all from boot restored
+
+The "proxy only while a limit needs it" change (fix/audit-macos task 2) and relaying only limited apps (fix/mac-coexist) were reverted: relaying every connection from boot is the point, so a new limit also slows connections already open. Kept: the filter save is skipped when unchanged, subprocess timeouts, nettop sampling off the UI thread, and the netcore audit fixes.
+
+Logs from the 15:48 outage contradict the earlier theory. The filter save only caused an "update configuration" and Tailscale stayed Running. Tailscale went down 90 s later because its own app sent a stop (`Received a stop command from Tailscale[785] with reason 1`) and restarted the tunnel 2 s after. Likely the Tailscale app's control traffic, relayed by us, stalled. Root cause still open: reproduce in the UTM VM with Tailscale and AdGuard (automatic proxy), with the proxy's relay logging on.
+
+## 2026-12-05: AdGuard automatic proxy caused a relay loop
+
+Relay logs from the AdGuard test (on 16:32:42–16:33:36): ~3,400 failed or slow relays, nearly all from `adguard_service`, 968 to one address; then ENOMEM (sockets exhausted) and ECONNREFUSED once AdGuard stopped. Network.framework applied AdGuard's PAC to the relay's NWConnection despite `preferNoProxies` (`[C2418 … prefer no proxy]` → `proxy:start_resolve` → `localhost:53601`), so relay → AdGuard proxy → AdGuard's outbound → relay → … looped. Fix: `TCPRelay` uses a plain non-blocking BSD socket (like `UDPRelay`), which no system proxy can redirect. Rejected: passing `adguard_service` through (other local proxies such as Proxyman, Charles or Surge would still loop). Verified 16:42 with AdGuard on (PAC active): no loop, sites load, only normal app-side closes logged.

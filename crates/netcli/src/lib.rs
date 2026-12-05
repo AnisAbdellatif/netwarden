@@ -51,6 +51,14 @@ enum Cmd {
     Policy,
     /// What the backend can do on this machine
     Status,
+    /// Check the network: loopback, internet, DNS, a web request, system proxy, other network
+    /// extensions and VPNs, and (macOS, while the app runs) the extension's relay health
+    Doctor {
+        /// Also save a report (checks, network setup, recent logs, crash reports) to send to a
+        /// developer, in <config dir>/reports
+        #[arg(long)]
+        report: bool,
+    },
     /// Apps with their current rates (polls twice, one second apart)
     Apps {
         /// Include apps without recent activity
@@ -283,6 +291,7 @@ impl Ctx {
             Cmd::Priority { cmd } => self.priority(cmd),
             Cmd::Policy => self.policy(),
             Cmd::Status => self.status(),
+            Cmd::Doctor { report } => self.doctor(report),
             Cmd::Apps { all } => self.apps(all),
             Cmd::Monitor { interval, count, app } => self.monitor(interval, count, app),
             Cmd::Run { duration } => self.run(duration),
@@ -450,6 +459,31 @@ impl Ctx {
             println!("{}", table(&rows));
         }
         Ok(())
+    }
+
+    fn doctor(&self, report: bool) -> Result<(), String> {
+        use netcore::doctor::{network_checks, worst, Level};
+        let mut checks = network_checks();
+        checks.extend(netplatform::system_checks());
+        let backend = create_backend(BackendOptions { passive: true });
+        checks.extend(backend.checks());
+        let saved = report
+            .then(|| {
+                let header = format!("netwarden-cli {} on {} ({})\n{:#?}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, backend.status());
+                let text = netcore::doctor::report(&header, &checks, &netplatform::diagnostics());
+                netcore::doctor::save_report(&self.dir, "report", &text).map_err(|e| format!("couldn't save the report: {e}"))
+            })
+            .transpose()?;
+        if self.json {
+            println!("{}", json!(checks));
+        } else {
+            let rows: Vec<_> = checks.iter().map(|c| vec![format!("{:?}", c.level).to_lowercase(), c.name.clone(), c.detail.clone()]).collect();
+            println!("{}", table(&rows));
+        }
+        if let Some(p) = saved {
+            eprintln!("report saved: {} (it lists apps and the addresses they connect to; read it before sharing)", p.display());
+        }
+        if worst(&checks) == Level::Fail { Err("some checks failed".into()) } else { Ok(()) }
     }
 
     fn status(&self) -> Result<(), String> {

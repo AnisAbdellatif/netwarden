@@ -10,7 +10,7 @@ NetWarden lists every app with network connections and shows its download and up
 - **Blocker:** allow or deny an app's incoming or outgoing connections, using the Windows Filtering Platform (Windows), a network content filter (macOS) or nftables (Linux).
 - **Limiter:** per-app download and upload speed limits, using the WinDivert packet driver (Windows), a transparent proxy (macOS) or the kernel's traffic control (Linux).
 - **Traffic chart:** the last 2, 10 or 20 minutes, kept across restarts.
-- **Status page:** shows whether monitoring, blocking and limiting are available on this computer.
+- **Status page:** shows whether monitoring, blocking and limiting are available on this computer, and runs network checks every minute: loopback, internet, IPv6, DNS, a web request (catches captive portals and stalled traffic), the system proxy, DNS servers, other network extensions and VPNs, and on macOS the extension's relay health (connection loops, many failures, running out of sockets). A failing check shows in the status bar. **Save report** writes the checks, the network setup, NetWarden's recent logs and crash reports to a text file to send to a developer; one is also saved when a check starts failing (at most every 10 minutes) and when NetWarden crashes. Reports go to the `reports` folder in the settings folder (newest 20 kept); they list your apps and the addresses they connect to, so read one before sharing it. `netwarden-cli doctor [--report]` does the same from a terminal.
 
 ## Requirements
 
@@ -25,7 +25,7 @@ NetWarden lists every app with network connections and shows its download and up
 - macOS 13 or later.
 - NetWarden.app must be in `/Applications`. On first launch, macOS asks you to allow its network extension (System Settings → General → Login Items & Extensions → Network Extensions), then to allow the proxy and content-filter configurations. No administrator rights are needed.
 - The extension runs from boot and keeps running when NetWarden is closed, so it covers connections opened earlier; rules apply only while NetWarden is open (after a crash they are dropped within 30 seconds). To switch it off: `/Applications/NetWarden.app/Contents/MacOS/NetWarden --disable-extension` (the next launch turns it on again), or System Settings → Network → VPN & Filters. To remove it completely: `/Applications/NetWarden.app/Contents/MacOS/NetWarden uninstall`, then move NetWarden.app to the Trash (`brew uninstall --cask netwarden` does both steps itself, as of the next release; add `--zap` to delete settings too). On Windows and Linux: `netwarden-cli uninstall` (admin / root), then delete the program.
-- It relays all TCP and UDP traffic, which conflicts with other apps that do the same, such as AdGuard in network-extension mode: turn one of them off.
+- It relays all TCP and UDP traffic, which conflicts with other apps that do the same, such as AdGuard in network-extension mode: turn one of them off. AdGuard in automatic-proxy mode works next to it.
 - Limits and blocks cover connections opened after the extension started. UDP (QUIC) is paced by holding packets back, so it is less smooth than TCP. A blocked app can still resolve names, but its connections fail.
 
 ### Linux
@@ -60,6 +60,7 @@ netwarden-cli status
 netwarden-cli rules add limit /Applications/Safari.app/Contents/MacOS/Safari down 500KB
 netwarden-cli rules add block curl out
 netwarden-cli rules list
+netwarden-cli doctor --report  # network checks; --report also saves a report to send
 netwarden-cli rules rm 3
 netwarden-cli run            # enforce headless until Ctrl-C (not while the app is open)
 ```

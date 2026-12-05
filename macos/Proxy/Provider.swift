@@ -30,7 +30,7 @@ final class Provider: NETransparentProxyProvider {
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
         Rules.shared.update(String(decoding: messageData, as: UTF8.self))
         DispatchQueue.main.async { self.lastMessage = Date() }
-        completionHandler?(nil)
+        completionHandler?(Data(Health.shared.report().utf8))
     }
 
     override func startProxy(options: [String: Any]? = nil, completionHandler: @escaping (Error?) -> Void) {
@@ -70,10 +70,11 @@ final class Provider: NETransparentProxyProvider {
         if relayed % 200 == 1 { log.info("relayed \(self.relayed) flows, latest from \(key, privacy: .public)") }
         if let tcp = flow as? NEAppProxyTCPFlow, let ep = tcp.remoteEndpoint as? NWHostEndpoint {
             if ep.hostname == "localhost" { return false } // loopback addresses are excluded in startProxy
-            TCPRelay(flow: tcp, to: ep, buckets: buckets).start()
+            TCPRelay(flow: tcp, to: ep, buckets: buckets, key: key).start()
             return true
         }
         if let udp = flow as? NEAppProxyUDPFlow {
+            Health.shared.relayed("\(key) (UDP)")
             UDPRelay(flow: udp, buckets: buckets).start()
             return true
         }
@@ -84,6 +85,51 @@ final class Provider: NETransparentProxyProvider {
     /// proxies: relaying them can chain or loop proxies), and the system DNS resolver.
     static func passThrough(_ key: String) -> Bool {
         key.hasPrefix("/library/systemextensions/") || key.contains(".appex/") || key == "/usr/sbin/mdnsresponder"
+    }
+}
+
+/// Relay counts over the last one to two minutes, for the app's doctor (`netplatform::macos`
+/// `health_checks`): a connection loop shows as one app opening hundreds of connections to
+/// one destination, a stall as many failures, a leak as running out of sockets.
+final class Health {
+    static let shared = Health()
+    private struct Window {
+        var relays = 0, failed = 0, slow = 0, noSockets = 0
+        var byDest: [String: Int] = [:]
+    }
+    private let lock = NSLock()
+    private var since = Date()
+    private var prev = Window(), cur = Window()
+
+    /// Called with `lock` held: starts a new window each minute.
+    private func rotate() {
+        let age = Date().timeIntervalSince(since)
+        guard age >= 60 else { return }
+        prev = age < 120 ? cur : Window()
+        cur = Window()
+        since = Date()
+    }
+    private func add(_ f: (inout Window) -> Void) { lock.lock(); rotate(); f(&cur); lock.unlock() }
+
+    func relayed(_ dest: String) { add { $0.relays += 1; $0.byDest[dest, default: 0] += 1 } }
+    func slow() { add { $0.slow += 1 } }
+    func failed(_ error: Error) {
+        let out: Set<POSIXErrorCode> = [.ENOMEM, .ENOBUFS, .EMFILE, .ENFILE]
+        let noSockets: Bool
+        if case .posix(let c)? = error as? NWError { noSockets = out.contains(c) } else { noSockets = false }
+        add { $0.failed += 1; if noSockets { $0.noSockets += 1 } }
+    }
+
+    /// `key value` lines; `top <count> <app -> destination>` is the busiest destination.
+    func report() -> String {
+        lock.lock(); defer { lock.unlock() }
+        rotate()
+        let secs = Int(Date().timeIntervalSince(since)) + (prev.relays > 0 ? 60 : 0)
+        let top = prev.byDest.merging(cur.byDest, uniquingKeysWith: +).max { $0.value < $1.value }
+        var t = "window \(secs)\nrelays \(prev.relays + cur.relays)\nfailed \(prev.failed + cur.failed)\n"
+        t += "slow \(prev.slow + cur.slow)\nnosockets \(prev.noSockets + cur.noSockets)\n"
+        if let top { t += "top \(top.value) \(top.key)\n" }
+        return t
     }
 }
 
@@ -125,98 +171,193 @@ private func flowError(_ error: Error?) -> Error? {
     return NEAppProxyFlowError(code)
 }
 
-/// Relays one TCP flow through our own connection. Pacing a direction holds back the next
-/// read, so TCP flow control slows the sender down.
+/// Relays one TCP flow through a plain BSD socket. Network.framework would apply the system
+/// proxy (PAC) to an NWConnection despite `preferNoProxies`: with AdGuard's automatic proxy
+/// that sent every relay into AdGuard, whose own connections were relayed again, in a loop.
+/// Pacing a direction holds back the next read, so TCP flow control slows the sender down.
+/// Everything runs on `queue`.
 private final class TCPRelay {
     private let flow: NEAppProxyTCPFlow
-    private let conn: NWConnection
+    private let host: String, port: String
     private let buckets: (down: TokenBucket, up: TokenBucket)
     private let queue = DispatchQueue(label: "tcp-relay")
+    private let scope: Int // interface index the socket is bound to, 0 = none
+    private var fd: Int32 = -1
+    private var reader: DispatchSourceRead?, writer: DispatchSourceWrite?
+    private var readerOn = false, writerOn = false // sources start inactive
+    private var pending = Data() // upload bytes the socket hasn't taken yet
+    private var buf = [UInt8](repeating: 0, count: 64 * 1024)
+    private var connected = false
     private var closed = false
     private var endedDirections = 0 // directions that ended cleanly; the relay closes when both have
+    private let label: String // app and destination, for the failure log
+    private let started = Date()
 
-    init(flow: NEAppProxyTCPFlow, to ep: NWHostEndpoint, buckets: (down: TokenBucket, up: TokenBucket)) {
+    init(flow: NEAppProxyTCPFlow, to ep: NWHostEndpoint, buckets: (down: TokenBucket, up: TokenBucket), key: String) {
         self.flow = flow
+        host = ep.hostname
+        port = ep.port
+        label = "\(key) -> \(ep.hostname):\(ep.port)"
         self.buckets = buckets
-        let tcp = NWProtocolTCP.Options()
-        tcp.noDelay = true // the app's own Nagle setting isn't visible; don't add a delay on top
-        // The app's keepalives stop at the relay: keep NAT mappings alive and notice dead peers.
-        tcp.enableKeepalive = true
-        tcp.keepaliveIdle = 60
-        let params = NWParameters(tls: nil, tcp: tcp)
-        params.preferNoProxies = true // the app's raw socket wouldn't use the system proxy
-        params.requiredInterface = Interfaces.scoped(flow)
-        conn = NWConnection(host: NWEndpoint.Host(ep.hostname), port: NWEndpoint.Port(ep.port) ?? .any, using: params)
+        scope = Interfaces.scoped(flow)?.index ?? 0
+        Health.shared.relayed(label)
     }
 
-    func start() {
-        conn.stateUpdateHandler = { state in
-            switch state {
-            case .ready:
-                self.flow.open(withLocalEndpoint: nil) { error in
-                    if error != nil { return self.close(error) }
-                    self.upload()
-                    self.download()
-                }
-            // Refused, unreachable or timed out: NWConnection waits for a network change to
-            // retry, but the app should fail now, like its own socket would.
-            case .waiting(let e), .failed(let e): self.close(e)
-            case .cancelled: self.close()
-            default: break
+    func start() { queue.async { self.connect() } }
+
+    private func connect() {
+        var hints = addrinfo()
+        hints.ai_flags = AI_NUMERICSERV
+        hints.ai_socktype = SOCK_STREAM
+        var res: UnsafeMutablePointer<addrinfo>?
+        // shortcut: only the first address is tried; flows nearly always carry one IP already.
+        guard getaddrinfo(host, port, &hints, &res) == 0, let ai = res?.pointee else { return fail(EHOSTUNREACH) }
+        defer { freeaddrinfo(res) }
+        fd = socket(ai.ai_family, SOCK_STREAM, IPPROTO_TCP)
+        guard fd >= 0 else { return fail(errno) }
+        let fd = fd
+        var live = 2 // the fd is closed once both sources are cancelled
+        let done = { live -= 1; if live == 0 { Darwin.close(fd) } }
+        let r = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        r.setEventHandler { self.download() }
+        r.setCancelHandler(handler: done)
+        let w = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
+        w.setEventHandler { self.writable() }
+        w.setCancelHandler(handler: done)
+        reader = r
+        writer = w
+
+        var on: Int32 = 1, idle: Int32 = 60, index = UInt32(scope)
+        let size = socklen_t(MemoryLayout<Int32>.size)
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, size)
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, size) // the app's Nagle setting isn't visible
+        // The app's keepalives stop at the relay: keep NAT mappings alive and notice dead peers.
+        setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, size)
+        setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &idle, size)
+        if scope != 0 {
+            _ = ai.ai_family == AF_INET ? setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &index, size)
+                                        : setsockopt(fd, IPPROTO_IPV6, IPV6_BOUND_IF, &index, size)
+        }
+        _ = fcntl(fd, F_SETFL, O_NONBLOCK)
+        guard Darwin.connect(fd, ai.ai_addr, ai.ai_addrlen) == 0 || errno == EINPROGRESS else { return fail(errno) }
+        setWriter(true) // writable = connected or failed
+        queue.asyncAfter(deadline: .now() + 30) { if !self.connected { self.fail(ETIMEDOUT) } }
+    }
+
+    private func writable() {
+        guard !closed else { return }
+        if connected { return flush() }
+        var err: Int32 = 0
+        var len = socklen_t(MemoryLayout<Int32>.size)
+        getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len)
+        guard err == 0 else { return fail(err) }
+        connected = true
+        setWriter(false)
+        let t = Date().timeIntervalSince(started)
+        if t > 1 { Health.shared.slow() }
+        if t > 1 { log.info("slow connect \(t, format: .fixed(precision: 1)) s: \(self.label, privacy: .public)") }
+        flow.open(withLocalEndpoint: nil) { error in
+            self.queue.async {
+                if error != nil { return self.close(error) }
+                self.setReader(true)
+                self.upload()
             }
         }
-        conn.start(queue: queue)
     }
 
     private func upload() {
         flow.readData { data, error in
-            guard error == nil else { return self.close(error) }
-            guard let data, !data.isEmpty else {
-                // The app closed its sending side: pass the end on, keep downloading.
-                return self.conn.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { e in
-                    e == nil ? self.directionEnded() : self.close(e)
-                })
-            }
-            self.buckets.up.pace(data.count, on: self.queue) {
-                self.conn.send(content: data, completion: .contentProcessed { e in e == nil ? self.upload() : self.close(e) })
-            }
-        }
-    }
-
-    private func download() {
-        conn.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, done, error in
-            guard let data, !data.isEmpty else {
-                return error != nil ? self.close(error) : done ? self.downloadEnded() : self.download()
-            }
-            self.buckets.down.pace(data.count, on: self.queue) {
-                self.flow.write(data) { e in
-                    if e != nil { self.close(e) } else if done { self.downloadEnded() } else { self.download() }
+            self.queue.async {
+                guard !self.closed else { return }
+                guard error == nil else { return self.close(error) }
+                guard let data, !data.isEmpty else {
+                    // The app closed its sending side: pass the end on, keep downloading.
+                    shutdown(self.fd, SHUT_WR)
+                    return self.directionEnded()
+                }
+                self.buckets.up.pace(data.count, on: self.queue) {
+                    guard !self.closed else { return }
+                    self.pending = data
+                    self.flush()
                 }
             }
         }
     }
 
-    /// The server closed its side: pass the end on to the app, which may still be uploading.
-    private func downloadEnded() {
-        flow.closeWriteWithError(nil)
-        directionEnded()
+    /// Writes what's pending; once all of it is out, reads the app's next chunk.
+    private func flush() {
+        while !pending.isEmpty {
+            let n = pending.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+            if n < 0 {
+                let e = errno
+                if e == EAGAIN || e == EINTR { return setWriter(true) }
+                return fail(e)
+            }
+            pending.removeFirst(n)
+        }
+        setWriter(false)
+        upload()
     }
+
+    private func download() {
+        guard !closed else { return }
+        let n = read(fd, &buf, buf.count)
+        if n < 0 {
+            let e = errno
+            return e == EAGAIN || e == EINTR ? () : fail(e)
+        }
+        setReader(false)
+        // The server closed its side: pass the end on to the app, which may still be uploading.
+        if n == 0 {
+            flow.closeWriteWithError(nil)
+            return directionEnded()
+        }
+        let data = Data(buf[..<n])
+        buckets.down.pace(n, on: queue) {
+            self.flow.write(data) { e in
+                self.queue.async {
+                    if e != nil { return self.close(e) }
+                    if !self.closed { self.setReader(true) }
+                }
+            }
+        }
+    }
+
+    private func setReader(_ on: Bool) {
+        guard let reader, on != readerOn else { return }
+        on ? reader.resume() : reader.suspend()
+        readerOn = on
+    }
+    private func setWriter(_ on: Bool) {
+        guard let writer, on != writerOn else { return }
+        on ? writer.resume() : writer.suspend()
+        writerOn = on
+    }
+
     private func directionEnded() {
-        queue.async {
-            self.endedDirections += 1
-            if self.endedDirections == 2 { self.close() }
-        }
+        endedDirections += 1
+        if endedDirections == 2 { close() }
     }
+
+    private func fail(_ code: Int32) { close(NWError.posix(POSIXErrorCode(rawValue: code) ?? .EIO)) }
+
     private func close(_ error: Error? = nil) {
-        queue.async {
-            guard !self.closed else { return }
-            self.closed = true
-            self.conn.stateUpdateHandler = nil // breaks the conn → handler → self cycle
-            self.conn.cancel()
-            let e = flowError(error)
-            self.flow.closeReadWithError(e)
-            self.flow.closeWriteWithError(e)
+        guard !closed else { return }
+        closed = true
+        if let error {
+            Health.shared.failed(error)
+            let what = connected ? "relay ended with error" : "connect failed"
+            log.info("\(what, privacy: .public) after \(Date().timeIntervalSince(self.started), format: .fixed(precision: 1)) s: \(self.label, privacy: .public): \(String(describing: error), privacy: .public)")
         }
+        // A suspended or never-started source must be resumed before it can be cancelled.
+        setReader(true)
+        setWriter(true)
+        reader?.cancel()
+        writer?.cancel()
+        pending = Data()
+        let e = flowError(error)
+        flow.closeReadWithError(e)
+        flow.closeWriteWithError(e)
     }
 }
 

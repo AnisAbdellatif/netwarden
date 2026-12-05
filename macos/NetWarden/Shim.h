@@ -6,7 +6,7 @@ typedef struct {
     // Install the extension and turn the proxy and filter on (asynchronous).
     void (*activate)(void);
     // which: 0 proxy, 1 filter. Writes a status message into msg; returns 0 off, 1 waiting,
-    // 2 running, 3 failed.
+    // 2 running, 3 failed. which 2: the extension's health report (Health.report), 2 when fresh.
     int (*state)(int which, char *msg, size_t len);
     // Drop the rules (on quit); the proxy and filter keep running.
     void (*stop)(void);

@@ -112,6 +112,10 @@ pub struct NetworkInterface {
 pub trait NetBackend: Send {
     fn interfaces(&self) -> Vec<NetworkInterface> { Vec::new() }
     fn status(&self) -> BackendStatus;
+    /// Health of the backend's own machinery (cheap: cached values only), for the doctor.
+    fn checks(&self) -> Vec<crate::doctor::Check> {
+        Vec::new()
+    }
     /// Called about once a second.
     fn poll(&mut self) -> PollResult;
     /// Make the OS enforce this policy (called whenever the rules change).

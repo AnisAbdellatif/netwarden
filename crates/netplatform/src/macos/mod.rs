@@ -2,7 +2,23 @@
 //! speed limits (transparent proxy) in the NetWarden network extension, which the app bundle's
 //! Swift code installs and talks to through [`MacShim`]. See PLAN.md.
 
+mod doctor;
 mod nettop;
+
+pub use doctor::{diagnostics, system_checks};
+
+/// Runs a command, giving up (and killing it) after `secs`: a stalled network must not freeze the caller.
+pub(crate) fn run_timeout(cmd: &mut std::process::Command, secs: u64) -> Option<std::process::Output> {
+    use std::process::Stdio;
+    let child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
+    let pid = child.id() as i32;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || { let _ = tx.send(child.wait_with_output()); });
+    match rx.recv_timeout(std::time::Duration::from_secs(secs)) {
+        Ok(out) => out.ok(),
+        Err(_) => { unsafe { libc::kill(pid, libc::SIGKILL) }; None }
+    }
+}
 
 use crate::BackendOptions;
 use netcore::backend::NetworkInterface;
@@ -28,8 +44,8 @@ pub struct MacShim {
     /// message into `msg` and returns 0 off, 1 waiting (installing or for approval), 2 running,
     /// 3 failed.
     pub state: extern "C" fn(which: i32, msg: *mut c_char, len: usize) -> i32,
-    /// Drop the rules (on quit). The proxy and filter keep running so they still cover
-    /// connections opened while the app is closed; rules apply only while it runs.
+    /// Drop the rules and stop the proxy (on quit). The filter keeps running; rules apply only
+    /// while the app runs.
     pub stop: extern "C" fn(),
     /// The rules for the extension, in the format of [`policy_text`].
     pub set_policy: extern "C" fn(text: *const c_char),
@@ -70,22 +86,13 @@ fn extension_state(which: i32) -> (i32, String) {
 /// `Rules.update` in macos/Proxy/Rules.swift.
 fn policy_text(policy: &Policy) -> String {
     let flag = |b: bool| if b { "1" } else { "0" };
-    policy
-        .apps
-        .iter()
-        .filter(|a| a.deny_in || a.deny_out || a.limit_in.is_some() || a.limit_out.is_some())
-        .filter(|a| !a.key.contains('\n'))
-        .map(|a| {
-            format!(
-                "{}\t{}\t{}\t{}\t{}\n",
-                flag(a.deny_in),
-                flag(a.deny_out),
-                a.limit_in.unwrap_or(0),
-                a.limit_out.unwrap_or(0),
-                a.key
-            )
-        })
-        .collect()
+    let mut out = String::new();
+    for a in policy.apps.iter().filter(|a| a.deny_in || a.deny_out || a.limit_in.is_some() || a.limit_out.is_some()) {
+        if a.key.contains('\n') { continue; }
+        out += &format!("{}\t{}\t{}\t{}\t{}\n", flag(a.deny_in), flag(a.deny_out),
+            a.limit_in.unwrap_or(0), a.limit_out.unwrap_or(0), a.key);
+    }
+    out
 }
 
 /// "Google Chrome" for ".../Google Chrome.app/Contents/MacOS/Google Chrome": the innermost
@@ -119,6 +126,19 @@ pub struct MacBackend {
     // The one network extension and its policy are system-wide (no per-user NE config), so a
     // non-admin pushing rules would overwrite everyone's. Only admins may change the policy.
     admin: bool,
+    // Newest nettop sample, taken by a background thread so a slow nettop never blocks the UI.
+    latest: std::sync::Arc<std::sync::Mutex<Option<Result<nettop::Sample, String>>>>,
+    seen_first: bool,
+}
+
+static HOST: OnceLock<String> = OnceLock::new();
+
+fn computer_name() -> String {
+    run_timeout(std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]), 3)
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "This computer".into())
 }
 
 impl MacBackend {
@@ -127,7 +147,21 @@ impl MacBackend {
         if let (Some(shim), false, true) = (SHIM.get(), options.passive, admin) {
             (shim.activate)();
         }
+        let latest = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let weak = std::sync::Arc::downgrade(&latest);
+        std::thread::spawn(move || {
+            ports();
+            let _ = HOST.set(computer_name());
+            while let Some(latest) = weak.upgrade() {
+                let s = nettop::sample();
+                *latest.lock().unwrap() = Some(s);
+                drop(latest);
+                std::thread::sleep(netcore::engine::TICK);
+            }
+        });
         MacBackend {
+            latest,
+            seen_first: false,
             last_line: HashMap::new(),
             options,
             differ: Default::default(),
@@ -199,9 +233,7 @@ fn ports() -> &'static HashMap<String, String> {
     // "Hardware Port: Wi-Fi\nDevice: en0" pairs; asked once, they don't change while running.
     static PORTS: OnceLock<HashMap<String, String>> = OnceLock::new();
     PORTS.get_or_init(|| {
-        let out = std::process::Command::new("/usr/sbin/networksetup")
-            .arg("-listallhardwareports")
-            .output()
+        let out = run_timeout(std::process::Command::new("/usr/sbin/networksetup").arg("-listallhardwareports"), 3)
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
             .unwrap_or_default();
         let mut map = HashMap::new();
@@ -262,6 +294,13 @@ impl NetBackend for MacBackend {
         interfaces()
     }
 
+    fn checks(&self) -> Vec<netcore::doctor::Check> {
+        match extension_state(2) {
+            (2, report) => health_checks(&report),
+            _ => Vec::new(), // no report yet, or not the app bundle
+        }
+    }
+
     fn status(&self) -> BackendStatus {
         let p = &self.policy;
         BackendStatus {
@@ -276,14 +315,24 @@ impl NetBackend for MacBackend {
             firewall: self.feature(1, p.apps.iter().any(|a| a.deny_in || a.deny_out)),
             limiter: self.feature(0, p.has_limits()),
             limiter_hint: Some(
-                "Blocking and speed limits use the NetWarden network extension and apply only while NetWarden is open. The extension keeps running in the background, so they also cover connections opened before NetWarden started."
+                "Blocking and speed limits use the NetWarden network extension and apply only while NetWarden is open. The extension relays every connection from boot, so they also cover connections opened before NetWarden started."
                     .into(),
             ),
         }
     }
 
     fn poll(&mut self) -> PollResult {
-        let sample = match nettop::sample() {
+        let mut taken = self.latest.lock().unwrap().take();
+        if taken.is_none() && !self.seen_first {
+            for _ in 0..120 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                taken = self.latest.lock().unwrap().take();
+                if taken.is_some() { break; }
+            }
+        }
+        let Some(taken) = taken else { return PollResult::default() };
+        self.seen_first = true;
+        let sample = match taken {
             Ok(s) => {
                 self.monitor_error = None;
                 s
@@ -398,14 +447,7 @@ impl NetBackend for MacBackend {
     }
 
     fn host_name(&self) -> String {
-        std::process::Command::new("/usr/sbin/scutil")
-            .args(["--get", "ComputerName"])
-            .output()
-            .ok()
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "This computer".into())
+        HOST.get().cloned().unwrap_or_else(|| "This computer".into())
     }
 
     fn app_icon(&mut self, path: &str) -> Option<AppIcon> {
@@ -424,10 +466,56 @@ impl NetBackend for MacBackend {
     }
 }
 
+/// Reads the extension's relay counts (`Health.report` in macos/Proxy/Provider.swift).
+fn health_checks(report: &str) -> Vec<netcore::doctor::Check> {
+    use netcore::doctor::{Check, Level};
+    let n = |k: &str| report.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(' ')?.parse::<u64>().ok()).unwrap_or(0);
+    let (secs, relays, failed, slow, no_sockets) = (n("window"), n("relays"), n("failed"), n("slow"), n("nosockets"));
+    let top = report.lines().find_map(|l| {
+        let (count, dest) = l.strip_prefix("top ")?.split_once(' ')?;
+        Some((count.parse::<u64>().ok()?, dest.to_string()))
+    });
+    let name = "Extension relay";
+    let mut v = Vec::new();
+    // A browser reuses its connections; hundreds to one destination in a minute or two is a loop.
+    if let Some((count, dest)) = top.filter(|t| t.0 >= 300) {
+        v.push(Check::new("Connection loop", Level::Fail, format!("{dest} was opened {count} times in {secs} s. Another proxy or filter is probably sending traffic back through NetWarden; turn it off or switch its mode, then report it.")));
+    }
+    if no_sockets > 0 {
+        v.push(Check::new("Extension sockets", Level::Fail, format!("the extension ran out of sockets {no_sockets} times in {secs} s; new connections fail")));
+    }
+    let detail = format!("{relays} connections in the last {secs} s, {failed} failed, {slow} slow to connect");
+    v.push(if failed >= 50 && failed * 2 >= relays {
+        Check::new(name, Level::Warn, format!("{detail}. Many connections fail: the network or something in front of it is struggling."))
+    } else {
+        Check::new(name, Level::Ok, detail)
+    });
+    v
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn health_report_spots_loops() {
+        use netcore::doctor::Level;
+        let ok = super::health_checks("window 90\nrelays 400\nfailed 3\nslow 1\nnosockets 0\ntop 40 /usr/bin/curl -> 1.1.1.1:443\n");
+        assert_eq!(ok.len(), 1);
+        assert_eq!(ok[0].level, Level::Ok);
+        let bad = super::health_checks("window 60\nrelays 3400\nfailed 3000\nslow 300\nnosockets 548\ntop 968 /applications/adguard.app/contents/macos/adguard_service -> 44.253.115.88:443\n");
+        assert_eq!(bad.iter().map(|c| c.level).collect::<Vec<_>>(), [Level::Fail, Level::Fail, Level::Warn]);
+        assert!(bad[0].detail.starts_with("/applications/adguard.app/contents/macos/adguard_service -> 44.253.115.88:443 was opened 968 times"));
+    }
+
     use super::*;
     use netcore::AppPolicy;
+
+    #[test]
+    fn run_timeout_kills_a_stalled_command() {
+        let t = std::time::Instant::now();
+        assert!(run_timeout(std::process::Command::new("/bin/sleep").arg("30"), 1).is_none());
+        assert!(t.elapsed().as_secs() < 5);
+        assert!(run_timeout(std::process::Command::new("/bin/echo").arg("x"), 3).is_some());
+    }
 
     #[test]
     fn policy_lines() {
