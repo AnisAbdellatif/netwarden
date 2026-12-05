@@ -331,6 +331,11 @@ pub(super) fn open_external(url: &str) {
     }
 }
 
+/// Only CI builds (GitHub Actions sets `CI`, which stamps the release version) check for updates:
+/// a local build reports Cargo.toml's version, so it would be offered a published release that
+/// lacks its own changes.
+const CHECKS: bool = option_env!("CI").is_some();
+
 impl Updater {
     pub fn new(beta: bool) -> Self {
         #[cfg(windows)]
@@ -397,7 +402,7 @@ impl Updater {
                 Msg::Installed(Err(e)) => self.state = State::Failed(e),
             }
         }
-        if !self.checking && matches!(self.state, State::Idle) && Instant::now() >= self.next_check
+        if CHECKS && !self.checking && matches!(self.state, State::Idle) && Instant::now() >= self.next_check
         {
             self.checking = true;
             self.next_check = Instant::now() + EVERY;
