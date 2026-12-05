@@ -198,6 +198,11 @@ impl Engine {
         &self.status
     }
 
+    /// The backend's own health checks (see [`NetBackend::checks`]).
+    pub fn backend_checks(&self) -> Vec<crate::doctor::Check> {
+        self.backend.checks()
+    }
+
     /// Where settings are kept (the UI keeps its own small settings file there too).
     pub fn config_dir(&self) -> &std::path::Path {
         &self.config_dir

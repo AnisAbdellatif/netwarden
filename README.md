@@ -10,7 +10,7 @@ NetWarden lists every app with network connections and shows its download and up
 - **Blocker:** allow or deny an app's incoming or outgoing connections, using the Windows Filtering Platform (Windows), a network content filter (macOS) or nftables (Linux).
 - **Limiter:** per-app download and upload speed limits, using the WinDivert packet driver (Windows), a transparent proxy (macOS) or the kernel's traffic control (Linux).
 - **Traffic chart:** the last 2, 10 or 20 minutes, kept across restarts.
-- **Status page:** shows whether monitoring, blocking and limiting are available on this computer.
+- **Status page:** shows whether monitoring, blocking and limiting are available on this computer, and runs network checks every minute: loopback, internet, IPv6, DNS, a web request (catches captive portals and stalled traffic), the system proxy, DNS servers, other network extensions and VPNs, and on macOS the extension's relay health (connection loops, many failures, running out of sockets). A failing check shows in the status bar. `netwarden-cli doctor` runs the same checks.
 
 ## Requirements
 
@@ -60,6 +60,7 @@ netwarden-cli status
 netwarden-cli rules add limit /Applications/Safari.app/Contents/MacOS/Safari down 500KB
 netwarden-cli rules add block curl out
 netwarden-cli rules list
+netwarden-cli doctor         # network checks: internet, DNS, proxies, VPNs
 netwarden-cli rules rm 3
 netwarden-cli run            # enforce headless until Ctrl-C (not while the app is open)
 ```

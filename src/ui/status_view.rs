@@ -41,6 +41,8 @@ pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>
         ui.colored_label(theme::DENY, e);
     }
     ui.add_space(10.0);
+    super::doctor::show(app, ui);
+    ui.add_space(10.0);
     if ui.button("Reset all totals").clicked() {
         actions.push(Action::ResetTotals(None));
     }

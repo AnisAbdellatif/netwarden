@@ -51,6 +51,9 @@ enum Cmd {
     Policy,
     /// What the backend can do on this machine
     Status,
+    /// Check the network: loopback, internet, DNS, a web request, system proxy, other network
+    /// extensions and VPNs, and (macOS, while the app runs) the extension's relay health
+    Doctor,
     /// Apps with their current rates (polls twice, one second apart)
     Apps {
         /// Include apps without recent activity
@@ -283,6 +286,7 @@ impl Ctx {
             Cmd::Priority { cmd } => self.priority(cmd),
             Cmd::Policy => self.policy(),
             Cmd::Status => self.status(),
+            Cmd::Doctor => self.doctor(),
             Cmd::Apps { all } => self.apps(all),
             Cmd::Monitor { interval, count, app } => self.monitor(interval, count, app),
             Cmd::Run { duration } => self.run(duration),
@@ -450,6 +454,20 @@ impl Ctx {
             println!("{}", table(&rows));
         }
         Ok(())
+    }
+
+    fn doctor(&self) -> Result<(), String> {
+        use netcore::doctor::{network_checks, worst, Level};
+        let mut checks = network_checks();
+        checks.extend(netplatform::system_checks());
+        checks.extend(create_backend(BackendOptions { passive: true }).checks());
+        if self.json {
+            println!("{}", json!(checks));
+        } else {
+            let rows: Vec<_> = checks.iter().map(|c| vec![format!("{:?}", c.level).to_lowercase(), c.name.clone(), c.detail.clone()]).collect();
+            println!("{}", table(&rows));
+        }
+        if worst(&checks) == Level::Fail { Err("some checks failed".into()) } else { Ok(()) }
     }
 
     fn status(&self) -> Result<(), String> {

@@ -24,6 +24,29 @@ pub use macos::{set_mac_shim, MacShim};
 use netcore::NetBackend;
 use std::path::PathBuf;
 
+/// The OS's network setup for the doctor (system proxy, DNS servers, other network extensions,
+/// VPNs): blocking, a few seconds at most. Pairs with [`netcore::doctor::network_checks`].
+pub fn system_checks() -> Vec<netcore::doctor::Check> {
+    #[cfg(target_os = "macos")]
+    return macos::system_checks();
+    #[cfg(target_os = "linux")]
+    return linux_dns();
+    #[allow(unreachable_code)]
+    Vec::new()
+}
+
+#[cfg(target_os = "linux")]
+fn linux_dns() -> Vec<netcore::doctor::Check> {
+    use netcore::doctor::{Check, Level};
+    let Ok(t) = std::fs::read_to_string("/etc/resolv.conf") else { return Vec::new() };
+    let servers: Vec<&str> = t.lines().filter_map(|l| l.trim().strip_prefix("nameserver")).map(str::trim).collect();
+    vec![if servers.is_empty() {
+        Check::new("DNS servers", Level::Warn, "none in /etc/resolv.conf")
+    } else {
+        Check::new("DNS servers", Level::Info, servers.join(", "))
+    }]
+}
+
 /// Where rules and settings live: `NETWARDEN_CONFIG_DIR` if set, else the per-OS location.
 pub fn config_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("NETWARDEN_CONFIG_DIR").filter(|d| !d.is_empty()) {

@@ -18,6 +18,8 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
     private var manager: NETransparentProxyManager?
     private var heartbeat: Timer?
     private var policy = ""
+    private var health = "" // the extension's relay counts, from its reply to the last rules message
+    private var healthAt = Date.distantPast
     private var stopping = 0
     /// Set while a deactivation request runs; gets nil on success, else the failure.
     private var removal: ((String?) -> Void)?
@@ -32,6 +34,8 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
 
     func snapshot(_ which: Int32) -> (Int32, String) {
         lock.lock(); defer { lock.unlock() }
+        // 2: the extension's health report, when a reply came in the last 30 s.
+        if which == 2 { return Date().timeIntervalSince(healthAt) < 30 ? (2, health) : (0, "") }
         if which == 1 {
             guard filterCode == 2 else { return (filterCode, filterMessage) }
             return NEFilterManager.shared().isEnabled
@@ -97,7 +101,13 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
 
     private func send() {
         guard let m = manager, m.connection.status == .connected else { return }
-        try? (m.connection as? NETunnelProviderSession)?.sendProviderMessage(Data(policy.utf8))
+        try? (m.connection as? NETunnelProviderSession)?.sendProviderMessage(Data(policy.utf8)) { reply in
+            guard let reply else { return }
+            self.lock.lock()
+            self.health = String(decoding: reply, as: UTF8.self)
+            self.healthAt = Date()
+            self.lock.unlock()
+        }
     }
 
     /// Restarts the proxy when it stopped. The rules' heartbeat comes from the Rust engine

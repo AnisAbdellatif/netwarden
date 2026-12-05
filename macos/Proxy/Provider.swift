@@ -30,7 +30,7 @@ final class Provider: NETransparentProxyProvider {
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
         Rules.shared.update(String(decoding: messageData, as: UTF8.self))
         DispatchQueue.main.async { self.lastMessage = Date() }
-        completionHandler?(nil)
+        completionHandler?(Data(Health.shared.report().utf8))
     }
 
     override func startProxy(options: [String: Any]? = nil, completionHandler: @escaping (Error?) -> Void) {
@@ -74,6 +74,7 @@ final class Provider: NETransparentProxyProvider {
             return true
         }
         if let udp = flow as? NEAppProxyUDPFlow {
+            Health.shared.relayed("\(key) (UDP)")
             UDPRelay(flow: udp, buckets: buckets).start()
             return true
         }
@@ -84,6 +85,51 @@ final class Provider: NETransparentProxyProvider {
     /// proxies: relaying them can chain or loop proxies), and the system DNS resolver.
     static func passThrough(_ key: String) -> Bool {
         key.hasPrefix("/library/systemextensions/") || key.contains(".appex/") || key == "/usr/sbin/mdnsresponder"
+    }
+}
+
+/// Relay counts over the last one to two minutes, for the app's doctor (`netplatform::macos`
+/// `health_checks`): a connection loop shows as one app opening hundreds of connections to
+/// one destination, a stall as many failures, a leak as running out of sockets.
+final class Health {
+    static let shared = Health()
+    private struct Window {
+        var relays = 0, failed = 0, slow = 0, noSockets = 0
+        var byDest: [String: Int] = [:]
+    }
+    private let lock = NSLock()
+    private var since = Date()
+    private var prev = Window(), cur = Window()
+
+    /// Called with `lock` held: starts a new window each minute.
+    private func rotate() {
+        let age = Date().timeIntervalSince(since)
+        guard age >= 60 else { return }
+        prev = age < 120 ? cur : Window()
+        cur = Window()
+        since = Date()
+    }
+    private func add(_ f: (inout Window) -> Void) { lock.lock(); rotate(); f(&cur); lock.unlock() }
+
+    func relayed(_ dest: String) { add { $0.relays += 1; $0.byDest[dest, default: 0] += 1 } }
+    func slow() { add { $0.slow += 1 } }
+    func failed(_ error: Error) {
+        let out: Set<POSIXErrorCode> = [.ENOMEM, .ENOBUFS, .EMFILE, .ENFILE]
+        let noSockets: Bool
+        if case .posix(let c)? = error as? NWError { noSockets = out.contains(c) } else { noSockets = false }
+        add { $0.failed += 1; if noSockets { $0.noSockets += 1 } }
+    }
+
+    /// `key value` lines; `top <count> <app -> destination>` is the busiest destination.
+    func report() -> String {
+        lock.lock(); defer { lock.unlock() }
+        rotate()
+        let secs = Int(Date().timeIntervalSince(since)) + (prev.relays > 0 ? 60 : 0)
+        let top = prev.byDest.merging(cur.byDest, uniquingKeysWith: +).max { $0.value < $1.value }
+        var t = "window \(secs)\nrelays \(prev.relays + cur.relays)\nfailed \(prev.failed + cur.failed)\n"
+        t += "slow \(prev.slow + cur.slow)\nnosockets \(prev.noSockets + cur.noSockets)\n"
+        if let top { t += "top \(top.value) \(top.key)\n" }
+        return t
     }
 }
 
@@ -154,6 +200,7 @@ private final class TCPRelay {
         label = "\(key) -> \(ep.hostname):\(ep.port)"
         self.buckets = buckets
         scope = Interfaces.scoped(flow)?.index ?? 0
+        Health.shared.relayed(label)
     }
 
     func start() { queue.async { self.connect() } }
@@ -207,6 +254,7 @@ private final class TCPRelay {
         connected = true
         setWriter(false)
         let t = Date().timeIntervalSince(started)
+        if t > 1 { Health.shared.slow() }
         if t > 1 { log.info("slow connect \(t, format: .fixed(precision: 1)) s: \(self.label, privacy: .public)") }
         flow.open(withLocalEndpoint: nil) { error in
             self.queue.async {
@@ -297,6 +345,7 @@ private final class TCPRelay {
         guard !closed else { return }
         closed = true
         if let error {
+            Health.shared.failed(error)
             let what = connected ? "relay ended with error" : "connect failed"
             log.info("\(what, privacy: .public) after \(Date().timeIntervalSince(self.started), format: .fixed(precision: 1)) s: \(self.label, privacy: .public): \(String(describing: error), privacy: .public)")
         }

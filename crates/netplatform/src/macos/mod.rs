@@ -2,7 +2,10 @@
 //! speed limits (transparent proxy) in the NetWarden network extension, which the app bundle's
 //! Swift code installs and talks to through [`MacShim`]. See PLAN.md.
 
+mod doctor;
 mod nettop;
+
+pub use doctor::system_checks;
 
 /// Runs a command, giving up (and killing it) after `secs`: a stalled network must not freeze the caller.
 pub(crate) fn run_timeout(cmd: &mut std::process::Command, secs: u64) -> Option<std::process::Output> {
@@ -291,6 +294,13 @@ impl NetBackend for MacBackend {
         interfaces()
     }
 
+    fn checks(&self) -> Vec<netcore::doctor::Check> {
+        match extension_state(2) {
+            (2, report) => health_checks(&report),
+            _ => Vec::new(), // no report yet, or not the app bundle
+        }
+    }
+
     fn status(&self) -> BackendStatus {
         let p = &self.policy;
         BackendStatus {
@@ -456,8 +466,46 @@ impl NetBackend for MacBackend {
     }
 }
 
+/// Reads the extension's relay counts (`Health.report` in macos/Proxy/Provider.swift).
+fn health_checks(report: &str) -> Vec<netcore::doctor::Check> {
+    use netcore::doctor::{Check, Level};
+    let n = |k: &str| report.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(' ')?.parse::<u64>().ok()).unwrap_or(0);
+    let (secs, relays, failed, slow, no_sockets) = (n("window"), n("relays"), n("failed"), n("slow"), n("nosockets"));
+    let top = report.lines().find_map(|l| {
+        let (count, dest) = l.strip_prefix("top ")?.split_once(' ')?;
+        Some((count.parse::<u64>().ok()?, dest.to_string()))
+    });
+    let name = "Extension relay";
+    let mut v = Vec::new();
+    // A browser reuses its connections; hundreds to one destination in a minute or two is a loop.
+    if let Some((count, dest)) = top.filter(|t| t.0 >= 300) {
+        v.push(Check::new("Connection loop", Level::Fail, format!("{dest} was opened {count} times in {secs} s. Another proxy or filter is probably sending traffic back through NetWarden; turn it off or switch its mode, then report it.")));
+    }
+    if no_sockets > 0 {
+        v.push(Check::new("Extension sockets", Level::Fail, format!("the extension ran out of sockets {no_sockets} times in {secs} s; new connections fail")));
+    }
+    let detail = format!("{relays} connections in the last {secs} s, {failed} failed, {slow} slow to connect");
+    v.push(if failed >= 50 && failed * 2 >= relays {
+        Check::new(name, Level::Warn, format!("{detail}. Many connections fail: the network or something in front of it is struggling."))
+    } else {
+        Check::new(name, Level::Ok, detail)
+    });
+    v
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn health_report_spots_loops() {
+        use netcore::doctor::Level;
+        let ok = super::health_checks("window 90\nrelays 400\nfailed 3\nslow 1\nnosockets 0\ntop 40 /usr/bin/curl -> 1.1.1.1:443\n");
+        assert_eq!(ok.len(), 1);
+        assert_eq!(ok[0].level, Level::Ok);
+        let bad = super::health_checks("window 60\nrelays 3400\nfailed 3000\nslow 300\nnosockets 548\ntop 968 /applications/adguard.app/contents/macos/adguard_service -> 44.253.115.88:443\n");
+        assert_eq!(bad.iter().map(|c| c.level).collect::<Vec<_>>(), [Level::Fail, Level::Fail, Level::Warn]);
+        assert!(bad[0].detail.starts_with("/applications/adguard.app/contents/macos/adguard_service -> 44.253.115.88:443 was opened 968 times"));
+    }
+
     use super::*;
     use netcore::AppPolicy;
 
