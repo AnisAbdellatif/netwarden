@@ -64,7 +64,7 @@ final class Provider: NETransparentProxyProvider {
     private var relayed = 0
 
     override func handleNewFlow(_ flow: NEAppProxyFlow) -> Bool {
-        guard let key = Rules.key(flow.metaData.sourceAppAuditToken), !Self.passThrough(key) else { return false }
+        guard let key = Rules.key(flow.metaData.sourceAppAuditToken), !Self.passThrough(key), Rules.shared.shouldRelay(key) else { return false }
         let buckets = Rules.shared.buckets(for: key)
         relayed += 1
         if relayed % 200 == 1 { log.info("relayed \(self.relayed) flows, latest from \(key, privacy: .public)") }

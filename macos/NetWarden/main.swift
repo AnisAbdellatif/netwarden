@@ -209,6 +209,9 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
         let f = NEFilterManager.shared()
         f.loadFromPreferences { error in
             if let error { return self.setFilter(3, "couldn't read the filter settings: \(error.localizedDescription)") }
+            // Saving makes macOS reload every network extension (it dropped Tailscale), so only when it changed.
+            if f.isEnabled, let c = f.providerConfiguration, c.filterSockets, !c.filterPackets,
+               c.filterDataProviderBundleIdentifier == extensionID { return self.setFilter(2, "running") }
             let config = NEFilterProviderConfiguration()
             config.filterSockets = true
             config.filterPackets = false

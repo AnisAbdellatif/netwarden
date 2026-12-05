@@ -4,6 +4,19 @@
 
 mod nettop;
 
+/// Runs a command, giving up (and killing it) after `secs`: a stalled network must not freeze the caller.
+pub(crate) fn run_timeout(cmd: &mut std::process::Command, secs: u64) -> Option<std::process::Output> {
+    use std::process::Stdio;
+    let child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
+    let pid = child.id() as i32;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || { let _ = tx.send(child.wait_with_output()); });
+    match rx.recv_timeout(std::time::Duration::from_secs(secs)) {
+        Ok(out) => out.ok(),
+        Err(_) => { unsafe { libc::kill(pid, libc::SIGKILL) }; None }
+    }
+}
+
 use crate::BackendOptions;
 use netcore::backend::NetworkInterface;
 use netcore::{
@@ -70,22 +83,16 @@ fn extension_state(which: i32) -> (i32, String) {
 /// `Rules.update` in macos/Proxy/Rules.swift.
 fn policy_text(policy: &Policy) -> String {
     let flag = |b: bool| if b { "1" } else { "0" };
-    policy
-        .apps
-        .iter()
-        .filter(|a| a.deny_in || a.deny_out || a.limit_in.is_some() || a.limit_out.is_some())
-        .filter(|a| !a.key.contains('\n'))
-        .map(|a| {
-            format!(
-                "{}\t{}\t{}\t{}\t{}\n",
-                flag(a.deny_in),
-                flag(a.deny_out),
-                a.limit_in.unwrap_or(0),
-                a.limit_out.unwrap_or(0),
-                a.key
-            )
-        })
-        .collect()
+    let mut out = String::new();
+    if std::env::var_os("NETWARDEN_RELAY_ALL").is_some_and(|v| v == "1") {
+        out.push_str("relay_all\n");
+    }
+    for a in policy.apps.iter().filter(|a| a.deny_in || a.deny_out || a.limit_in.is_some() || a.limit_out.is_some()) {
+        if a.key.contains('\n') { continue; }
+        out += &format!("{}\t{}\t{}\t{}\t{}\n", flag(a.deny_in), flag(a.deny_out),
+            a.limit_in.unwrap_or(0), a.limit_out.unwrap_or(0), a.key);
+    }
+    out
 }
 
 /// "Google Chrome" for ".../Google Chrome.app/Contents/MacOS/Google Chrome": the innermost
@@ -199,9 +206,7 @@ fn ports() -> &'static HashMap<String, String> {
     // "Hardware Port: Wi-Fi\nDevice: en0" pairs; asked once, they don't change while running.
     static PORTS: OnceLock<HashMap<String, String>> = OnceLock::new();
     PORTS.get_or_init(|| {
-        let out = std::process::Command::new("/usr/sbin/networksetup")
-            .arg("-listallhardwareports")
-            .output()
+        let out = run_timeout(std::process::Command::new("/usr/sbin/networksetup").arg("-listallhardwareports"), 3)
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
             .unwrap_or_default();
         let mut map = HashMap::new();
@@ -398,10 +403,7 @@ impl NetBackend for MacBackend {
     }
 
     fn host_name(&self) -> String {
-        std::process::Command::new("/usr/sbin/scutil")
-            .args(["--get", "ComputerName"])
-            .output()
-            .ok()
+        run_timeout(std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]), 3)
             .and_then(|o| String::from_utf8(o.stdout).ok())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
@@ -428,6 +430,14 @@ impl NetBackend for MacBackend {
 mod tests {
     use super::*;
     use netcore::AppPolicy;
+
+    #[test]
+    fn run_timeout_kills_a_stalled_command() {
+        let t = std::time::Instant::now();
+        assert!(run_timeout(std::process::Command::new("/bin/sleep").arg("30"), 1).is_none());
+        assert!(t.elapsed().as_secs() < 5);
+        assert!(run_timeout(std::process::Command::new("/bin/echo").arg("x"), 3).is_some());
+    }
 
     #[test]
     fn policy_lines() {

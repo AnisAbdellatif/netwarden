@@ -84,3 +84,7 @@ Same design, retried one change at a time with an automatic back-out:
 - QUIC (UDP) can only be delayed or dropped, not smoothly shaped.
 - Developer ID entitlement names and the release script are unverified until the first release run.
 - Extension process appears in nettop's list like any other app.
+
+## 2026-12-05: coexistence with AdGuard (automatic proxy) and Tailscale
+
+Launching the app cut the internet, dropped Tailscale and hung the window (hang report: main thread in `poll`; extension CPU report: path-evaluation storm). Fixes (untested against Tailscale; verify in the UTM VM): relay only apps with a limit (relay-all is opt-in via `NETWARDEN_RELAY_ALL=1`, `relay_all` line in the policy text); `startFilter` skips `saveToPreferences` when the filter is already configured (a save reloads all network extensions); `nettop`, `networksetup` and `scutil` calls time out (`run_timeout`) so a stalled network can't freeze the poller or the UI.
