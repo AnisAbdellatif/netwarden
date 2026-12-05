@@ -351,10 +351,6 @@ impl RuleSet {
             })
     }
 
-    pub fn priority_rule(&self, key: &str) -> Option<&Rule> {
-        self.ranked(key).find(|r| r.is_priority())
-    }
-
     /// The priority in force; None = no rule (Normal).
     pub fn effective_priority(&self, key: &str) -> Option<Priority> {
         self.ranked(key).filter(|r| r.enabled).find_map(|r| match r.kind {
