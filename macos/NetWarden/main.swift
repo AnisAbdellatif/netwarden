@@ -21,6 +21,11 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
     private var health = "" // the extension's relay counts, from its reply to the last rules message
     private var healthAt = Date.distantPast
     private var stopping = 0
+    /// This launch replaced the extension with a new build: the saved proxy configuration must
+    /// be saved again, or macOS keeps failing to start the new build's proxy (seen going from a
+    /// development-signed build to a Developer ID one) while on-demand holds every connection.
+    private var replaced = false
+    private var down = 0 // heartbeats in a row without a running proxy
     /// Set while a deactivation request runs; gets nil on success, else the failure.
     private var removal: ((String?) -> Void)?
 
@@ -39,13 +44,13 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
         if which == 1 {
             guard filterCode == 2 else { return (filterCode, filterMessage) }
             return NEFilterManager.shared().isEnabled
-                ? (2, "running") : (3, "the filter was turned off (System Settings → Network → VPN & Filters)")
+                ? (2, "running") : (3, "the filter was turned off; reopen NetWarden to turn it back on")
         }
         guard code == 2, let status = manager?.connection.status else { return (code, message) }
         switch status {
         case .connected: return (2, "running")
         case .connecting, .reasserting: return (1, "starting the proxy")
-        default: return (3, "the proxy stopped (System Settings → Network → VPN & Filters)")
+        default: return (3, "the proxy stopped; reopen NetWarden to restart it")
         }
     }
 
@@ -59,7 +64,8 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
 
     func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
                  withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
-        .replace
+        replaced = true
+        return .replace
     }
 
     func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
@@ -114,15 +120,32 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
     /// (`NetBackend::heartbeat`, every 5 s through `set_policy`); when it stops (the engine
     /// crashed, hung or was killed) the extension drops the rules and keeps relaying without
     /// limits. See `Provider.startWatchdog`.
+    /// A proxy that can't start holds every connection (on-demand), so after 15 s down the
+    /// configuration is saved again (macOS reloads it), and after 30 s the proxy is turned off.
     private func startHeartbeat(_ m: NETransparentProxyManager) {
         heartbeat?.invalidate()
         heartbeat = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
-            switch m.connection.status {
-            // Also restarts the proxy after macOS replaced the extension with a new build.
-            case .disconnected, .invalid: try? m.connection.startVPNTunnel()
-            default: break
+            if m.connection.status == .connected { self.down = 0; return }
+            self.down += 1
+            switch self.down {
+            case 3: self.startProxy(force: true)
+            case 6...: self.turnOff(m)
+            default:
+                // Also restarts the proxy after macOS replaced the extension with a new build.
+                if [.disconnected, .invalid].contains(m.connection.status) { try? m.connection.startVPNTunnel() }
             }
         }
+    }
+
+    /// Gives the network back when the proxy won't start; the next launch turns it on again.
+    private func turnOff(_ m: NETransparentProxyManager) {
+        heartbeat?.invalidate()
+        down = 0
+        m.connection.stopVPNTunnel()
+        m.isOnDemandEnabled = false
+        m.isEnabled = false
+        m.saveToPreferences { _ in }
+        set(3, "the proxy couldn't start, so NetWarden turned it off to keep the internet working. Reopen NetWarden to try again; if it fails again, save a report on this page")
     }
 
     /// On quit: only the rules stop. The proxy and filter keep running (from boot, too), so
@@ -237,7 +260,8 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
         }
     }
 
-    private func startProxy(attempt: Int = 0) {
+    /// `force`: save the configuration even when it looks current (see `replaced`).
+    private func startProxy(attempt: Int = 0, force: Bool = false) {
         set(1, "configuring the proxy")
         NETransparentProxyManager.loadAllFromPreferences { managers, error in
             if let error { return self.set(3, "couldn't read the proxy settings: \(error.localizedDescription)") }
@@ -252,7 +276,10 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
                     self.set(3, "couldn't start the proxy: \(error.localizedDescription)")
                 }
             }
-            if m.isEnabled, m.isOnDemandEnabled, m.protocolConfiguration != nil { return start() }
+            // Switched off meanwhile (`--disable-extension`, System Settings): a repair leaves it off.
+            if force, !m.isEnabled { self.heartbeat?.invalidate(); return self.set(3, "the proxy was turned off; reopen NetWarden to turn it back on") }
+            if m.isEnabled, m.isOnDemandEnabled, m.protocolConfiguration != nil, !force, !self.replaced { return start() }
+            self.replaced = false
             // First run: macOS asks the person to allow the proxy configuration.
             let proto = NETunnelProviderProtocol()
             proto.providerBundleIdentifier = extensionID
@@ -266,7 +293,7 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
             m.saveToPreferences { error in
                 if let error {
                     // Fails with "IPC failed" while macOS is still swapping in a new extension build.
-                    if attempt < 3 { return DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.startProxy(attempt: attempt + 1) } }
+                    if attempt < 3 { return DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.startProxy(attempt: attempt + 1, force: true) } }
                     return self.set(3, "couldn't save the proxy settings: \(error.localizedDescription)")
                 }
                 // A saved configuration must be reloaded before it can start.
