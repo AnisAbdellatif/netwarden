@@ -18,7 +18,14 @@ pub struct Sample {
 
 pub fn sample() -> Result<Sample, String> {
     let out = super::run_timeout(
-        Command::new("/usr/bin/nettop").args(["-L", "1", "-x", "-n", "-J", "state,bytes_in,bytes_out"]),
+        Command::new("/usr/bin/nettop").args([
+            "-L",
+            "1",
+            "-x",
+            "-n",
+            "-J",
+            "state,bytes_in,bytes_out",
+        ]),
         5,
     )
     .ok_or("nettop didn't answer in 5 s")?;
@@ -50,7 +57,9 @@ pub fn parse(text: &str) -> Sample {
         let (bin, bout) = (num(c_in), num(c_out));
         // Process names can hold spaces ("Brave Browser H.18116"); connection rows start with
         // the protocol.
-        let conn = f[0].split_once(' ').filter(|(p, _)| matches!(*p, "tcp4" | "tcp6" | "udp4" | "udp6"));
+        let conn = f[0]
+            .split_once(' ')
+            .filter(|(p, _)| matches!(*p, "tcp4" | "tcp6" | "udp4" | "udp6"));
         if let Some((proto, addrs)) = conn {
             let (Some(pid), Some(conn)) = (pid, parse_conn(proto, addrs)) else {
                 continue;
@@ -140,12 +149,23 @@ impl Differ {
         for (c, i, o) in &s.conns {
             let key = (c.pid, c.proto, c.local, c.remote);
             let prev = self.conns.get(&key);
+            // nettop's per-process totals include loopback (a proxy and its player in one app
+            // count every byte twice); it never reaches a network, so take it out.
+            if c.remote.is_some_and(|r| r.ip().is_loopback()) {
+                if let Some(t) = traffic.get_mut(&c.pid) {
+                    t.0 =
+                        t.0.saturating_sub(fresh(*i, prev.map(|p| p.0), self.primed));
+                    t.1 =
+                        t.1.saturating_sub(fresh(*o, prev.map(|p| p.1), self.primed));
+                }
+            }
             if c.remote.is_some_and(|r| is_local(r.ip())) {
                 local.0 += fresh(*i, prev.map(|p| p.0), self.primed);
                 local.1 += fresh(*o, prev.map(|p| p.1), self.primed);
             }
             conns.insert(key, (*i, *o));
         }
+        traffic.retain(|_, d| *d != (0, 0));
         self.procs = procs;
         self.conns = conns;
         self.primed = true;
@@ -201,6 +221,28 @@ tcp4 10.0.0.2:5000<->1.1.1.1:443,Established,500,600,
         assert_eq!(t[&382], (10, 0));
         assert_eq!(t[&7], (5, 0)); // started after the baseline: counted from zero
         assert_eq!(local, (0, 0)); // 17.57.146.22 is on the Internet
+    }
+
+    #[test]
+    fn loopback_is_not_network_traffic() {
+        let mut d = Differ::default();
+        let mut s = parse(OUT);
+        s.conns.push((
+            ConnInfo {
+                pid: 382,
+                proto: Proto::Tcp,
+                local: "127.0.0.1:9000".parse().unwrap(),
+                remote: Some("127.0.0.1:50000".parse().unwrap()),
+                state: "Established".into(),
+            },
+            0,
+            0,
+        ));
+        d.step(&s);
+        s.procs.get_mut(&382).unwrap().2 += 1000 + 10;
+        s.conns[2].2 += 10; // real traffic
+        s.conns.last_mut().unwrap().2 += 1000; // loopback
+        assert_eq!(d.step(&s).0[&382], (0, 10));
     }
 
     #[test]
