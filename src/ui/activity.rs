@@ -138,13 +138,11 @@ pub fn show(
     actions: &mut Vec<Action>,
     ctx: &egui::Context,
 ) {
-    ui.add_space(4.0);
-    filter_row(app, ui, actions);
-    ui.add_space(6.0);
     table(app, ui, actions, ctx);
 }
 
-fn filter_row(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+/// Page-header controls for Activity (visibility filter, reset totals, settings); called by the shell.
+pub fn header_controls(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         // Keep the original filter strip height after removing the Rate and sort controls.
         ui.set_min_height(28.0);

@@ -1103,7 +1103,10 @@ impl NetWardenApp {
                     .inner_margin(egui::Margin::symmetric(6, 6)),
             )
             .show(ui, |ui| match self.tab {
-                Tab::Activity => activity::show(self, ui, actions, ctx),
+                Tab::Activity => {
+                activity::header_controls(self, ui, actions);
+                activity::show(self, ui, actions, ctx)
+            }
                 Tab::Rules => rules_view::show(self, ui, actions),
                 Tab::Status => status_view::show(self, ui, actions),
                 Tab::Apps => lists::applications(self, ui, actions, ctx),
