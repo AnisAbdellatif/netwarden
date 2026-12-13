@@ -23,6 +23,7 @@ netcore = { path = "crates/netcore" }
 netplatform = { path = "crates/netplatform" }
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
 egui_extras = "0.38"
+egui-phosphor = { version = "0.15", default-features = false, features = ["regular"] }
 # Keep the pre-0.37 monochrome emoji/icon fonts (the glyphs the UI uses); 0.37+ otherwise needs system fonts.
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 image = { version = "0.25", default-features = false, features = ["png"] }

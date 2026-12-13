@@ -5,6 +5,8 @@
 //! pane with the Info View and the Traffic chart.
 
 mod about;
+mod gallery;
+mod kit;
 mod activity;
 mod chart;
 mod doctor;
@@ -211,6 +213,8 @@ pub struct NetWardenApp {
     notice: Option<String>,
     uninstall: Option<Uninstall>,
     about: bool,
+    /// Dev aid: `NETWARDEN_SHOT_GALLERY=<page>` draws the kit gallery instead of the app.
+    gallery: Option<u8>,
     screenshot: Option<Screenshot>,
     /// 2-second history buckets shown across the chart.
     chart_buckets: usize,
@@ -274,6 +278,7 @@ impl NetWardenApp {
             new_rule: Default::default(),
             uninstall: None,
             about: false,
+            gallery: None,
             notice: watch_only
                 .map(|m| format!("{m}.\nThis window only watches; rule changes are disabled.")),
             screenshot: screenshot.map(|path| Screenshot {
@@ -298,6 +303,29 @@ impl NetWardenApp {
             doctor: doctor::Doctor::default(),
         };
         app.about = app.screenshot.is_some() && std::env::var_os("NETWARDEN_SHOT_ABOUT").is_some();
+        if app.screenshot.is_some() {
+            app.gallery = std::env::var("NETWARDEN_SHOT_GALLERY")
+                .ok()
+                .map(|p| p.parse().unwrap_or(1));
+            // `NETWARDEN_SHOT_TAB=<name>` opens that tab; `NETWARDEN_SHOT_SELECT=1` selects an app row.
+            let tab = std::env::var("NETWARDEN_SHOT_TAB").unwrap_or_default();
+            if let Some((_, t)) = [
+                ("activity", Tab::Activity),
+                ("rules", Tab::Rules),
+                ("filters", Tab::Filters),
+                ("apps", Tab::Apps),
+                ("networks", Tab::Networks),
+                ("blocker", Tab::Blocker),
+                ("priorities", Tab::Priorities),
+                ("quotas", Tab::Quotas),
+                ("status", Tab::Status),
+            ]
+            .into_iter()
+            .find(|(n, _)| *n == tab)
+            {
+                app.tab = t;
+            }
+        }
         // Dev aid: `NETWARDEN_SHOT_OPTIONS=<page>` with --screenshot captures the Options dialog on that page.
         if let Some(page) = app
             .screenshot
@@ -1132,6 +1160,19 @@ impl NetWardenApp {
             return;
         }
         self.apply_zoom(ctx);
+        if let Some(page) = self.gallery {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(theme::BG_APP))
+                .show(ui, |ui| gallery::show(ui, page));
+            self.handle_screenshot(ctx);
+            return;
+        }
+        if self.screenshot.is_some()
+            && self.selected.is_none()
+            && std::env::var_os("NETWARDEN_SHOT_SELECT").is_some()
+        {
+            self.selected = self.engine.apps.keys().next().cloned();
+        }
         if self.screenshot.is_none() {
             let engine = &self.engine;
             self.doctor
