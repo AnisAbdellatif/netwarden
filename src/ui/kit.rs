@@ -2,9 +2,6 @@
 //! Spec: docs/design/ui-redesign.md ("Widget kit"). Disabled = the ui's 40% opacity, no hover.
 //! Tooltips are added by callers with `.on_hover_text`. Icons are `theme::icon::NAME` (Phosphor Regular).
 
-// The pages adopt the kit in the next phase; until then most of it is unused.
-#![allow(dead_code)]
-
 use super::theme::*;
 use eframe::egui::{
     self, epaint::RectShape, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Layout,
@@ -70,7 +67,6 @@ fn lighten(c: Color32, t: f32) -> Color32 {
 
 /// Hover/press/focus of one control, with the 0.12 s hover animation.
 struct St {
-    hover: bool,
     press: bool,
     focus: bool,
     t: f32,
@@ -82,7 +78,6 @@ fn state(ui: &Ui, resp: &Response) -> St {
     let focus =
         f == Force::Focus || (resp.has_focus() && ui.is_enabled() && keyboard_mode(ui.ctx()));
     St {
-        hover,
         press: resp.is_pointer_button_down_on(),
         focus,
         t: ui
@@ -109,10 +104,6 @@ fn galley(ui: &Ui, text: &str, font: FontId) -> Arc<egui::Galley> {
 fn put(ui: &Ui, g: &Arc<egui::Galley>, x: f32, cy: f32, color: Color32) {
     ui.painter()
         .galley(Pos2::new(x, cy - g.size().y / 2.0), g.clone(), color);
-}
-
-fn icon_font(size: f32) -> FontId {
-    FontId::proportional(size)
 }
 
 fn clickable(resp: Response) -> Response {
@@ -212,7 +203,6 @@ pub struct Button<'a> {
     icon: Option<Icon>,
     kind: Kind,
     size: Size,
-    min_w: f32,
 }
 
 impl<'a> Button<'a> {
@@ -222,7 +212,6 @@ impl<'a> Button<'a> {
             icon: None,
             kind,
             size: Size::Md,
-            min_w: 0.0,
         }
     }
     pub fn icon(mut self, icon: Icon) -> Self {
@@ -231,10 +220,6 @@ impl<'a> Button<'a> {
     }
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
-        self
-    }
-    pub fn min_width(mut self, w: f32) -> Self {
-        self.min_w = w;
         self
     }
 }
@@ -253,7 +238,7 @@ impl Widget for Button<'_> {
         };
         let content =
             lg.as_ref().map_or(0.0, |g| g.size().x) + ig.as_ref().map_or(0.0, |g| g.size().x) + gap;
-        let size = Vec2::new((content + 2.0 * pad).max(self.min_w), self.size.h());
+        let size = Vec2::new(content + 2.0 * pad, self.size.h());
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
         let resp = clickable(resp);
         resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), self.label));
@@ -453,13 +438,8 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     switch_inner(ui, on, None)
 }
 
-/// Switch with a label, to its left (`label_left`, settings rows) or right.
-pub fn switch_labeled(ui: &mut Ui, on: &mut bool, label: &str, label_left: bool) -> Response {
-    switch_inner(ui, on, Some((label, label_left)))
-}
-
 /// 16x16 checkbox with optional label (empty = table row toggle). `mixed` draws the indeterminate dash.
-pub fn checkbox_mixed(ui: &mut Ui, on: &mut bool, mixed: bool, text: &str) -> Response {
+fn checkbox_mixed(ui: &mut Ui, on: &mut bool, mixed: bool, text: &str) -> Response {
     let lg = (!text.is_empty()).then(|| galley(ui, text, FontId::proportional(13.0)));
     let lw = lg.as_ref().map_or(0.0, |g| g.size().x + 8.0);
     let (rect, mut resp) =
@@ -803,17 +783,6 @@ impl<T: PartialEq + Clone, F: Fn(&T) -> String> Widget for Select<'_, T, F> {
     }
 }
 
-/// Drop-down with defaults (160 wide); use `Select` for width or swatches.
-pub fn select<T: PartialEq + Clone>(
-    ui: &mut Ui,
-    id: impl egui::AsIdSalt,
-    value: &mut T,
-    options: &[T],
-    fmt: impl Fn(&T) -> String,
-) -> Response {
-    ui.add(Select::new(id, value, options, fmt))
-}
-
 // ---------------------------------------------------------------- text fields
 
 /// Single-line text input: `ui.add(TextField::new(&mut s).hint("Name").width(200.0))`.
@@ -825,7 +794,6 @@ pub struct TextField<'a> {
     suffix: &'a str,
     error: bool,
     mono: bool,
-    password: bool,
     clearable: bool,
     id_salt: Option<Id>,
 }
@@ -840,7 +808,6 @@ impl<'a> TextField<'a> {
             suffix: "",
             error: false,
             mono: false,
-            password: false,
             clearable: false,
             id_salt: None,
         }
@@ -871,10 +838,6 @@ impl<'a> TextField<'a> {
     /// Monospace text (ports, IPs, numbers).
     pub fn mono(mut self, m: bool) -> Self {
         self.mono = m;
-        self
-    }
-    pub fn password(mut self, p: bool) -> Self {
-        self.password = p;
         self
     }
     /// Show an X button while non-empty.
@@ -929,7 +892,6 @@ impl Widget for TextField<'_> {
             .font(font)
             .text_color(TEXT)
             .hint_text(RichText::new(self.hint).color(TEXT_3))
-            .password(self.password)
             .desired_width(inner.width())
             .align(Align2::LEFT_CENTER)
             .min_size(inner.size());
@@ -1075,7 +1037,6 @@ fn chip_impl(ui: &mut Ui, icon: Option<Icon>, text: &str, tone: Tone, click: boo
             state(ui, &resp)
         } else {
             St {
-                hover: false,
                 press: false,
                 focus: false,
                 t: 0.0,
@@ -1181,6 +1142,10 @@ pub fn setting_row(
             let left = ui.vertical(|ui| {
                 ui.set_max_width(w * 0.62);
                 ui.spacing_mut().item_spacing.y = 2.0;
+                if description.is_none() {
+                    // Centre a lone label against the H_MD control.
+                    ui.add_space(((H_MD - ui.text_style_height(&TextStyle::Body)) / 2.0).max(0.0));
+                }
                 label(
                     ui,
                     RichText::new(text).text_style(TextStyle::Body).color(TEXT),
@@ -1472,18 +1437,6 @@ fn divider(ui: &mut Ui, w: f32) {
     ui.painter().rect_filled(r, 0.0, BORDER_SUBTLE);
 }
 
-/// Shorthand for `Modal::new(id, title).footer(footer).show(ctx, open, body)`.
-pub fn modal(
-    ctx: &egui::Context,
-    id: impl egui::AsIdSalt,
-    title: &str,
-    open: &mut bool,
-    body: impl FnOnce(&mut Ui),
-    footer: impl FnOnce(&mut Ui),
-) {
-    Modal::new(id, title).footer(footer).show(ctx, open, body);
-}
-
 /// Centred empty state: icon 32, title, small body, optional primary button (returns true when clicked).
 pub fn empty_state(
     ui: &mut Ui,
@@ -1496,7 +1449,7 @@ pub fn empty_state(
     let top = ((ui.available_height() - 120.0) / 2.0).clamp(16.0, 200.0);
     ui.vertical_centered(|ui| {
         ui.add_space(top);
-        ui.add(egui::Label::new(RichText::new(icon).size(32.0).color(TEXT_3)).selectable(false));
+        ui.add(egui::Label::new(icon_text(icon, 32.0).color(TEXT_3)).selectable(false));
         ui.add_space(4.0);
         title(ui, title_text);
         small(ui, body);
@@ -1642,6 +1595,8 @@ pub fn option_item(ui: &mut Ui, swatch: Option<Color32>, text: &str, checked: bo
 /// Call once on the ui that holds a `TableBuilder`: rows touch, egui_extras' own row fills are
 /// switched off (we paint ours with `table_cell_bg`), and no vertical grid lines.
 pub fn table_style(ui: &mut Ui) {
+    let x = ui.available_rect_before_wrap().x_range();
+    ui.data_mut(|d| d.insert_temp(Id::NULL.with("kit_table_x"), x));
     let sp = ui.spacing_mut();
     sp.item_spacing = Vec2::ZERO;
     let v = ui.visuals_mut();
@@ -1653,13 +1608,24 @@ pub fn table_style(ui: &mut Ui) {
     v.table.outer_stroke = Stroke::NONE;
 }
 
-/// Cell content with 8 px horizontal padding, left-to-right, vertically centred.
+/// Horizontal cell padding: `PAGE_INSET` at the table's left/right edge, 8 px between columns
+/// (the table's x range comes from `table_style`).
+fn cell_pads(ui: &Ui, r: Rect) -> (f32, f32) {
+    let x: Option<egui::Rangef> = ui.data(|d| d.get_temp(Id::NULL.with("kit_table_x")));
+    let Some(x) = x else { return (8.0, 8.0) };
+    let l = if (r.left() - x.min).abs() < 1.0 { PAGE_INSET } else { 8.0 };
+    let rt = if (r.right() - x.max).abs() < 1.0 { PAGE_INSET } else { 8.0 };
+    (l, rt)
+}
+
+/// Cell content with the table padding, left-to-right, vertically centred.
 /// Use inside `row.col`; numeric cells (`num_cell`) right-align themselves within it.
 pub fn table_cell<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let r = ui.max_rect();
+    let (pl, pr) = cell_pads(ui, r);
     let inner = Rect::from_min_max(
-        Pos2::new(r.left() + 8.0, r.top()),
-        Pos2::new((r.right() - 8.0).max(r.left() + 8.0), r.bottom()),
+        Pos2::new(r.left() + pl, r.top()),
+        Pos2::new((r.right() - pr).max(r.left() + pl), r.bottom()),
     );
     ui.scope_builder(
         UiBuilder::new()
@@ -1724,7 +1690,8 @@ pub fn table_header_label(ui: &mut Ui, text: &str, sort: Option<bool>, align: Al
     let fg = if sort.is_some() || hovered { TEXT_2 } else { TEXT_3 };
     let cy = cell.center().y;
     let tw = g.size().x + aw;
-    let mut x = if align == Align::Max { cell.right() - 8.0 - tw } else { cell.left() + 8.0 };
+    let (pl, pr) = cell_pads(ui, cell);
+    let mut x = if align == Align::Max { cell.right() - pr - tw } else { cell.left() + pl };
     put(ui, &g, x, cy, fg);
     x += g.size().x + 2.0;
     if let Some(a) = &ag {

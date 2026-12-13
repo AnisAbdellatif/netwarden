@@ -63,7 +63,7 @@ enum W {
 }
 
 /// Horizontal page padding of tables.
-const PAD: f32 = 20.0;
+const PAD: f32 = theme::PAGE_INSET;
 
 fn col_rects(rect: Rect, ws: &[W]) -> Vec<Rect> {
     let inner = rect.shrink2(vec2(PAD, 0.0));
@@ -145,6 +145,7 @@ fn page(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
 /// 20 px side padding for non-table content.
 fn padded(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(PAD);
         ui.vertical(|ui| {
             ui.set_width(ui.available_width() - PAD);
@@ -224,7 +225,7 @@ pub(super) fn filters(app: &mut NetWardenApp, ui: &mut egui::Ui) {
             let selected = *editable && v.filter_selected.as_deref() == Some(name.as_str());
             let resp = table_row(ui, &ws, selected, |ui, i, hov| match i {
                 0 => {
-                    ui.label(RichText::new(icon::FUNNEL).size(14.0).color(theme::TEXT_3));
+                    ui.label(theme::icon_text(icon::FUNNEL, 14.0).color(theme::TEXT_3));
                     txt(ui, name, theme::TEXT);
                 }
                 1 => txt(ui, *kind, theme::TEXT_2),

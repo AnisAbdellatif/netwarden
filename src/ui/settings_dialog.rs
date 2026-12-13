@@ -1,4 +1,4 @@
-//! Settings dialog (was "Options"): `kit::Modal` 820 x 560 with a flat nav (SERVICE / CLIENT groups) and
+//! Settings dialog (was "Options"): `kit::Modal` 820 x min(640, window - 80) with a flat nav (SERVICE / CLIENT groups) and
 //! cards of setting rows. Settings NetWarden does not have are shown disabled with a tooltip.
 use super::{
     kit::{self, Badge, Kind},
@@ -22,22 +22,9 @@ const NAV: [(&str, Icon); 11] = [
     ("Connection History", icon::CLOCK_COUNTER_CLOCKWISE),
     ("Traffic Chart", icon::CHART_LINE),
 ];
-const TITLES: &[&str] = &[
-    "Service general options",
-    "Service blocker options",
-    "Traffic stats options",
-    "Client general options",
-    "Language settings",
-    "Theme settings",
-    "Activity view",
-    "Tray icon options",
-    "Update options",
-    "Connection history options",
-    "Traffic chart options",
-];
 const NA: &str = "Not available in NetWarden";
 const NAV_W: f32 = 200.0;
-const HEIGHT: f32 = 560.0;
+const HEIGHT: f32 = 640.0;
 
 pub(super) struct SettingsDialog {
     pub(super) page: usize,
@@ -116,7 +103,7 @@ fn row_off(ui: &mut egui::Ui, label: &str, on: bool) {
 }
 
 fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data_dir: &std::path::Path) {
-    kit::page_title(ui, TITLES[draft.page]);
+    kit::page_title(ui, NAV[draft.page].0);
     ui.add_space(8.0);
     match draft.page {
         0 => {
@@ -166,7 +153,7 @@ fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data
             });
         }
         3 => {
-            kit::card_titled(ui, "General", |ui| {
+            kit::card_titled(ui, "Startup and units", |ui| {
                 row_off(ui, "Run the client on system startup", false);
                 kit::setting_row(ui, "First day of month", None, |ui| fixed_select(ui, "first-day", 100.0, "1", NA));
                 kit::setting_row(ui, "Unit system", None, |ui| {
@@ -175,7 +162,7 @@ fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data
             });
         }
         4 => {
-            kit::card_titled(ui, "Language", |ui| {
+            kit::card_titled(ui, "Interface language", |ui| {
                 kit::setting_row(ui, "Select language", None, |ui| fixed_select(ui, "language", 200.0, "English", NA));
             });
         }
@@ -252,7 +239,7 @@ fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data
             });
         }
         7 => {
-            kit::card_titled(ui, "Tray icon", |ui| {
+            kit::card_titled(ui, "Behaviour", |ui| {
                 for label in ["Show Tray icon", "Minimize to Tray", "Close to Tray"] {
                     row_off(ui, label, false);
                 }
@@ -277,7 +264,7 @@ fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data
             kit::card_titled(ui, "General", |ui| {
                 kit::setting_row(ui, "Stream", None, |ui| {
                     let opts = [ChartStream::Both, ChartStream::Upload, ChartStream::Download];
-                    ui.add(kit::Select::new("chart-stream", &mut draft.ui.chart_stream, &opts, |s| s.label().to_string()).width(170.0));
+                    ui.add(kit::Select::new("chart-stream", &mut draft.ui.chart_stream, &opts, |s| s.label().to_string()).width(210.0));
                 });
                 kit::setting_row(ui, "Time", None, |ui| {
                     ui.add(kit::Select::new("chart-time", &mut draft.ui.chart_buckets, &[60, 300, 600], |b| format!("{} mins", b / 30)).width(170.0));
@@ -317,14 +304,14 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
         return;
     };
     let (mut apply, mut close, mut open) = (false, false, true);
-    let height = HEIGHT.min(ctx.content_rect().height() - 32.0);
+    let height = HEIGHT.min(ctx.content_rect().height() - 80.0);
     let body_h = height - 52.0 - 1.0 - 65.0;
     let dirty = draft.dirty();
     let error = draft.error.clone();
     let data_dir = app.engine.config_dir().to_path_buf();
     kit::Modal::new("settings-dialog", "Settings")
         .width(820.0)
-        .height(HEIGHT)
+        .height(height)
         .padding(0.0)
         .footer(|ui| {
             // Right-to-left: rightmost first.
@@ -351,7 +338,9 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
                 let mut left = ui.new_child(
                     egui::UiBuilder::new().max_rect(rect.shrink2(vec2(8.0, 0.0))).layout(Layout::top_down(Align::Min)),
                 );
-                nav(&mut left, &mut draft);
+                egui::ScrollArea::vertical().id_salt("settings-nav").auto_shrink([false, false]).show(&mut left, |ui| {
+                    nav(ui, &mut draft);
+                });
                 let pane = egui::Rect::from_min_size(rect.right_top() + vec2(1.0, 0.0), vec2(820.0 - NAV_W - 1.0, body_h));
                 let mut right = ui.new_child(egui::UiBuilder::new().max_rect(pane).layout(Layout::top_down(Align::Min)));
                 egui::ScrollArea::vertical().id_salt(("settings-page", draft.page)).auto_shrink([false, false]).show(&mut right, |ui| {

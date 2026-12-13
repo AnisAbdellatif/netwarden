@@ -218,8 +218,6 @@ pub struct NetWardenApp {
     cols: settings::Columns,
     auto_refresh: bool,
     settings_dialog: Option<settings_dialog::SettingsDialog>,
-    info_rules_open: bool,
-    info_tools_open: bool,
     chart_paused: Option<netcore::meter::History>,
     limit_editor: Option<LimitEditor>,
     new_rule: rules_view::NewRuleForm,
@@ -291,8 +289,6 @@ impl NetWardenApp {
             cols: ui_settings.cols,
             auto_refresh: ui_settings.auto_refresh,
             settings_dialog: None,
-            info_rules_open: true,
-            info_tools_open: true,
             chart_paused: None,
             limit_editor: None,
             new_rule: Default::default(),
@@ -419,7 +415,7 @@ impl NetWardenApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(theme::icon::ARROW_CIRCLE_UP).size(16.0).color(theme::ACCENT));
+                    ui.label(theme::icon_text(theme::icon::ARROW_CIRCLE_UP, 16.0).color(theme::ACCENT));
                     kit::small(ui, &text);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if !dismiss.is_empty()
@@ -1602,7 +1598,7 @@ pub fn feature_badge(s: &FeatureState) -> (Color32, String) {
     match s {
         FeatureState::Active => (theme::IN, "on".into()),
         FeatureState::Idle => (theme::ACCENT, "ready".into()),
-        FeatureState::NeedsAdmin => (theme::WARN, "needs administrator".into()),
-        FeatureState::Unavailable(r) => (theme::DENY, r.clone()),
+        FeatureState::NeedsAdmin => (theme::WARNING, "needs administrator".into()),
+        FeatureState::Unavailable(r) => (theme::DANGER, r.clone()),
     }
 }

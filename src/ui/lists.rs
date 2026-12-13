@@ -80,7 +80,7 @@ pub fn applications(
     let mut budget = super::ICONS_PER_FRAME;
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.add_space(8.0);
+        ui.add_space(theme::PAGE_INSET);
         ui.label(kit::rt::small(format!("{} applications", list.len())).color(theme::TEXT_3));
     });
     ui.add_space(4.0);
@@ -160,7 +160,7 @@ pub fn blocker(
     let mut budget = super::ICONS_PER_FRAME;
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        ui.add_space(8.0);
+        ui.add_space(theme::PAGE_INSET);
         let on = app.engine.rules.blocker_on;
         let ready = app.engine.status().firewall.is_ok();
         let (tone, status) = match (on, ready) {
@@ -182,7 +182,7 @@ pub fn blocker(
         }
     });
     ui.horizontal(|ui| {
-        ui.add_space(8.0);
+        ui.add_space(theme::PAGE_INSET);
         ui.label(
             kit::rt::small(
                 "This version blocks by application; zone blocking and prompt requests are unavailable. Higher rule weights take precedence.",

@@ -199,7 +199,7 @@ fn chevron(ui: &mut egui::Ui, open: bool, enabled: bool) -> bool {
             rect.center(),
             Align2::CENTER_CENTER,
             if open { icon::CARET_DOWN } else { icon::CARET_RIGHT },
-            FontId::proportional(12.0),
+            theme::icon_font(12.0),
             color,
         );
         return resp.clicked();
@@ -253,8 +253,6 @@ fn table(
 
     kit::table_style(ui);
     let vis = cols.visible();
-    // Every row has the name, the visible columns, and a blank remainder.
-    let ncols = vis.len() + 2;
     // The remainder column must not see the scroll area's unbounded width.
     let viewport = ui.available_width();
     let mut dragged: Option<Col> = None;
@@ -273,20 +271,20 @@ fn table(
                 .resizable(true)
                 .sense(Sense::click_and_drag())
                 .cell_layout(Layout::left_to_right(Align::Center))
-                .column(Column::initial(320.0).at_least(160.0).clip(true));
+                .column(Column::remainder().at_least(180.0).clip(true));
             for c in &vis {
                 tb = tb.column(match c {
-                    Col::RateIn | Col::RateOut => Column::initial(112.0).at_least(88.0),
-                    Col::RuleStatus => Column::exact(188.0),
-                    Col::TotalIn | Col::TotalOut => Column::initial(96.0).at_least(72.0),
-                    Col::Conns => Column::initial(64.0).at_least(48.0),
-                    Col::LimitIn | Col::LimitOut => Column::initial(130.0).at_least(100.0),
-                    Col::Priority => Column::initial(104.0).at_least(80.0),
-                    Col::FwIn | Col::FwOut => Column::initial(96.0).at_least(72.0),
+                    // Fixed, content-fitting widths; the Name column takes the rest.
+                    Col::RateIn | Col::RateOut => Column::initial(104.0).at_least(96.0),
+                    Col::RuleStatus => Column::exact(180.0),
+                    Col::TotalIn | Col::TotalOut => Column::initial(88.0).at_least(72.0),
+                    Col::Conns => Column::initial(60.0).at_least(48.0),
+                    Col::LimitIn | Col::LimitOut => Column::initial(104.0).at_least(100.0),
+                    Col::Priority => Column::initial(88.0).at_least(80.0),
+                    Col::FwIn | Col::FwOut => Column::initial(84.0).at_least(72.0),
                 });
             }
-            tb.column(Column::remainder().at_least(0.0))
-                .min_scrolled_height(0.0)
+            tb.min_scrolled_height(0.0)
                 .header(theme::HEADER_H, |mut h| {
                     let (_, resp) = h.col(|ui| {
                         kit::table_header_label(
@@ -333,7 +331,6 @@ fn table(
                             actions.push(Action::Sort(sort));
                         }
                     }
-                    h.col(|ui| kit::table_header_label(ui, "", None, Align::Min));
                 })
                 .body(|mut body| {
                     if let (Some(from), Some(pos)) = (dragging, ctx.pointer_interact_pos()) {
@@ -360,7 +357,7 @@ fn table(
                             kit::table_cell(ui, |ui| {
                                 status_dot(ui, any_online);
                                 chevron(ui, true, false);
-                                ui.label(rt::body_2(icon::DESKTOP).size(16.0));
+                                ui.label(theme::icon_text(icon::DESKTOP, 16.0).color(theme::TEXT_2));
                                 ui.add(egui::Label::new(egui::RichText::new(&host).color(theme::TEXT)).truncate());
                             });
                         });
@@ -374,9 +371,6 @@ fn table(
                                 });
                             });
                         }
-                        row.col(|ui| {
-                            bg(ui, xr, root_selected, false);
-                        });
                         if row.response().clicked() {
                             actions.push(Action::Select(None));
                         }
@@ -417,9 +411,6 @@ fn table(
                                     });
                                 });
                             }
-                            row.col(|ui| {
-                                bg(ui, xr, false, false);
-                            });
                             if name == "Filters"
                                 && row.response().on_hover_text("Open Filter List").clicked()
                             {
@@ -469,9 +460,6 @@ fn table(
                                     });
                                 });
                             }
-                            row.col(|ui| {
-                                bg(ui, xr, is_sel, false);
-                            });
                             let resp = row.response();
                             if resp.clicked() {
                                 actions.push(Action::Select(Some(r.key.clone())));
@@ -495,13 +483,12 @@ fn table(
                                             ui.label(rt::num(t).color(if closed { theme::TEXT_3 } else { theme::TEXT_2 }));
                                         });
                                     });
-                                    row.col(|ui| {
-                                        kit::table_cell(ui, |ui| {
-                                            ui.label(rt::small(&c.state).color(theme::TEXT_3));
+                                    if !vis.is_empty() {
+                                        row.col(|ui| {
+                                            kit::table_cell(ui, |ui| {
+                                                ui.label(rt::small(&c.state).color(theme::TEXT_3));
+                                            });
                                         });
-                                    });
-                                    for _ in 2..ncols {
-                                        row.col(|_| {});
                                     }
                                 });
                             }

@@ -197,16 +197,20 @@ fn rules_grid(app: &NetWardenApp, ui: &mut egui::Ui, k: &str, actions: &mut Vec<
     let label = |ui: &mut egui::Ui, t: &str| {
         ui.add(egui::Label::new(kit::rt::body_2(t)).selectable(false));
     };
-    let head = |ui: &mut egui::Ui, t: String, c: Color32| {
-        ui.add(egui::Label::new(kit::rt::caption(t).color(c)).selectable(false));
+    let head = |ui: &mut egui::Ui, t: &str, ic: theme::Icon, c: Color32| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.add(egui::Label::new(kit::rt::caption(t).color(c)).selectable(false));
+            ui.add(egui::Label::new(theme::icon_text(ic, 11.0).color(c)).selectable(false));
+        });
     };
     egui::Grid::new("inspector-rules")
         .num_columns(3)
         .spacing([10.0, 10.0])
         .show(ui, |ui| {
             ui.label("");
-            head(ui, format!("In {}", icon::ARROW_DOWN), theme::IN);
-            head(ui, format!("Out {}", icon::ARROW_UP), theme::OUT);
+            head(ui, "In", icon::ARROW_DOWN, theme::IN);
+            head(ui, "Out", icon::ARROW_UP, theme::OUT);
             ui.end_row();
 
             label(ui, "Blocker");

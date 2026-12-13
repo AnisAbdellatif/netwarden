@@ -98,19 +98,9 @@ fn page1(ui: &mut Ui) {
                 kit::switch(ui, &mut on.clone());
             }
         });
-        row(ui, "switch labeled", |ui, s, on| {
-            if s != S::Error {
-                kit::switch_labeled(ui, &mut on.clone(), "Blocker", true);
-            }
-        });
         row(ui, "checkbox", |ui, s, on| {
             if s != S::Error {
                 kit::checkbox(ui, &mut on.clone(), "Enabled");
-            }
-        });
-        row(ui, "checkbox mixed", |ui, s, on| {
-            if s != S::Error {
-                kit::checkbox_mixed(ui, &mut false, on, "Some");
             }
         });
         row(ui, "segmented", |ui, s, on| {

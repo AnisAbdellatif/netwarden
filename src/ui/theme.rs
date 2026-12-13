@@ -1,9 +1,6 @@
 //! Design tokens (colour, type, radius, size, elevation) and the global egui style.
 //! See docs/design/ui-redesign.md. The widgets that use them live in `kit.rs`.
 
-// Tokens not used by a page yet (the pages migrate in the next phase).
-#![allow(dead_code)]
-
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle,
 };
@@ -30,7 +27,6 @@ pub const BORDER_STRONG: Color32 = Color32::from_rgba_premultiplied(46, 46, 46, 
 pub const TEXT: Color32 = Color32::from_rgb(0xec, 0xed, 0xee);
 pub const TEXT_2: Color32 = Color32::from_rgb(0xa0, 0xa1, 0xa7);
 pub const TEXT_3: Color32 = Color32::from_rgb(0x6b, 0x6c, 0x72);
-pub const TEXT_DISABLED: Color32 = Color32::from_rgb(0x4a, 0x4b, 0x50);
 pub const ACCENT: Color32 = Color32::from_rgb(0x7c, 0x8c, 0xff);
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x90, 0x9e, 0xff);
 /// Download / incoming.
@@ -50,6 +46,8 @@ pub const H_SM: f32 = 24.0;
 pub const H_MD: f32 = 28.0;
 pub const H_LG: f32 = 32.0;
 /// Table row and header row heights.
+/// Horizontal inset of page content (header, toolbars, table cells at the edges).
+pub const PAGE_INSET: f32 = 20.0;
 pub const ROW_H: f32 = 30.0;
 pub const HEADER_H: f32 = 32.0;
 
@@ -59,29 +57,6 @@ pub const SHADOW_POPUP: egui::Shadow = egui::Shadow {
     spread: 0,
     color: Color32::from_black_alpha(115),
 };
-pub const SHADOW_TOOLTIP: egui::Shadow = egui::Shadow {
-    offset: [0, 4],
-    blur: 12,
-    spread: 0,
-    color: Color32::from_black_alpha(89),
-};
-
-// ---- Legacy names, aliased to the nearest token. legacy: remove after page migration ----
-pub const BG: Color32 = BG_APP; // legacy: remove after page migration
-pub const TITLE_BG: Color32 = BG_SIDEBAR; // legacy: remove after page migration
-pub const STRIP: Color32 = BG_CONTROL; // legacy: remove after page migration
-pub const PANEL: Color32 = BG_APP; // legacy: remove after page migration
-pub const PANEL2: Color32 = BG_SURFACE; // legacy: remove after page migration
-pub const CELL: Color32 = BG_CONTROL; // legacy: remove after page migration
-pub const CELL_HI: Color32 = Color32::from_rgb(0x34, 0x35, 0x3c); // legacy: remove after page migration
-pub const LINE: Color32 = BORDER; // legacy: remove after page migration
-pub const DIM: Color32 = TEXT_2; // legacy: remove after page migration
-pub const LIME: Color32 = WARNING; // legacy: remove after page migration
-pub const SELECT: Color32 = ACCENT; // legacy: remove after page migration
-pub const LINK: Color32 = ACCENT_HOVER; // legacy: remove after page migration
-pub const ONLINE: Color32 = SUCCESS; // legacy: remove after page migration
-pub const DENY: Color32 = DANGER; // legacy: remove after page migration
-pub const WARN: Color32 = WARNING; // legacy: remove after page migration
 
 // ---- Type ----
 pub fn ts_page_title() -> TextStyle {
@@ -98,6 +73,20 @@ pub fn ts_caption() -> TextStyle {
 }
 pub fn ts_num() -> TextStyle {
     TextStyle::Name("num".into())
+}
+
+/// Phosphor icons; every icon glyph must be drawn in this family.
+pub fn icon_family() -> FontFamily {
+    FontFamily::Name("icons".into())
+}
+
+pub fn icon_font(size: f32) -> FontId {
+    FontId::new(size, icon_family())
+}
+
+/// `RichText` for an icon glyph.
+pub fn icon_text(glyph: Icon, size: f32) -> egui::RichText {
+    egui::RichText::new(glyph).font(icon_font(size))
 }
 
 /// Semibold Inter (+ the proportional fallbacks); used by `page_title` and `title`.
@@ -126,8 +115,7 @@ fn system_mono_font() -> Option<FontData> {
 
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
-    // Inter on every platform. The TTFs in assets/fonts have their private-use cmap entries stripped
-    // (Inter maps stylistic alternates there, which shadowed Phosphor's icon codepoints).
+    // Unmodified Inter 4.x on every platform.
     for (name, bytes) in [
         ("inter", &include_bytes!("../../assets/fonts/Inter-Regular.ttf")[..]),
         ("inter-semibold", &include_bytes!("../../assets/fonts/Inter-SemiBold.ttf")[..]),
@@ -149,8 +137,14 @@ fn install_fonts(ctx: &egui::Context) {
             .or_default()
             .insert(0, "system-mono".into());
     }
-    // Phosphor Regular, merged into the proportional family (after the text font, before the emoji fonts).
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    // Phosphor Regular in its own family: Inter's private-use glyphs would shadow it if merged.
+    egui_phosphor::add_font_bytes_as_family(
+        &mut fonts,
+        "icons",
+        egui_phosphor::Variant::Regular.font_bytes(),
+    );
+    // The helper builds the family from the proportional list (Inter first); icons only here.
+    fonts.families.insert(icon_family(), vec!["icons".into()]);
     let mut bold = fonts.families[&FontFamily::Proportional].clone();
     bold.insert(0, "inter-semibold".into());
     fonts.families.insert(bold_family(), bold);
@@ -245,76 +239,15 @@ pub fn apply(ctx: &egui::Context) {
 /// Small marks drawn as shapes (the system font lacks some of these symbols).
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mark {
-    /// Hollow circle, like a radio button ("not set" blocker).
-    Radio,
-    /// Square box, ticked when `true`.
-    Check(bool),
-    /// Circle with a bar (priority).
-    Minus,
-    /// Hexagon (quota).
-    Hex,
-    /// ✕
-    Close,
-    /// Tree arrow: open (pointing down-right) or closed (pointing right).
-    Expand(bool),
     /// Filter funnel (the original's yellow filter icon).
     Funnel,
     /// Two tags (the original's "Tags" node).
     Tags,
 }
 
-/// The yellow of the original's filter and tag icons.
-pub const FILTER_YELLOW: Color32 = LIME;
-
 pub fn draw_mark(p: &egui::Painter, c: egui::Pos2, mark: Mark, color: Color32) {
-    use egui::{pos2, vec2, Shape};
-    let s = Stroke::new(1.3_f32, color);
+    use egui::{pos2, Shape};
     match mark {
-        Mark::Radio => {
-            p.circle_stroke(c, 7.5, s);
-        }
-        Mark::Check(on) => {
-            let r = egui::Rect::from_center_size(c, vec2(14.0, 14.0));
-            if on {
-                p.rect_filled(r, 2.0, ACCENT);
-                p.add(Shape::line(
-                    vec![
-                        pos2(c.x - 4.0, c.y),
-                        pos2(c.x - 1.0, c.y + 3.5),
-                        pos2(c.x + 4.5, c.y - 3.5),
-                    ],
-                    Stroke::new(1.8_f32, Color32::WHITE),
-                ));
-            } else {
-                p.rect_stroke(r, 1.0, s, egui::StrokeKind::Inside);
-            }
-        }
-        Mark::Minus => {
-            p.circle_stroke(c, 7.5, s);
-            p.line_segment([pos2(c.x - 4.0, c.y), pos2(c.x + 4.0, c.y)], s);
-        }
-        Mark::Hex => {
-            let pts: Vec<_> = (0..6)
-                .map(|i| {
-                    let a = std::f32::consts::FRAC_PI_3 * i as f32 + std::f32::consts::FRAC_PI_6;
-                    pos2(c.x + 8.0 * a.cos(), c.y + 8.0 * a.sin())
-                })
-                .collect();
-            p.add(Shape::convex_polygon(pts, color, Stroke::NONE));
-        }
-        Mark::Close => {
-            let d = 5.0;
-            p.line_segment([pos2(c.x - d, c.y - d), pos2(c.x + d, c.y + d)], s);
-            p.line_segment([pos2(c.x - d, c.y + d), pos2(c.x + d, c.y - d)], s);
-        }
-        Mark::Expand(true) => {
-            let pts = vec![
-                pos2(c.x + 4.0, c.y - 4.0),
-                pos2(c.x + 4.0, c.y + 4.0),
-                pos2(c.x - 4.0, c.y + 4.0),
-            ];
-            p.add(Shape::convex_polygon(pts, color, Stroke::NONE));
-        }
         Mark::Funnel => {
             let top = vec![
                 pos2(c.x - 8.0, c.y - 7.0),
@@ -350,14 +283,6 @@ pub fn draw_mark(p: &egui::Painter, c: egui::Pos2, mark: Mark, color: Color32) {
                     Stroke::new(1.0_f32, Color32::from_gray(40)),
                 ));
             }
-        }
-        Mark::Expand(false) => {
-            let pts = vec![
-                pos2(c.x - 3.0, c.y - 5.0),
-                pos2(c.x + 3.0, c.y),
-                pos2(c.x - 3.0, c.y + 5.0),
-            ];
-            p.add(Shape::closed_line(pts, s));
         }
     }
 }

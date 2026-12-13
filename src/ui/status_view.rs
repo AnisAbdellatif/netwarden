@@ -3,7 +3,7 @@
 use super::kit::{self, Kind, Tone};
 use super::theme::{self, icon};
 use super::{Action, NetWardenApp};
-use eframe::egui::{self, vec2, Align2, Color32, FontId, Sense};
+use eframe::egui::{self, vec2, Align2, Color32, Sense};
 use netcore::FeatureState;
 
 pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
@@ -110,7 +110,7 @@ fn feature_card(
                 rect.center(),
                 Align2::CENTER_CENTER,
                 ic,
-                FontId::proportional(18.0),
+                theme::icon_font(18.0),
                 c,
             );
             ui.vertical(|ui| {

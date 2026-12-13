@@ -67,8 +67,8 @@ pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>
         .cloned();
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        ui.add_space(8.0);
         ui.spacing_mut().item_spacing.x = 8.0;
+        ui.add_space(theme::PAGE_INSET);
         if ui
             .add(kit::Button::new("Add rule", Kind::Primary).icon(icon::PLUS))
             .clicked()
@@ -130,7 +130,7 @@ pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>
     }
     if !notes.is_empty() {
         ui.horizontal_wrapped(|ui| {
-            ui.add_space(8.0);
+            ui.add_space(theme::PAGE_INSET);
             for (tone, text) in notes {
                 kit::chip_icon(ui, icon::WARNING, &text, tone);
             }

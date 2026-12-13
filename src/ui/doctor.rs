@@ -147,6 +147,9 @@ pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui) {
             });
         });
         ui.add_space(4.0);
+        if checks.is_empty() && !running {
+            ui.add(egui::Label::new(kit::rt::small("Not run yet. Check now tests loopback, internet reachability over IPv4 and IPv6, DNS lookups and plain HTTP access.").color(theme::TEXT_3)).selectable(false));
+        }
         for c in &checks {
             let (tone, label) = match c.level {
                 Level::Ok => (Tone::Success, "OK"),
