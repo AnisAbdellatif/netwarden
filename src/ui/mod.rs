@@ -4,15 +4,16 @@
 //! switches, layout, search), a left pane with tabs (Activity, Rule List, Status), and a right
 //! pane with the Info View and the Traffic chart.
 
+mod about;
 mod activity;
 mod chart;
+mod doctor;
 mod extra_views;
 mod info_view;
 mod lists;
 mod rules_view;
 pub(crate) mod settings;
 mod settings_dialog;
-mod doctor;
 mod status_view;
 mod theme;
 mod update;
@@ -71,6 +72,11 @@ pub enum SortCol {
     TotalIn,
     TotalOut,
     Conns,
+    LimitIn,
+    LimitOut,
+    Priority,
+    FwIn,
+    FwOut,
 }
 
 /// Which apps the activity list shows (the original's All / Online / Offline).
@@ -116,10 +122,12 @@ pub enum Action {
     DeleteRules(AppKey),
     SetBlocker(bool),
     SetLimiter(bool),
+    SetPriorities(bool),
     Elevate,
     ResetTotals(Option<AppKey>),
     Sort(SortCol),
     OpenFilters,
+    MoveCol(settings::Col, settings::Col),
 }
 
 /// Click order of the priority cells: not set (Normal) → High → Critical → Low → not set.
@@ -136,10 +144,21 @@ fn next_priority(p: Option<netcore::Priority>) -> Option<netcore::Priority> {
 /// Hover text of a priority cell, with the cap priority puts on the app right now.
 fn priority_tip(app: &NetWardenApp, key: &str) -> String {
     let level = app.engine.rules.effective_priority(key);
-    let mut tip = format!("Priority: {}", level.map_or("Normal (not set)", |l| l.label()));
+    let mut tip = format!(
+        "Priority: {}",
+        level.map_or("Normal (not set)", |l| l.label())
+    );
     if let Some(&(cin, cout)) = app.engine.priority_caps.get(key) {
-        let f = |v: Option<u32>| v.map_or("—".to_string(), |v| format!("{}/s", units::format_bytes(v as f64, app.bits)));
-        tip += &format!("\nHeld back for higher-priority apps: download {}, upload {}", f(cin), f(cout));
+        let f = |v: Option<u32>| {
+            v.map_or("—".to_string(), |v| {
+                format!("{}/s", units::format_bytes(v as f64, app.bits))
+            })
+        };
+        tip += &format!(
+            "\nHeld back for higher-priority apps: download {}, upload {}",
+            f(cin),
+            f(cout)
+        );
     }
     tip + "\nClick to change"
 }
@@ -176,7 +195,8 @@ pub struct NetWardenApp {
     /// "Default with Chart" layout (chart under the Info View).
     with_chart: bool,
     /// Extra columns (totals, connections) in the activity list.
-    more_columns: bool,
+    cols: settings::Columns,
+    auto_refresh: bool,
     settings_dialog: Option<settings_dialog::SettingsDialog>,
     info_rules_open: bool,
     info_tools_open: bool,
@@ -185,6 +205,7 @@ pub struct NetWardenApp {
     new_rule: rules_view::NewRuleForm,
     notice: Option<String>,
     uninstall: Option<Uninstall>,
+    about: bool,
     screenshot: Option<Screenshot>,
     /// 2-second history buckets shown across the chart.
     chart_buckets: usize,
@@ -238,7 +259,8 @@ impl NetWardenApp {
             visibility: Visibility::All,
             bits: ui_settings.bits,
             with_chart: ui_settings.with_chart,
-            more_columns: ui_settings.more_columns,
+            cols: ui_settings.cols,
+            auto_refresh: ui_settings.auto_refresh,
             settings_dialog: None,
             info_rules_open: true,
             info_tools_open: true,
@@ -246,7 +268,9 @@ impl NetWardenApp {
             limit_editor: None,
             new_rule: Default::default(),
             uninstall: None,
-            notice: watch_only.map(|m| format!("{m}.\nThis window only watches; rule changes are disabled.")),
+            about: false,
+            notice: watch_only
+                .map(|m| format!("{m}.\nThis window only watches; rule changes are disabled.")),
             screenshot: screenshot.map(|path| Screenshot {
                 path,
                 frames: 0,
@@ -267,6 +291,7 @@ impl NetWardenApp {
             updater: update::Updater::new(ui_settings.beta),
             doctor: doctor::Doctor::default(),
         };
+        app.about = app.screenshot.is_some() && std::env::var_os("NETWARDEN_SHOT_ABOUT").is_some();
         // Dev aid: `NETWARDEN_SHOT_OPTIONS=<page>` with --screenshot captures the Options dialog on that page.
         if let Some(page) = app
             .screenshot
@@ -287,7 +312,8 @@ impl NetWardenApp {
             zoom: self.zoom,
             bits: self.bits,
             with_chart: self.with_chart,
-            more_columns: self.more_columns,
+            cols: self.cols,
+            auto_refresh: self.auto_refresh,
             chart_buckets: self.chart_buckets,
             chart_stream: self.chart_stream,
             chart_shared_axis: self.chart_shared_axis,
@@ -301,12 +327,20 @@ impl NetWardenApp {
             State::Idle => return,
             State::Available(v) => (format!("NetWarden {v} is available."), Some("Update"), true),
             State::Downloading(v) => (format!("Downloading NetWarden {v}…"), None, false),
-            State::Ready(v) => (format!("NetWarden {v} is ready."), Some("Restart to update"), true),
+            State::Ready(v) => (
+                format!("NetWarden {v} is ready."),
+                Some("Restart to update"),
+                true,
+            ),
             State::Installing => ("Updating NetWarden…".to_string(), None, false),
             State::Failed(e) => (format!("Update: {e}"), None, true),
         };
         egui::TopBottomPanel::top("update")
-            .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(8, 4)))
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::PANEL)
+                    .inner_margin(egui::Margin::symmetric(8, 4)),
+            )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(text);
@@ -466,6 +500,10 @@ impl NetWardenApp {
                     self.engine.rules.blocker_on = on;
                     self.engine.rules_changed();
                 }
+                Action::SetPriorities(on) => {
+                    self.engine.rules.priorities_on = on;
+                    self.engine.rules_changed();
+                }
                 Action::SetLimiter(on) => {
                     self.engine.rules.limiter_on = on;
                     self.engine.rules_changed();
@@ -476,6 +514,10 @@ impl NetWardenApp {
                 },
                 Action::ResetTotals(k) => self.engine.reset_totals(k.as_deref()),
                 Action::OpenFilters => self.tab = Tab::Filters,
+                Action::MoveCol(a, b) => {
+                    self.cols.move_col(a, b);
+                    self.ui_settings().save(self.engine.config_dir());
+                }
                 Action::Sort(c) => {
                     if self.sort == c {
                         self.sort_desc = !self.sort_desc;
@@ -519,7 +561,9 @@ impl NetWardenApp {
     /// File > Uninstall…: confirm, remove the system components and settings on a worker
     /// thread, then close without saving (a normal exit would write the settings back).
     fn uninstall_window(&mut self, ctx: &egui::Context) {
-        let Some(state) = self.uninstall.take() else { return };
+        let Some(state) = self.uninstall.take() else {
+            return;
+        };
         let dir = self.engine.config_dir().to_path_buf();
         let mut next = Some(state);
         egui::Window::new("Uninstall NetWarden").collapsible(false).resizable(false).show(ctx, |ui| {
@@ -749,11 +793,11 @@ impl NetWardenApp {
                     // On macOS 100% already follows the display's scale.
                     if !cfg!(target_os = "macos")
                         && ui
-                        .selectable_label(
-                            (self.zoom - native).abs() < 0.001,
-                            format!("Windows scaling ({:.0}%)", native * 100.0),
-                        )
-                        .clicked()
+                            .selectable_label(
+                                (self.zoom - native).abs() < 0.001,
+                                format!("Windows scaling ({:.0}%)", native * 100.0),
+                            )
+                            .clicked()
                     {
                         self.set_zoom(native);
                         ui.close();
@@ -761,6 +805,11 @@ impl NetWardenApp {
                 });
             });
             ui.menu_button("Help", |ui| {
+                if ui.button("About NetWarden").clicked() {
+                    self.about = true;
+                    ui.close();
+                }
+                ui.separator();
                 ui.label("NetWarden — per-app network monitor, firewall and limiter.");
                 ui.label(
                     RichText::new("Speed limits use the free WinDivert driver.").color(theme::DIM),
@@ -769,7 +818,7 @@ impl NetWardenApp {
             ui.visuals_mut().widgets = saved;
             ui.add_space(8.0);
             ui.label("Units");
-            let before = (self.bits, self.with_chart);
+            let before = self.bits;
             egui::ComboBox::from_id_salt("units")
                 .width(104.0)
                 .selected_text(if self.bits { "autoBit" } else { "autoByte" })
@@ -796,25 +845,16 @@ impl NetWardenApp {
             ) {
                 actions.push(Action::SetLimiter(on));
             }
-            if ui
-                .button("Priorities")
-                .on_hover_text("Edit which overlapping rule takes precedence")
-                .clicked()
-            {
-                self.tab = Tab::Priorities;
+            if let Some(on) = toolbar_check(
+                ui,
+                self.engine.rules.priorities_on,
+                "Priorities On",
+                true,
+                "Slow lower-priority apps when the connection is full",
+            ) {
+                actions.push(Action::SetPriorities(on));
             }
-            egui::ComboBox::from_id_salt("layout")
-                .width(150.0)
-                .selected_text(if self.with_chart {
-                    "Default with Chart"
-                } else {
-                    "Default"
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.with_chart, true, "Default with Chart");
-                    ui.selectable_value(&mut self.with_chart, false, "Default");
-                });
-            if before != (self.bits, self.with_chart) {
+            if before != self.bits {
                 self.ui_settings().save(self.engine.config_dir());
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -950,7 +990,11 @@ impl NetWardenApp {
                         }
                     } else if let Some(c) = self.doctor.failure(self.engine.backend_checks()) {
                         if ui
-                            .link(RichText::new(format!("• {}: problem — see Status", c.name)).size(13.0).color(theme::DENY))
+                            .link(
+                                RichText::new(format!("• {}: problem — see Status", c.name))
+                                    .size(13.0)
+                                    .color(theme::DENY),
+                            )
                             .on_hover_text(&c.detail)
                             .clicked()
                         {
@@ -1043,7 +1087,8 @@ impl NetWardenApp {
         self.apply_zoom(ctx);
         if self.screenshot.is_none() {
             let engine = &self.engine;
-            self.doctor.tick(ctx, false, false, || doctor::snapshot(engine));
+            self.doctor
+                .tick(ctx, false, false, || doctor::snapshot(engine));
         }
         let mut actions = Vec::new();
 
@@ -1113,7 +1158,11 @@ impl NetWardenApp {
             }
         }
         self.uninstall_window(ctx);
-        if self.stopped { ctx.request_repaint(); return; }
+        about::show(self, ctx);
+        if self.stopped {
+            ctx.request_repaint();
+            return;
+        }
         self.limit_editor_window(ctx);
         settings_dialog::show(self, ctx);
         if self.screenshot.is_none() && self.settings_dialog.is_none() {
@@ -1121,11 +1170,15 @@ impl NetWardenApp {
         }
         self.apply(actions, ctx);
         self.handle_screenshot(ctx);
-        ctx.request_repaint_after(Duration::from_millis(250));
+        if self.auto_refresh || !matches!(self.tab, Tab::Activity) {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
     }
 
     fn shutdown(&mut self) {
-        if self.stopped { return; }
+        if self.stopped {
+            return;
+        }
         if self.screenshot.is_none() {
             if let Some(size) = self.window_size {
                 settings::save_window_size(self.engine.config_dir(), size);
@@ -1143,20 +1196,37 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    pub fn new(cc: &eframe::CreationContext<'_>, backend: Box<dyn NetBackend>, screenshot: Option<PathBuf>,
-               notice: Option<String>, claim: Option<netcore::engine::EnforcerLock>) -> Self {
-        let app = std::sync::Arc::new(std::sync::Mutex::new(NetWardenApp::new(cc, backend, screenshot, notice, claim)));
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        backend: Box<dyn NetBackend>,
+        screenshot: Option<PathBuf>,
+        notice: Option<String>,
+        claim: Option<netcore::engine::EnforcerLock>,
+    ) -> Self {
+        let app = std::sync::Arc::new(std::sync::Mutex::new(NetWardenApp::new(
+            cc, backend, screenshot, notice, claim,
+        )));
         let state = app.clone();
         let (stop, rx) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || loop {
             {
                 let mut app = state.lock().unwrap();
-                if app.stopped { break; }
+                if app.stopped {
+                    break;
+                }
                 app.engine.tick();
             }
-            if rx.recv_timeout(netcore::engine::TICK) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) { break; }
+            if rx.recv_timeout(netcore::engine::TICK)
+                != Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                break;
+            }
         });
-        Self { app, stop, worker: Some(worker) }
+        Self {
+            app,
+            stop,
+            worker: Some(worker),
+        }
     }
 }
 
@@ -1167,7 +1237,9 @@ impl eframe::App for Desktop {
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         let _ = self.stop.send(());
-        if let Some(worker) = self.worker.take() { let _ = worker.join(); }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
         self.app.lock().unwrap().shutdown();
     }
 }

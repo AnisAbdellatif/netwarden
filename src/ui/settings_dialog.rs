@@ -47,30 +47,34 @@ pub(super) struct SettingsDialog {
     ui: UiSettings,
     blocker: bool,
     limiter: bool,
+    priorities: bool,
     /// The values when the dialog opened (or was last applied); Save/Apply are enabled once they differ.
-    saved: (UiSettings, bool, bool),
+    saved: (UiSettings, bool, bool, bool),
     error: Option<String>,
 }
 
 impl SettingsDialog {
     pub(super) fn new(app: &NetWardenApp) -> Self {
-        let (ui, blocker, limiter) = (
+        let (ui, blocker, limiter, priorities) = (
             app.ui_settings(),
             app.engine.rules.blocker_on,
             app.engine.rules.limiter_on,
+            app.engine.rules.priorities_on,
         );
         Self {
             page: 0,
-            saved: (ui.clone(), blocker, limiter),
+            saved: (ui.clone(), blocker, limiter, priorities),
             ui,
             blocker,
             limiter,
+            priorities,
             error: None,
         }
     }
 
     fn dirty(&self) -> bool {
-        (&self.saved.0, self.saved.1, self.saved.2) != (&self.ui, self.blocker, self.limiter)
+        (&self.saved.0, self.saved.1, self.saved.2, self.saved.3)
+            != (&self.ui, self.blocker, self.limiter, self.priorities)
     }
 }
 
@@ -219,7 +223,7 @@ fn page(
         0 => {
             section(ui, "Features");
             check(ui, &mut draft.limiter, "Limiter enabled");
-            off(ui, false, "Priorities enabled");
+            check(ui, &mut draft.priorities, "Priorities enabled");
             off(ui, true, "Stats enabled");
             section(ui, "Remote Connect");
             off(ui, false, "Listen for remote connections");
@@ -340,37 +344,34 @@ fn page(
         }
         6 => {
             section(ui, "Auto Refresh");
-            off(ui, true, "Auto Refresh enabled");
+            check(ui, &mut draft.ui.auto_refresh, "Auto Refresh enabled");
             section(ui, "Columns to show");
             egui::Grid::new("activity-columns")
                 .num_columns(2)
                 .min_col_width(110.0)
                 .spacing(vec2(4.0, 5.0))
                 .show(ui, |ui| {
-                    for (i, label) in [
+                    let c = &mut draft.ui.cols;
+                    let flags = [
+                        None,
+                        Some(&mut c.rate_in),
+                        Some(&mut c.rate_out),
+                        Some(&mut c.total_in),
+                        Some(&mut c.total_out),
+                        Some(&mut c.limit_in),
+                        Some(&mut c.limit_out),
+                    ];
+                    for (i, (label, flag)) in [
                         "Name", "DL Rate", "UL Rate", "DL Total", "UL Total", "DL Limit",
                         "UL Limit",
                     ]
                     .into_iter()
+                    .zip(flags)
                     .enumerate()
                     {
-                        match label {
-                            "DL Total" | "UL Total" => {
-                                let mut more = draft.ui.more_columns;
-                                if toggle(
-                                    ui,
-                                    more,
-                                    label,
-                                    true,
-                                    "DL Total, UL Total and connection counts",
-                                )
-                                .is_some()
-                                {
-                                    more = !more;
-                                }
-                                draft.ui.more_columns = more;
-                            }
-                            _ => off(ui, true, label),
+                        match flag {
+                            Some(flag) => check(ui, flag, label),
+                            None => off(ui, true, label),
                         }
                         let value = if i == 0 {
                             "File description"
@@ -389,14 +390,11 @@ fn page(
                     }
                 });
             ui.add_space(2.0);
-            for (label, on) in [
-                ("In Blocker", true),
-                ("Out Blocker", true),
-                ("Priority", false),
-                ("Rule Status", true),
-            ] {
-                off(ui, on, label);
-            }
+            let c = &mut draft.ui.cols;
+            check(ui, &mut c.fw_in, "In Blocker");
+            check(ui, &mut c.fw_out, "Out Blocker");
+            check(ui, &mut c.priority, "Priority");
+            check(ui, &mut c.rule_status, "Rule Status");
             section(ui, "In/Out value highlighters");
             egui::Grid::new("highlighters")
                 .spacing(vec2(10.0, 10.0))
@@ -701,19 +699,21 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
             draft.error = Some(format!("Could not save settings: {error}"));
         } else {
             draft.error = None;
-            draft.saved = (draft.ui.clone(), draft.blocker, draft.limiter);
+            draft.saved = (draft.ui.clone(), draft.blocker, draft.limiter, draft.priorities);
             app.zoom = draft.ui.zoom;
             app.bits = draft.ui.bits;
             app.with_chart = draft.ui.with_chart;
-            app.more_columns = draft.ui.more_columns;
+            app.cols = draft.ui.cols;
+            app.auto_refresh = draft.ui.auto_refresh;
             app.chart_buckets = draft.ui.chart_buckets;
             app.chart_stream = draft.ui.chart_stream;
             app.chart_shared_axis = draft.ui.chart_shared_axis;
-            if (app.engine.rules.blocker_on, app.engine.rules.limiter_on)
-                != (draft.blocker, draft.limiter)
+            if (app.engine.rules.blocker_on, app.engine.rules.limiter_on, app.engine.rules.priorities_on)
+                != (draft.blocker, draft.limiter, draft.priorities)
             {
                 app.engine.rules.blocker_on = draft.blocker;
                 app.engine.rules.limiter_on = draft.limiter;
+                app.engine.rules.priorities_on = draft.priorities;
                 app.engine.rules_changed();
             }
             if close {

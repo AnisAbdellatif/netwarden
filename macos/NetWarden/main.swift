@@ -85,8 +85,9 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
             setFilter(1, m)
             return
         }
+        let upgraded = replaced // startProxy clears it later
         startProxy()
-        startFilter()
+        startFilter(restart: upgraded)
     }
 
     func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
@@ -237,13 +238,16 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
         }
     }
 
-    private func startFilter() {
+    /// `restart`: the extension was just replaced and macOS doesn't start the new build's filter
+    /// while the saved configuration is unchanged (no `starting filter`, nothing limited or
+    /// blocked until the next toggle), so turn it off and on again.
+    private func startFilter(restart: Bool = false) {
         setFilter(1, "configuring the filter")
         let f = NEFilterManager.shared()
         f.loadFromPreferences { error in
             if let error { return self.setFilter(3, "couldn't read the filter settings: \(error.localizedDescription)") }
             // Saving makes macOS reload every network extension (it dropped Tailscale), so only when it changed.
-            if f.isEnabled, let c = f.providerConfiguration, c.filterSockets, !c.filterPackets,
+            if !restart, f.isEnabled, let c = f.providerConfiguration, c.filterSockets, !c.filterPackets,
                c.filterDataProviderBundleIdentifier == extensionID { return self.setFilter(2, "running") }
             let config = NEFilterProviderConfiguration()
             config.filterSockets = true
@@ -251,12 +255,17 @@ final class Extension: NSObject, OSSystemExtensionRequestDelegate {
             config.filterDataProviderBundleIdentifier = extensionID
             f.providerConfiguration = config
             f.localizedDescription = "NetWarden"
-            f.isEnabled = true
             // The first time, macOS asks the person to allow content filtering.
-            f.saveToPreferences { error in
-                if let error { return self.setFilter(3, "couldn't turn the filter on: \(error.localizedDescription)") }
-                self.setFilter(2, "running")
+            let enable = {
+                f.isEnabled = true
+                f.saveToPreferences { error in
+                    if let error { return self.setFilter(3, "couldn't turn the filter on: \(error.localizedDescription)") }
+                    self.setFilter(2, "running")
+                }
             }
+            guard restart, f.isEnabled else { return enable() }
+            f.isEnabled = false
+            f.saveToPreferences { _ in enable() }
         }
     }
 

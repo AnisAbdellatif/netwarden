@@ -315,7 +315,7 @@ impl NetBackend for MacBackend {
             firewall: self.feature(1, p.apps.iter().any(|a| a.deny_in || a.deny_out)),
             limiter: self.feature(0, p.has_limits()),
             limiter_hint: Some(
-                "Blocking and speed limits use the NetWarden network extension and apply only while NetWarden is open. The extension relays every connection from boot, so they also cover connections opened before NetWarden started."
+                "Blocking and speed limits use the NetWarden network extension and apply only while NetWarden is open. The extension's filter watches every connection from boot, so they also cover connections opened before NetWarden started."
                     .into(),
             ),
         }

@@ -113,8 +113,6 @@ pub enum Mark {
     Funnel,
     /// Two tags (the original's "Tags" node).
     Tags,
-    /// "Collapse all": two arrows pointing back to a bar.
-    Collapse,
 }
 
 /// The yellow of the original's filter and tag icons.
@@ -204,21 +202,6 @@ pub fn draw_mark(p: &egui::Painter, c: egui::Pos2, mark: Mark, color: Color32) {
                     Stroke::new(1.0_f32, Color32::from_gray(40)),
                 ));
             }
-        }
-        Mark::Collapse => {
-            let s = Stroke::new(1.8_f32, color);
-            for dy in [-3.0, 3.0] {
-                let y = c.y + dy;
-                p.line_segment([pos2(c.x - 6.0, y), pos2(c.x + 7.0, y)], s);
-                p.line_segment(
-                    [
-                        pos2(c.x - 6.0, y),
-                        pos2(c.x - 2.5, y - 3.0 * dy.signum() * -1.0),
-                    ],
-                    s,
-                );
-            }
-            p.line_segment([pos2(c.x - 8.0, c.y - 7.0), pos2(c.x - 8.0, c.y + 7.0)], s);
         }
         Mark::Expand(false) => {
             let pts = vec![

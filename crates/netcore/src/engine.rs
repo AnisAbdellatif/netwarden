@@ -571,7 +571,7 @@ impl Engine {
     /// Recomputes the priority caps and pushes them when they moved enough.
     fn update_priority(&mut self, dt: f64) {
         use crate::priority::{allocate, differs, Caps};
-        let on = self.rules.limiter_on && !self.read_only && self.rules.rules.iter().any(|r| r.enabled && r.is_priority());
+        let on = self.rules.limiter_on && self.rules.priorities_on && !self.read_only && self.rules.rules.iter().any(|r| r.enabled && r.is_priority());
         let cap = self.priority.capacity(&self.rules.priority, [self.line_meter.0.rate(), self.line_meter.1.rate()], dt, on);
         let mut caps = Caps::new();
         if on {
