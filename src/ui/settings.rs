@@ -23,6 +23,10 @@ pub struct UiSettings {
     pub chart_shared_axis: bool,
     /// Update channel: also offer beta (pre-release) versions.
     pub beta: bool,
+    /// Sidebar shown as a 60 px icon rail.
+    pub sidebar_collapsed: bool,
+    /// Right-hand inspector panel shown.
+    pub inspector_open: bool,
 }
 
 /// Which Activity columns, and which Rule Status slots, are shown.
@@ -192,6 +196,8 @@ impl Default for UiSettings {
             chart_stream: ChartStream::Both,
             chart_shared_axis: false,
             beta: false,
+            sidebar_collapsed: false,
+            inspector_open: true,
         }
     }
 }

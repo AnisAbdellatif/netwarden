@@ -100,6 +100,11 @@ pub fn ts_num() -> TextStyle {
     TextStyle::Name("num".into())
 }
 
+/// Semibold Inter (+ the proportional fallbacks); used by `page_title` and `title`.
+pub fn bold_family() -> FontFamily {
+    FontFamily::Name("bold".into())
+}
+
 /// First readable monospace font the system has (SF Mono / Menlo, Cascadia / Consolas, DejaVu / Liberation).
 fn system_mono_font() -> Option<FontData> {
     const PATHS: &[&str] = &[
@@ -121,16 +126,21 @@ fn system_mono_font() -> Option<FontData> {
 
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
-    if let Some(bytes) = netplatform::system_ui_font() {
+    // Inter on every platform. The TTFs in assets/fonts have their private-use cmap entries stripped
+    // (Inter maps stylistic alternates there, which shadowed Phosphor's icon codepoints).
+    for (name, bytes) in [
+        ("inter", &include_bytes!("../../assets/fonts/Inter-Regular.ttf")[..]),
+        ("inter-semibold", &include_bytes!("../../assets/fonts/Inter-SemiBold.ttf")[..]),
+    ] {
         fonts
             .font_data
-            .insert("system-ui".into(), std::sync::Arc::new(FontData::from_owned(bytes)));
-        fonts
-            .families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .insert(0, "system-ui".into());
+            .insert(name.into(), std::sync::Arc::new(FontData::from_static(bytes)));
     }
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "inter".into());
     if let Some(data) = system_mono_font() {
         fonts.font_data.insert("system-mono".into(), std::sync::Arc::new(data));
         fonts
@@ -141,6 +151,9 @@ fn install_fonts(ctx: &egui::Context) {
     }
     // Phosphor Regular, merged into the proportional family (after the text font, before the emoji fonts).
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    let mut bold = fonts.families[&FontFamily::Proportional].clone();
+    bold.insert(0, "inter-semibold".into());
+    fonts.families.insert(bold_family(), bold);
     ctx.set_fonts(fonts);
 }
 
@@ -221,8 +234,8 @@ pub fn apply(ctx: &egui::Context) {
         t.insert(TextStyle::Small, FontId::proportional(12.0));
         t.insert(TextStyle::Heading, FontId::proportional(18.0));
         t.insert(TextStyle::Monospace, FontId::monospace(12.0));
-        t.insert(ts_page_title(), FontId::proportional(18.0));
-        t.insert(ts_title(), FontId::proportional(15.0));
+        t.insert(ts_page_title(), FontId::new(18.0, bold_family()));
+        t.insert(ts_title(), FontId::new(15.0, bold_family()));
         t.insert(ts_body_2(), FontId::proportional(13.0));
         t.insert(ts_caption(), FontId::proportional(11.0));
         t.insert(ts_num(), FontId::monospace(12.0));
