@@ -1797,3 +1797,45 @@ pub fn table_row_bg(ui: &Ui, x: egui::Rangef, selected: bool, first: bool) -> bo
     table_cell_bg(ui, h, selected, first);
     h
 }
+
+// --- shell additions ---
+
+/// Full-width 1 px BORDER_SUBTLE rule with `gap` px above and below (sidebar footer, menu groups).
+pub fn hline(ui: &mut Ui, gap: f32) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0 + 2.0 * gap), Sense::hover());
+    ui.painter()
+        .rect_filled(Rect::from_center_size(r.center(), Vec2::new(r.width(), 1.0)), 0.0, BORDER_SUBTLE);
+}
+
+/// `menu_item` with a trailing check when `checked` (toggles and the current choice in a list).
+pub fn menu_item_checked(ui: &mut Ui, icon: Option<Icon>, label: &str, checked: bool) -> Response {
+    list_item(ui, icon, None, label, None, checked)
+}
+
+/// Inspector toggle: a panel glyph with the right pane marked; PRESSED fill + ACCENT when `selected`.
+pub fn inspector_toggle(ui: &mut Ui, selected: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(H_MD), Sense::click());
+    let resp = clickable(resp);
+    resp.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), selected, "Inspector"));
+    if ui.is_rect_visible(rect) {
+        let s = state(ui, &resp);
+        let p = ui.painter();
+        if selected {
+            p.rect_filled(rect, cr(R_MD), PRESSED);
+        }
+        p.rect_filled(rect, cr(R_MD), HOVER.gamma_multiply(s.t));
+        let fg = if selected { ACCENT } else { TEXT_2.lerp_to_gamma(TEXT, s.t) };
+        let g = Rect::from_center_size(rect.center(), Vec2::new(16.0, 13.0));
+        let split = g.right() - 5.5;
+        if selected {
+            let pane = Rect::from_min_max(Pos2::new(split, g.top()), g.max);
+            p.rect_filled(pane, CornerRadius { nw: 0, sw: 0, ne: 3, se: 3 }, tint(fg, 0.35));
+        }
+        p.rect_stroke(g, cr(3), Stroke::new(1.5, fg), StrokeKind::Inside);
+        p.line_segment([Pos2::new(split, g.top()), Pos2::new(split, g.bottom())], Stroke::new(1.5, fg));
+        if s.focus {
+            focus_ring(ui, rect, R_MD);
+        }
+    }
+    resp
+}
