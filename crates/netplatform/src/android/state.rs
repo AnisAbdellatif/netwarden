@@ -273,14 +273,10 @@ impl Shared {
                 .is_some_and(|rules| matches_domain(rules, host))
     }
 
-    pub fn has_app_domain_rules(&self, uid: u32) -> bool {
+    pub fn has_domain_rules(&self, uid: u32) -> bool {
         let key = self.app_key_for_uid(uid);
-        self.domains
-            .read()
-            .unwrap()
-            .per_app
-            .get(&key)
-            .is_some_and(|rules| !rules.is_empty())
+        let rules = self.domains.read().unwrap();
+        !rules.global.is_empty() || rules.per_app.get(&key).is_some_and(|r| !r.is_empty())
     }
 
     pub fn remember_hosts(&self, answers: Vec<(String, IpAddr, u32)>) {
@@ -515,7 +511,16 @@ mod tests {
         assert!(!shared.domain_blocked(None, "www.example.net"));
         assert!(!shared.domain_blocked(Some("com.other"), "www.example.net"));
         assert!(shared.domain_blocked(Some("com.browser"), "www.example.net"));
-        assert!(shared.has_app_domain_rules(1001));
+        assert!(shared.has_domain_rules(1001));
+        assert!(shared.has_domain_rules(1002));
+        shared.set_domain_policy(
+            HashSet::new(),
+            HashMap::from([("com.browser".into(), HashSet::from(["example.net".into()]))]),
+        );
+        assert!(shared.has_domain_rules(1001));
+        assert!(!shared.has_domain_rules(1002));
+        shared.set_domain_policy(HashSet::new(), HashMap::new());
+        assert!(!shared.has_domain_rules(1001));
         shared.record_host(1001, "www.example.net");
         shared.record_host(1001, "www.example.net");
         assert_eq!(shared.recent_hosts("com.browser")[0].2, 2);

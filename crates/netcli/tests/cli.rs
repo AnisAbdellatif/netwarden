@@ -130,3 +130,16 @@ fn errors_exit_1() {
     assert_eq!(e.cmd(&["rules", "rm", &id, "99"]).0, 1);
     assert_eq!(e.json(&["rules", "list"])["rules"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn switch_priority_and_quota() {
+    let e = Env::new("switch-pq");
+    let init = e.json(&["rules", "list"]);
+    assert_eq!((init["priority_on"].as_bool(), init["quota_on"].as_bool()), (Some(true), Some(false)));
+
+    assert_eq!(e.ok(&["switch", "priority", "off"]).trim(), "priority off");
+    assert_eq!(e.ok(&["switch", "quota", "on"]).trim(), "quota on");
+
+    let after = e.json(&["rules", "list"]);
+    assert_eq!((after["priority_on"].as_bool(), after["quota_on"].as_bool()), (Some(false), Some(true)));
+}

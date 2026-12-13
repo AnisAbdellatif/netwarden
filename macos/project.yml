@@ -21,6 +21,7 @@ targets:
     platform: macOS
     sources:
       - NetWarden
+      - NativeUI
       - path: netwarden-cli
         buildPhase: resources
     scheme: {}
@@ -61,6 +62,12 @@ targets:
         PRODUCT_NAME: NetWarden
         CODE_SIGN_ENTITLEMENTS: NetWarden/NetWarden.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: NetWarden/Shim.h
+        # Opt in with xcodebuild NETWARDEN_SWIFTUI=YES; egui remains the default.
+        NETWARDEN_SWIFTUI: NO
+        NW_SWIFTUI_CONDITION_YES: NETWARDEN_SWIFTUI
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(NW_SWIFTUI_CONDITION_$(NETWARDEN_SWIFTUI))
+        NW_NATIVE_EXCLUDED_NO: Native*.swift
+        EXCLUDED_SOURCE_FILE_NAMES: $(inherited) $(NW_NATIVE_EXCLUDED_$(NETWARDEN_SWIFTUI))
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/rust
         # From `cargo rustc --lib -- --print native-static-libs`.

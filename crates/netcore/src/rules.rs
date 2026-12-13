@@ -140,7 +140,7 @@ pub struct PrioritySettings {
     pub up: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule {
     pub id: u64,
     /// Executable path as shown to the person.
@@ -222,7 +222,7 @@ pub fn merge_overlay(base: &mut Policy, overlay: &Policy, blocker_on: bool, limi
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleSet {
     pub rules: Vec<Rule>,
     pub next_id: u64,
@@ -232,6 +232,15 @@ pub struct RuleSet {
     /// Toolbar "Limiter On": speed limits are enforced.
     #[serde(default = "yes")]
     pub limiter_on: bool,
+    /// Dynamic priority bandwidth caps are enforced.
+    #[serde(default = "yes")]
+    pub priority_on: bool,
+    /// Usage budgets in `quotas` block apps once reached.
+    #[serde(default)]
+    pub quota_on: bool,
+    /// Per-app usage budgets in bytes (enforced when `quota_on` is true).
+    #[serde(default)]
+    pub quotas: std::collections::BTreeMap<AppKey, u64>,
     #[serde(default)]
     pub priority: PrioritySettings,
 }
@@ -248,6 +257,9 @@ impl Default for RuleSet {
             next_id: 0,
             blocker_on: false,
             limiter_on: true,
+            priority_on: true,
+            quota_on: false,
+            quotas: std::collections::BTreeMap::new(),
             priority: PrioritySettings::default(),
         }
     }
@@ -371,14 +383,14 @@ impl RuleSet {
     /// Inline editor: set (or create) the limit for one direction and enable it.
     pub fn set_limit(&mut self, path: &str, name: &str, dir: Dir, bytes_per_sec: u32) {
         let key = app_key(path);
-        let found = self
-            .rules
-            .iter()
-            .position(|r| r.key() == key && r.is_limit() && r.dir == dir);
-        match found {
-            Some(i) => {
-                self.rules[i].kind = RuleKind::Limit { bytes_per_sec };
-                self.rules[i].enabled = true;
+        let id = self
+            .ranked(&key)
+            .find(|r| r.is_limit() && r.dir == dir)
+            .map(|r| r.id);
+        match id.and_then(|id| self.get_mut(id)) {
+            Some(r) => {
+                r.kind = RuleKind::Limit { bytes_per_sec };
+                r.enabled = true;
             }
             None => {
                 self.add(path, name, dir, RuleKind::Limit { bytes_per_sec });
@@ -412,14 +424,14 @@ impl RuleSet {
                 if action == FwAction::Deny {
                     self.blocker_on = true;
                 }
-                let found = self
-                    .rules
-                    .iter()
-                    .position(|r| r.key() == key && r.is_fw() && r.dir == dir);
-                match found {
-                    Some(i) => {
-                        self.rules[i].kind = RuleKind::Firewall { action };
-                        self.rules[i].enabled = true;
+                let id = self
+                    .ranked(&key)
+                    .find(|r| r.is_fw() && r.dir == dir)
+                    .map(|r| r.id);
+                match id.and_then(|id| self.get_mut(id)) {
+                    Some(r) => {
+                        r.kind = RuleKind::Firewall { action };
+                        r.enabled = true;
                     }
                     None => {
                         self.add(path, name, dir, RuleKind::Firewall { action });
@@ -557,5 +569,40 @@ mod tests {
         std::fs::write(&path, "{").unwrap();
         assert!(RuleSet::load(&path).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn set_limit_edits_top_ranked_rule() {
+        let mut rs = RuleSet::default();
+        let older = rs.add("/bin/a", "a", Dir::In, RuleKind::Limit { bytes_per_sec: 100 });
+        rs.add("/bin/a", "a", Dir::In, RuleKind::Limit { bytes_per_sec: 200 });
+        assert_eq!(rs.effective_limit("/bin/a", Dir::In), Some(200));
+
+        // Newer rule wins on equal weight.
+        rs.set_limit("/bin/a", "a", Dir::In, 300);
+        assert_eq!(rs.effective_limit("/bin/a", Dir::In), Some(300));
+
+        // Higher-weight older rule wins over newer rule.
+        rs.get_mut(older).unwrap().weight = 10;
+        assert_eq!(rs.effective_limit("/bin/a", Dir::In), Some(100));
+        rs.set_limit("/bin/a", "a", Dir::In, 500);
+        assert_eq!(rs.effective_limit("/bin/a", Dir::In), Some(500));
+    }
+
+    #[test]
+    fn set_fw_edits_top_ranked_rule() {
+        let mut rs = RuleSet::default();
+        let older = rs.add("/bin/a", "a", Dir::In, RuleKind::Firewall { action: FwAction::Allow });
+        rs.add("/bin/a", "a", Dir::In, RuleKind::Firewall { action: FwAction::Deny });
+        assert_eq!(rs.effective_fw("/bin/a", Dir::In), Some(FwAction::Deny));
+
+        // Newer rule wins on equal weight.
+        rs.set_fw("/bin/a", "a", Dir::In, Some(FwAction::Allow));
+        assert_eq!(rs.effective_fw("/bin/a", Dir::In), Some(FwAction::Allow));
+
+        // Higher-weight older rule wins over newer rule.
+        rs.get_mut(older).unwrap().weight = 10;
+        rs.set_fw("/bin/a", "a", Dir::In, Some(FwAction::Deny));
+        assert_eq!(rs.effective_fw("/bin/a", Dir::In), Some(FwAction::Deny));
     }
 }

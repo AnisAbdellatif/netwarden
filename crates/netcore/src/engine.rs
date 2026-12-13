@@ -150,6 +150,8 @@ pub struct Engine {
     priority: crate::priority::Controller,
     /// Caps priority puts on lower-priority apps right now.
     pub priority_caps: crate::priority::Caps,
+    /// Apps currently blocked because their usage reached their configured quota.
+    quota_blocked: std::collections::BTreeSet<AppKey>,
 }
 
 impl Engine {
@@ -188,6 +190,7 @@ impl Engine {
             last_error: None,
             priority: Default::default(),
             priority_caps: Default::default(),
+            quota_blocked: Default::default(),
         };
         e.load();
         e.apply_policy();
@@ -343,9 +346,43 @@ impl Engine {
     pub fn apply_policy(&mut self) {
         let mut policy = self.rules.policy();
         crate::rules::merge_overlay(&mut policy, &self.overlay, self.rules.blocker_on, self.rules.limiter_on);
-        crate::priority::merge(&mut policy, &self.priority_caps, |k| self.path_name(k).0);
+        if self.rules.priority_on {
+            crate::priority::merge(&mut policy, &self.priority_caps, |k| self.path_name(k).0);
+        }
+        if self.rules.quota_on {
+            self.quota_blocked = self.exceeded_quotas();
+            for key in &self.quota_blocked {
+                if let Some(app) = policy.apps.iter_mut().find(|a| a.key == *key) {
+                    app.deny_in = true;
+                    app.deny_out = true;
+                } else {
+                    policy.apps.push(crate::rules::AppPolicy {
+                        key: key.clone(),
+                        path: self.path_name(key).0,
+                        limit_in: None,
+                        limit_out: None,
+                        deny_in: true,
+                        deny_out: true,
+                    });
+                }
+            }
+        } else {
+            self.quota_blocked.clear();
+        }
         self.backend.apply_policy(&policy);
         self.status = self.backend.status();
+    }
+
+    /// Installs rules already saved by a checked file transaction, without writing them again.
+    pub fn accept_saved_rules(&mut self, rules: RuleSet) -> Result<(), String> {
+        if self.read_only {
+            return Err("watch-only mode".into());
+        }
+        self.rules = rules;
+        self.rules_mtime = self.rules_file_mtime();
+        self.rules_dirty = false;
+        self.apply_policy();
+        Ok(())
     }
 
     /// Call after editing `rules`.
@@ -397,11 +434,21 @@ impl Engine {
                 a.total_out = 0;
             }
         }
+        self.update_quotas();
         self.save();
     }
 
     /// Polls the backend when a tick is due. Returns true when new numbers arrived.
     pub fn tick(&mut self) -> bool {
+        self.tick_inner(true)
+    }
+
+    /// Polls using the last checked rules; the caller owns external rule validation.
+    pub fn tick_without_rule_reload(&mut self) -> bool {
+        self.tick_inner(false)
+    }
+
+    fn tick_inner(&mut self, reload: bool) -> bool {
         let now = Instant::now();
         let dt = match self.last_tick {
             Some(t) if now.duration_since(t) < TICK => return false,
@@ -409,7 +456,7 @@ impl Engine {
             None => TICK.as_secs_f64(),
         };
         self.last_tick = Some(now);
-        self.reload_rules_if_edited();
+        if reload { self.reload_rules_if_edited(); }
         if !self.read_only && self.last_heartbeat.is_none_or(|t| now.duration_since(t) >= crate::backend::HEARTBEAT) {
             self.backend.heartbeat();
             self.last_heartbeat = Some(now);
@@ -509,8 +556,10 @@ impl Engine {
                     }
                 }
             }
-            let open = a.connections.clone();
-            a.closed.retain(|(c, t)| now.duration_since(*t) <= LINGER && !open.iter().any(|n| same(n, c)));
+            if !a.closed.is_empty() {
+                let open = &a.connections;
+                a.closed.retain(|(c, t)| now.duration_since(*t) <= LINGER && !open.iter().any(|n| same(n, c)));
+            }
             a.connections.sort_by(|x, y| (x.proto, x.local.port()).cmp(&(y.proto, y.local.port())));
             a.connections.extend(a.closed.iter().map(|(c, _)| c.clone()));
         }
@@ -537,6 +586,7 @@ impl Engine {
         self.local_rate = (self.zone_meters[2].rate(), self.zone_meters[3].rate());
         self.total_history.add(clock, comp_in, comp_out);
         self.update_priority(dt);
+        self.update_quotas();
 
         if self.last_save.elapsed() >= SAVE_EVERY {
             self.save();
@@ -571,7 +621,7 @@ impl Engine {
     /// Recomputes the priority caps and pushes them when they moved enough.
     fn update_priority(&mut self, dt: f64) {
         use crate::priority::{allocate, differs, Caps};
-        let on = self.rules.limiter_on && !self.read_only && self.rules.rules.iter().any(|r| r.enabled && r.is_priority());
+        let on = self.rules.priority_on && !self.read_only && self.rules.rules.iter().any(|r| r.enabled && r.is_priority());
         let cap = self.priority.capacity(&self.rules.priority, [self.line_meter.0.rate(), self.line_meter.1.rate()], dt, on);
         let mut caps = Caps::new();
         if on {
@@ -592,6 +642,32 @@ impl Engine {
         }
         if differs(&self.priority_caps, &caps) {
             self.priority_caps = caps;
+            self.apply_policy();
+        }
+    }
+
+    fn exceeded_quotas(&self) -> std::collections::BTreeSet<AppKey> {
+        if !self.rules.quota_on || self.read_only {
+            return Default::default();
+        }
+        self.rules
+            .quotas
+            .iter()
+            .filter_map(|(key, &budget)| {
+                if budget == 0 {
+                    return None;
+                }
+                let app = self.apps.get(key)?;
+                let used = app.total_in.saturating_add(app.total_out);
+                (used >= budget).then(|| key.clone())
+            })
+            .collect()
+    }
+
+    fn update_quotas(&mut self) {
+        let exceeded = self.exceeded_quotas();
+        if exceeded != self.quota_blocked {
+            self.quota_blocked = exceeded;
             self.apply_policy();
         }
     }

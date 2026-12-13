@@ -13,7 +13,7 @@ mod rules_view;
 pub(crate) mod settings;
 mod settings_dialog;
 mod about;
-mod doctor;
+pub(crate) mod doctor;
 mod status_view;
 mod theme;
 mod update;
@@ -117,6 +117,8 @@ pub enum Action {
     DeleteRules(AppKey),
     SetBlocker(bool),
     SetLimiter(bool),
+    SetQuotaOn(bool),
+    SetQuota(AppKey, Option<u64>),
     Elevate,
     ResetTotals(Option<AppKey>),
     Sort(SortCol),
@@ -217,7 +219,8 @@ impl NetWardenApp {
         theme::apply(&cc.egui_ctx);
         // The zoom is ours (Window ▸ Zoom), so the keyboard shortcuts don't fight it.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        let engine = Engine::new(backend, screenshot.is_some() || watch_only.is_some());
+        let read_only = screenshot.is_some() || watch_only.is_some();
+        let mut engine = Engine::new(backend, read_only);
         let host = engine.host_name();
         let ui_settings = settings::UiSettings::load(engine.config_dir());
         let window_size = if screenshot.is_none() {
@@ -226,6 +229,13 @@ impl NetWardenApp {
             None
         };
         let views = extra_views::Views::load(engine.config_dir());
+        if !read_only && engine.rules.quotas.is_empty() {
+            let legacy = views.legacy_quotas();
+            if !legacy.is_empty() {
+                engine.rules.quotas = legacy;
+                engine.rules_changed();
+            }
+        }
         let mut app = NetWardenApp {
             engine,
             claim: claim.map(std::sync::Arc::new),
@@ -472,6 +482,21 @@ impl NetWardenApp {
                 }
                 Action::SetLimiter(on) => {
                     self.engine.rules.limiter_on = on;
+                    self.engine.rules_changed();
+                }
+                Action::SetQuotaOn(on) => {
+                    self.engine.rules.quota_on = on;
+                    self.engine.rules_changed();
+                }
+                Action::SetQuota(key, budget) => {
+                    match budget.filter(|&b| b > 0) {
+                        Some(b) => {
+                            self.engine.rules.quotas.insert(key, b);
+                        }
+                        None => {
+                            self.engine.rules.quotas.remove(&key);
+                        }
+                    }
                     self.engine.rules_changed();
                 }
                 Action::Elevate => match self.engine.request_elevation() {
@@ -998,7 +1023,7 @@ impl NetWardenApp {
                 Tab::Filters => extra_views::filters(self, ui),
                 Tab::Networks => extra_views::networks(self, ui),
                 Tab::Priorities => extra_views::priorities(self, ui, actions),
-                Tab::Quotas => extra_views::quotas(self, ui),
+                Tab::Quotas => extra_views::quotas(self, ui, actions),
             });
     }
 

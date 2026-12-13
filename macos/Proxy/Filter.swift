@@ -39,11 +39,15 @@ final class Filter: NEFilterDataProvider {
     override func handleInboundDataComplete(for flow: NEFilterFlow) -> NEFilterDataVerdict { .allow() }
     override func handleOutboundDataComplete(for flow: NEFilterFlow) -> NEFilterDataVerdict { .allow() }
 
+    private let looksLock = NSLock()
     private var looks = 0
 
     private func verdict(_ flow: NEFilterFlow) -> NEFilterDataVerdict {
+        looksLock.lock()
         looks += 1
-        if looks % 500 == 1 { log.info("filter looked \(self.looks) times") }
+        let count = looks
+        looksLock.unlock()
+        if count % 500 == 1 { log.info("filter looked \(count) times") }
         return blocked(flow) ? .drop() : NEFilterDataVerdict(passBytes: chunk, peekBytes: 1)
     }
 

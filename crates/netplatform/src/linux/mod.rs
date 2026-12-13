@@ -135,12 +135,18 @@ pub(crate) fn run(program: &str, args: &[&str], stdin: Option<&str>) -> Result<S
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("couldn't run {program}: {e}"))?;
+    let mut write_err = None;
     if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
-        pipe.write_all(text.as_bytes()).map_err(|e| format!("{program}: {e}"))?;
+        if let Err(e) = pipe.write_all(text.as_bytes()) {
+            write_err = Some(e);
+        }
     }
     let out = child.wait_with_output().map_err(|e| format!("{program}: {e}"))?;
     if !out.status.success() {
         return Err(format!("{program} {}: {}", args.first().unwrap_or(&""), String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    if let Some(e) = write_err {
+        return Err(format!("{program}: {e}"));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -337,12 +343,13 @@ impl NetBackend for LinuxBackend {
     }
 
     fn heartbeat(&mut self) {
-        if let Some(e) = &self.enforcer {
-            e.heartbeat();
-            if self.policy.has_limits() {
-                let policy = self.policy.clone();
-                self.enforce_error = self.enforce(&policy).err();
-            }
+        let Some(e) = self.enforcer.as_mut() else {
+            return;
+        };
+        let beat = e.heartbeat();
+        if beat.is_err() || self.policy.has_limits() {
+            let policy = self.policy.clone();
+            self.enforce_error = self.enforce(&policy).err();
         }
     }
 

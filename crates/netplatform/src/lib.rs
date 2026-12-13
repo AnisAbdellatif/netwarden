@@ -173,6 +173,32 @@ fn remove_config(dir: &std::path::Path, removed: &mut Vec<String>) -> Result<(),
             Err(e) => return Err(fail(&path, e)),
         }
     }
+    let reports = dir.join("reports");
+    match std::fs::read_dir(&reports) {
+        Ok(entries) => {
+            let mut report_names: Vec<String> = entries
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| n.ends_with(".txt"))
+                .collect();
+            report_names.sort();
+            for name in report_names {
+                let path = reports.join(&name);
+                match std::fs::remove_file(&path) {
+                    Ok(()) => removed.push(format!("reports/{name}")),
+                    Err(e) if e.kind() == NotFound => {}
+                    Err(e) => return Err(fail(&path, e)),
+                }
+            }
+            match std::fs::remove_dir(&reports) {
+                Ok(()) => {}
+                Err(e) if matches!(e.kind(), NotFound | DirectoryNotEmpty) => {}
+                Err(e) => return Err(fail(&reports, e)),
+            }
+        }
+        Err(e) if e.kind() == NotFound => {}
+        Err(e) => return Err(fail(&reports, e)),
+    }
     match std::fs::remove_dir(dir) {
         Ok(()) => Ok(()),
         Err(e) if matches!(e.kind(), NotFound | DirectoryNotEmpty) => Ok(()),
@@ -188,14 +214,21 @@ fn uninstall_removes_only_owned_data_and_reports_failures() {
     for f in ours.iter().chain(&["other.tmp", "enforcer.lock", "rules.jsonx", "ui.json.bak"]) {
         std::fs::write(dir.join(f), "").unwrap();
     }
+    let reports = dir.join("reports");
+    std::fs::create_dir_all(&reports).unwrap();
+    std::fs::write(reports.join("doctor-1.txt"), "report").unwrap();
+    std::fs::write(reports.join("keep.json"), "{}").unwrap();
     let mut removed = vec![];
     remove_config(&dir, &mut removed).unwrap();
-    let mut expected = ours.to_vec();
+    let mut expected: Vec<String> = ours.iter().map(|s| (*s).to_string()).collect();
     expected.sort();
+    expected.push("reports/doctor-1.txt".to_string());
     assert_eq!(removed, expected);
     for f in ["other.tmp", "enforcer.lock", "rules.jsonx", "ui.json.bak"] {
         assert!(dir.join(f).exists(), "{f}");
     }
+    assert!(!reports.join("doctor-1.txt").exists());
+    assert!(reports.join("keep.json").exists());
     std::fs::create_dir(dir.join("rules.json")).unwrap();
     assert!(remove_config(&dir, &mut removed).unwrap_err().contains("rules.json"));
     std::fs::remove_dir_all(&dir).unwrap();

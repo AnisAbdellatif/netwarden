@@ -43,10 +43,19 @@ impl Views {
             let bytes = serde_json::to_vec_pretty(&self.saved).map_err(std::io::Error::other)?;
             netcore::fsuser::as_user(dir, || {
                 std::fs::create_dir_all(dir)?;
-                std::fs::write(dir.join("views.json"), bytes)
+                netcore::fsuser::write_atomic(&dir.join("views.json"), &bytes)
             })
         })();
         self.error = result.err().map(|e| format!("Could not save lists: {e}"));
+    }
+
+    pub(super) fn legacy_quotas(&self) -> BTreeMap<AppKey, u64> {
+        self.saved
+            .quotas
+            .iter()
+            .filter(|&(_, &v)| v > 0)
+            .map(|(k, &v)| (k.clone(), v))
+            .collect()
     }
 }
 
@@ -373,20 +382,35 @@ fn mib_bytes(text: &str) -> Option<u64> {
         .checked_mul(1024 * 1024)
 }
 
-pub(super) fn quotas(app: &mut NetWardenApp, ui: &mut egui::Ui) {
-    if app.views.saved.quotas.is_empty() && !app.views.quota_editing {
+pub(super) fn quotas(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    let editable = app.notice.is_none();
+    if app.engine.rules.quotas.is_empty() && !app.views.quota_editing {
         ui.add_space((ui.available_height() * 0.40).max(0.0));
         ui.vertical_centered(|ui| {
             ui.heading("There are no Quotas");
             ui.add_space(28.0);
-            if ui.button("Create Quota").clicked() {
+            if ui
+                .add_enabled(editable, egui::Button::new("Create Quota"))
+                .clicked()
+            {
                 app.views.quota_editing = true;
             }
         });
         return;
     }
     ui.heading("Quotas");
-    ui.label("Usage only: quotas do not block traffic or reset on a schedule.");
+    let mut quota_on = app.engine.rules.quota_on;
+    if ui
+        .add_enabled(editable, egui::Checkbox::new(&mut quota_on, "Quota enforcement"))
+        .changed()
+    {
+        actions.push(Action::SetQuotaOn(quota_on));
+    }
+    ui.label(if app.engine.rules.quota_on {
+        "Quota enforcement is on: apps that reach their budget are blocked until totals are reset or the budget is raised."
+    } else {
+        "Quota enforcement is off: budgets are tracked visually and will block once Quota enforcement is turned on."
+    });
     if !app.engine.status().monitor.is_ok() {
         ui.colored_label(
             theme::WARN,
@@ -399,38 +423,36 @@ pub(super) fn quotas(app: &mut NetWardenApp, ui: &mut egui::Ui) {
         .as_ref()
         .and_then(|key| app.engine.apps.get(key))
         .map(|a| a.name.as_str());
-    egui::ComboBox::from_id_salt("quota-app")
-        .selected_text(name.unwrap_or("Choose an application"))
-        .show_ui(ui, |ui| {
-            for a in app.engine.apps.values() {
-                ui.selectable_value(&mut views.quota_app, Some(a.key.clone()), &a.name)
-                    .on_hover_text(&a.path);
+    ui.add_enabled_ui(editable, |ui| {
+        egui::ComboBox::from_id_salt("quota-app")
+            .selected_text(name.unwrap_or("Choose an application"))
+            .show_ui(ui, |ui| {
+                for a in app.engine.apps.values() {
+                    ui.selectable_value(&mut views.quota_app, Some(a.key.clone()), &a.name)
+                        .on_hover_text(&a.path);
+                }
+            });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Budget (MiB)");
+            ui.add(egui::TextEdit::singleline(&mut views.quota_mib).desired_width(90.0));
+            if let (Some(key), Some(bytes)) = (
+                views.quota_app.as_ref().filter(|_| name.is_some()),
+                mib_bytes(&views.quota_mib),
+            ) {
+                if ui.button("Set budget").clicked() {
+                    actions.push(Action::SetQuota(key.clone(), Some(bytes)));
+                }
+            } else {
+                ui.add_enabled(false, egui::Button::new("Set budget"))
+                    .on_disabled_hover_text("Choose an app and enter a positive whole number of MiB");
             }
         });
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Budget (MiB)");
-        ui.add(egui::TextEdit::singleline(&mut views.quota_mib).desired_width(90.0));
-        if let (Some(key), Some(bytes)) = (
-            views.quota_app.as_ref().filter(|_| name.is_some()),
-            mib_bytes(&views.quota_mib),
-        ) {
-            if ui.button("Set budget").clicked() {
-                views.saved.quotas.insert(key.clone(), bytes);
-                views.save(app.engine.config_dir());
-            }
-        } else {
-            ui.add_enabled(false, egui::Button::new("Set budget"))
-                .on_disabled_hover_text("Choose an app and enter a positive whole number of MiB");
-        }
     });
-    if let Some(error) = &views.error {
-        ui.colored_label(theme::DENY, error);
-    }
     let mut remove = None;
     egui::ScrollArea::vertical()
         .id_salt("quota-rows")
         .show(ui, |ui| {
-            for (key, &budget) in &views.saved.quotas {
+            for (key, &budget) in &app.engine.rules.quotas {
                 if budget == 0 {
                     continue;
                 }
@@ -439,9 +461,11 @@ pub(super) fn quotas(app: &mut NetWardenApp, ui: &mut egui::Ui) {
                 ui.push_id(key, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.strong(label);
-                        if ui.small_button("Remove").clicked() {
-                            remove = Some(key.clone());
-                        }
+                        ui.add_enabled_ui(editable, |ui| {
+                            if ui.small_button("Remove").clicked() {
+                                remove = Some(key.clone());
+                            }
+                        });
                     });
                     if let Some(a) = stats {
                         let used = a.total_in.saturating_add(a.total_out);
@@ -468,8 +492,7 @@ pub(super) fn quotas(app: &mut NetWardenApp, ui: &mut egui::Ui) {
             }
         });
     if let Some(key) = remove {
-        views.saved.quotas.remove(&key);
-        views.save(app.engine.config_dir());
+        actions.push(Action::SetQuota(key, None));
     }
 }
 

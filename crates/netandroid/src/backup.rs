@@ -56,6 +56,8 @@ impl NetCore {
         }
         let max_id = backup.conditions.rules.iter().map(|r| r.id).max().unwrap_or(0);
         backup.conditions.next_id = backup.conditions.next_id.max(max_id);
+        let max_rule_id = backup.rules.rules.iter().map(|r| r.id).max().unwrap_or(0);
+        backup.rules.next_id = backup.rules.next_id.max(max_rule_id);
 
         let mut engine = self.lock();
         let dir = engine.config_dir().to_owned();
@@ -147,6 +149,16 @@ mod tests {
         assert_eq!(b.domain_rules()[0].pattern, "ads.example.org");
         b.remove_domain_rule("ads.example.org".into(), Some("Com.App".into())).unwrap();
         assert!(b.domain_rules().is_empty());
+
+        // Importing a backup with stale rules.next_id = 0 still avoids duplicate rule IDs.
+        let mut stale: serde_json::Value = serde_json::from_str(&json).unwrap();
+        stale["rules"]["next_id"] = serde_json::json!(0);
+        b.import_config(stale.to_string()).unwrap();
+        b.set_blocked("com.example.b".into(), true);
+        let ids: Vec<u64> = b.lock().rules.rules.iter().map(|r| r.id).collect();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(ids[0], 1);
+        assert!(ids[1] >= 2, "expected next rule id >= 2, got {}", ids[1]);
         let _ = std::fs::remove_dir_all(dir_a);
         let _ = std::fs::remove_dir_all(dir_b);
     }

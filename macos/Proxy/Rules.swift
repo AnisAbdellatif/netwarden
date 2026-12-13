@@ -72,27 +72,32 @@ final class Rules {
 final class TokenBucket {
     private let lock = NSLock()
     private var rate = 0.0, tokens = 0.0
-    private var last = Date()
+    private var last: TimeInterval = ProcessInfo.processInfo.systemUptime
 
     func setRate(_ r: Double) {
         lock.lock(); rate = r; lock.unlock()
     }
 
     /// Seconds to wait before passing `n` bytes on; 0 when unlimited.
-    func take(_ n: Int, now: Date = Date()) -> TimeInterval {
+    func take(_ n: Int, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval {
+        takeWithRate(n, now: now).0
+    }
+
+    private func takeWithRate(_ n: Int, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> (TimeInterval, Double) {
         lock.lock(); defer { lock.unlock() }
-        guard rate > 0 else { tokens = 0; last = now; return 0 }
-        tokens = min(rate * 0.25, tokens + now.timeIntervalSince(last) * rate) // 0.25 s burst
-        last = now
+        guard rate > 0 else { tokens = 0; last = now; return (0, 0) }
+        let elapsed = max(0, now - last)
+        tokens = min(rate * 0.25, tokens + elapsed * rate) // 0.25 s burst
+        last = max(last, now)
         tokens -= Double(n)
-        return tokens >= 0 ? 0 : -tokens / rate
+        return (tokens >= 0 ? 0 : -tokens / rate, rate)
     }
 
     /// Takes `n` bytes and runs `work` on `queue` once they are paid for. Waits in short steps
     /// that follow rate changes, so a raised or removed limit releases waiting flows at once.
     func pace(_ n: Int, on queue: DispatchQueue, _ work: @escaping () -> Void) {
-        let secs = take(n)
-        wait(secs, at: currentRate, on: queue, work)
+        let (secs, r0) = takeWithRate(n)
+        wait(secs, at: r0, on: queue, work)
     }
 
     private var currentRate: Double {

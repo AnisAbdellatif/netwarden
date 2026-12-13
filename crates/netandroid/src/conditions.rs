@@ -236,7 +236,7 @@ fn is_active(rule: &CondRule, ctx: &DeviceContext, now: u64, ledger: &DailyLedge
                 || ctx
                     .foreground_package
                     .as_ref()
-                    .is_some_and(|p| p != &rule.package_name)
+                    .is_some_and(|p| netcore::app_key(p) != rule.key)
         }
         Trigger::Budget { period, bytes } => {
             let today = local_day(signed_unix(now), offset(ctx));
@@ -492,6 +492,18 @@ mod tests {
         let mut disabled = rule(Trigger::ScreenOff);
         disabled.enabled = false;
         assert!(!is_active(&disabled, &ctx, 0, &DailyLedger::default()));
+    }
+
+    #[test]
+    fn background_trigger_matches_package_case_insensitively() {
+        let mut r = rule(Trigger::Background);
+        r.key = "com.slack".into();
+        r.package_name = "com.slack".into();
+        let mut ctx = DeviceContext::default();
+        ctx.foreground_package = Some("com.Slack".into());
+        assert!(!is_active(&r, &ctx, 0, &DailyLedger::default()));
+        ctx.foreground_package = Some("com.Other".into());
+        assert!(is_active(&r, &ctx, 0, &DailyLedger::default()));
     }
 
     #[test]

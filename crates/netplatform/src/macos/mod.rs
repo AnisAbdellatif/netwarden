@@ -129,6 +129,7 @@ pub struct MacBackend {
     // Newest nettop sample, taken by a background thread so a slow nettop never blocks the UI.
     latest: std::sync::Arc<std::sync::Mutex<Option<Result<nettop::Sample, String>>>>,
     seen_first: bool,
+    last_snapshot: Option<(Vec<ProcInfo>, Vec<netcore::ConnInfo>)>,
 }
 
 static HOST: OnceLock<String> = OnceLock::new();
@@ -153,15 +154,17 @@ impl MacBackend {
             ports();
             let _ = HOST.set(computer_name());
             while let Some(latest) = weak.upgrade() {
+                let t0 = std::time::Instant::now();
                 let s = nettop::sample();
                 *latest.lock().unwrap() = Some(s);
                 drop(latest);
-                std::thread::sleep(netcore::engine::TICK);
+                std::thread::sleep(netcore::engine::TICK.saturating_sub(t0.elapsed()));
             }
         });
         MacBackend {
             latest,
             seen_first: false,
+            last_snapshot: None,
             last_line: HashMap::new(),
             options,
             differ: Default::default(),
@@ -330,7 +333,18 @@ impl NetBackend for MacBackend {
                 if taken.is_some() { break; }
             }
         }
-        let Some(taken) = taken else { return PollResult::default() };
+        let Some(taken) = taken else {
+            if self.seen_first {
+                if let Some((processes, connections)) = &self.last_snapshot {
+                    return PollResult {
+                        processes: processes.clone(),
+                        connections: connections.clone(),
+                        ..Default::default()
+                    };
+                }
+            }
+            return PollResult::default();
+        };
         self.seen_first = true;
         let sample = match taken {
             Ok(s) => {
@@ -374,7 +388,7 @@ impl NetBackend for MacBackend {
         }
         let adapters = (!self.last_line.is_empty()).then_some(adapters);
         self.last_line = line;
-        let processes = sample
+        let processes: Vec<ProcInfo> = sample
             .procs
             .iter()
             .filter(|(pid, _)| **pid != 0)
@@ -401,7 +415,8 @@ impl NetBackend for MacBackend {
                 bytes_out: o,
             })
             .collect();
-        let connections = sample.conns.into_iter().map(|(c, _, _)| c).collect();
+        let connections: Vec<netcore::ConnInfo> = sample.conns.into_iter().map(|(c, _, _)| c).collect();
+        self.last_snapshot = Some((processes.clone(), connections.clone()));
         PollResult {
             processes,
             connections,
@@ -554,5 +569,46 @@ mod tests {
     #[test]
     fn lists_interfaces() {
         assert!(interfaces().iter().any(|i| i.name == "lo0"));
+    }
+
+    #[test]
+    fn poll_preserves_snapshot_when_sample_is_pending() {
+        use netcore::{ConnInfo, Proto};
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+        let mut sample = nettop::Sample::default();
+        sample.procs.insert(4242, ("curl".into(), 100, 50));
+        let conn = ConnInfo {
+            pid: 4242,
+            proto: Proto::Tcp,
+            local: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 51000),
+            remote: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 443)),
+            state: "Established".into(),
+        };
+        sample.conns.push((conn.clone(), 100, 50));
+
+        let latest = std::sync::Arc::new(std::sync::Mutex::new(Some(Ok(sample))));
+        let mut backend = MacBackend {
+            options: BackendOptions::default(),
+            differ: Default::default(),
+            monitor_error: None,
+            paths: HashMap::new(),
+            policy: Policy::default(),
+            last_line: HashMap::new(),
+            admin: false,
+            latest,
+            seen_first: false,
+            last_snapshot: None,
+        };
+
+        let first = backend.poll();
+        assert_eq!(first.processes.len(), 1);
+        assert_eq!(first.processes[0].pid, 4242);
+        assert_eq!(first.connections, vec![conn.clone()]);
+
+        let second = backend.poll();
+        assert_eq!(second.processes, first.processes);
+        assert_eq!(second.connections, vec![conn]);
+        assert!(second.traffic.is_empty());
     }
 }

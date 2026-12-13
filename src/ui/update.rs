@@ -334,7 +334,7 @@ pub(super) fn open_external(url: &str) {
 /// Only CI builds (GitHub Actions sets `CI`, which stamps the release version) check for updates:
 /// a local build reports Cargo.toml's version, so it would be offered a published release that
 /// lacks its own changes.
-const CHECKS: bool = option_env!("CI").is_some();
+pub(super) const CHECKS: bool = option_env!("CI").is_some();
 
 impl Updater {
     pub fn new(beta: bool) -> Self {

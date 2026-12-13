@@ -40,7 +40,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: RulesCmd,
     },
-    /// Turn the blocker or the limiter on or off
+    /// Turn the blocker, limiter, priority or quota on or off
     Switch { which: Which, state: OnOff },
     /// Priority settings
     Priority {
@@ -145,6 +145,8 @@ enum PrioCmd {
 enum Which {
     Blocker,
     Limiter,
+    Priority,
+    Quota,
 }
 #[derive(Clone, Copy, ValueEnum)]
 enum OnOff {
@@ -282,10 +284,18 @@ impl Ctx {
                     match which {
                         Which::Blocker => rs.blocker_on = on,
                         Which::Limiter => rs.limiter_on = on,
+                        Which::Priority => rs.priority_on = on,
+                        Which::Quota => rs.quota_on = on,
                     }
                     Ok(())
                 })?;
-                self.done(format!("{} {}", if matches!(which, Which::Blocker) { "blocker" } else { "limiter" }, if on { "on" } else { "off" }));
+                let name = match which {
+                    Which::Blocker => "blocker",
+                    Which::Limiter => "limiter",
+                    Which::Priority => "priority",
+                    Which::Quota => "quota",
+                };
+                self.done(format!("{name} {}", if on { "on" } else { "off" }));
                 Ok(())
             }
             Cmd::Priority { cmd } => self.priority(cmd),
@@ -334,7 +344,16 @@ impl Ctx {
                 let rs = RuleSet::load(&self.rules_path())?;
                 if self.json {
                     let rules: Vec<Value> = rs.rules.iter().map(rule_json).collect();
-                    println!("{}", json!({ "blocker_on": rs.blocker_on, "limiter_on": rs.limiter_on, "rules": rules }));
+                    println!(
+                        "{}",
+                        json!({
+                            "blocker_on": rs.blocker_on,
+                            "limiter_on": rs.limiter_on,
+                            "priority_on": rs.priority_on,
+                            "quota_on": rs.quota_on,
+                            "rules": rules
+                        })
+                    );
                 } else if rs.rules.is_empty() {
                     println!("No rules.");
                 } else {

@@ -314,22 +314,7 @@ impl Limiter {
         drop(l);
         // Update rates; release queues of directions no longer limited.
         let limits = self.shared.limits.read().unwrap().clone();
-        let mut b = self.shared.buckets.lock().unwrap();
-        let mut freed = Vec::new();
-        b.retain(|(key, out), bucket| {
-            let lim = limits.get(key).and_then(|(i, o)| if *out { *o } else { *i });
-            match lim {
-                Some(rate) => {
-                    bucket.clock.set_rate(rate);
-                    true
-                }
-                None => {
-                    freed.extend(bucket.queue.drain(..));
-                    false
-                }
-            }
-        });
-        drop(b);
+        let freed = sync_buckets(&limits, &mut self.shared.buckets.lock().unwrap());
         for (_, pkt, addr) in freed {
             self.shared.send(&pkt, &addr);
         }
@@ -337,6 +322,7 @@ impl Limiter {
 
     /// Feeds process names and the connection table (for flows opened before we started).
     pub fn update(&self, pid_app: HashMap<u32, String>, conns: &[ConnInfo]) {
+        let live_pids: std::collections::HashSet<u32> = pid_app.keys().copied().collect();
         *self.shared.pid_app.write().unwrap() = pid_app;
         let mut ports = HashMap::new();
         let mut seeds = Vec::new();
@@ -352,6 +338,7 @@ impl Limiter {
         for (k, pid) in seeds {
             f.entry(k).or_insert(pid);
         }
+        f.retain(|_, pid| live_pids.contains(pid));
     }
 
     pub fn stats(&self) -> (u64, u64) {
@@ -393,6 +380,27 @@ impl Drop for Limiter {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+fn sync_buckets(
+    limits: &HashMap<String, (Option<u32>, Option<u32>)>,
+    buckets: &mut HashMap<(String, bool), Bucket>,
+) -> Vec<(f64, Vec<u8>, WdAddress)> {
+    let mut freed = Vec::new();
+    buckets.retain(|(key, out), bucket| {
+        let lim = limits.get(key).and_then(|(i, o)| if *out { *o } else { *i });
+        match lim {
+            Some(rate) => {
+                bucket.clock.set_rate(rate);
+                true
+            }
+            None => {
+                freed.extend(bucket.queue.drain(..));
+                false
+            }
+        }
+    });
+    freed
 }
 
 fn flow_loop(s: Arc<Shared>, h: Handle) {
@@ -556,5 +564,35 @@ mod tests {
             a.data[20 + (3 - i) * 4..24 + (3 - i) * 4].copy_from_slice(&w.to_ne_bytes());
         }
         assert_eq!(a.flow_addr(20), IpAddr::V6(v6));
+    }
+
+    #[test]
+    fn sync_buckets_updates_rates_and_drains_removed_limits() {
+        let mut buckets = HashMap::new();
+        let mut keep_q = VecDeque::new();
+        keep_q.push_back((1.0, vec![1, 2], WdAddress::zeroed()));
+        buckets.insert(
+            ("app1".to_string(), false),
+            Bucket { clock: VirtualClock::new(1000), queue: keep_q },
+        );
+        let mut drop_q = VecDeque::new();
+        drop_q.push_back((2.0, vec![3, 4], WdAddress::zeroed()));
+        drop_q.push_back((3.0, vec![5], WdAddress::zeroed()));
+        buckets.insert(
+            ("app1".to_string(), true),
+            Bucket { clock: VirtualClock::new(2000), queue: drop_q },
+        );
+
+        let mut limits = HashMap::new();
+        limits.insert("app1".to_string(), (Some(5000), None));
+
+        let freed = sync_buckets(&limits, &mut buckets);
+        assert_eq!(freed.len(), 2);
+        assert_eq!(freed[0].1, vec![3, 4]);
+        assert_eq!(freed[1].1, vec![5]);
+        assert!(!buckets.contains_key(&("app1".to_string(), true)));
+        let kept = buckets.get(&("app1".to_string(), false)).unwrap();
+        assert_eq!(kept.clock.rate(), 5000.0);
+        assert_eq!(kept.queue.len(), 1);
     }
 }

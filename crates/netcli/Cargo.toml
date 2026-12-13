@@ -9,10 +9,6 @@ default-run = "netwarden-cli"
 name = "netwarden-cli"
 path = "src/main.rs"
 
-[[bin]]
-name = "netwarden-swiftui-feed"
-path = "src/bin/netwarden-swiftui-feed.rs"
-
 [dependencies]
 netcore = { path = "../netcore" }
 netplatform = { path = "../netplatform" }

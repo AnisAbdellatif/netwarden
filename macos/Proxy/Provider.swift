@@ -61,13 +61,17 @@ final class Provider: NETransparentProxyProvider {
         completionHandler()
     }
 
+    private let relayCountLock = NSLock()
     private var relayed = 0
 
     override func handleNewFlow(_ flow: NEAppProxyFlow) -> Bool {
         guard let key = Rules.key(flow.metaData.sourceAppAuditToken), !Self.passThrough(key) else { return false }
         let buckets = Rules.shared.buckets(for: key)
+        relayCountLock.lock()
         relayed += 1
-        if relayed % 200 == 1 { log.info("relayed \(self.relayed) flows, latest from \(key, privacy: .public)") }
+        let count = relayed
+        relayCountLock.unlock()
+        if count % 200 == 1 { log.info("relayed \(count) flows, latest from \(key, privacy: .public)") }
         if let tcp = flow as? NEAppProxyTCPFlow, let ep = tcp.remoteEndpoint as? NWHostEndpoint {
             if ep.hostname == "localhost" { return false } // loopback addresses are excluded in startProxy
             TCPRelay(flow: tcp, to: ep, buckets: buckets, key: key).start()
@@ -187,6 +191,7 @@ private final class TCPRelay {
     private var readerOn = false, writerOn = false // sources start inactive
     private var pending = Data() // upload bytes the socket hasn't taken yet
     private var buf = [UInt8](repeating: 0, count: 64 * 1024)
+    private var connectTimeout: DispatchWorkItem?
     private var connected = false
     private var closed = false
     private var endedDirections = 0 // directions that ended cleanly; the relay closes when both have
@@ -241,7 +246,12 @@ private final class TCPRelay {
         _ = fcntl(fd, F_SETFL, O_NONBLOCK)
         guard Darwin.connect(fd, ai.ai_addr, ai.ai_addrlen) == 0 || errno == EINPROGRESS else { return fail(errno) }
         setWriter(true) // writable = connected or failed
-        queue.asyncAfter(deadline: .now() + 30) { if !self.connected { self.fail(ETIMEDOUT) } }
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, !self.connected else { return }
+            self.fail(ETIMEDOUT)
+        }
+        connectTimeout = timeout
+        queue.asyncAfter(deadline: .now() + 30, execute: timeout)
     }
 
     private func writable() {
@@ -252,6 +262,8 @@ private final class TCPRelay {
         getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len)
         guard err == 0 else { return fail(err) }
         connected = true
+        connectTimeout?.cancel()
+        connectTimeout = nil
         setWriter(false)
         let t = Date().timeIntervalSince(started)
         if t > 1 { Health.shared.slow() }
@@ -314,6 +326,7 @@ private final class TCPRelay {
         }
         let data = Data(buf[..<n])
         buckets.down.pace(n, on: queue) {
+            guard !self.closed else { return }
             self.flow.write(data) { e in
                 self.queue.async {
                     if e != nil { return self.close(e) }
@@ -344,6 +357,8 @@ private final class TCPRelay {
     private func close(_ error: Error? = nil) {
         guard !closed else { return }
         closed = true
+        connectTimeout?.cancel()
+        connectTimeout = nil
         if let error {
             Health.shared.failed(error)
             let what = connected ? "relay ended with error" : "connect failed"
@@ -354,6 +369,8 @@ private final class TCPRelay {
         setWriter(true)
         reader?.cancel()
         writer?.cancel()
+        reader = nil
+        writer = nil
         pending = Data()
         let e = flowError(error)
         flow.closeReadWithError(e)
@@ -373,6 +390,7 @@ private final class UDPRelay {
     private let scope: Int // interface index the sockets are bound to, 0 = none
     private var sockets: [Int32: (fd: Int32, source: DispatchSourceRead)] = [:] // by address family
     private var paused: Set<Int32> = [] // fds whose source is suspended for pacing
+    private var buf = [UInt8](repeating: 0, count: 64 * 1024)
     private var closed = false
 
     init(flow: NEAppProxyUDPFlow, buckets: (down: TokenBucket, up: TokenBucket)) {
@@ -401,6 +419,34 @@ private final class UDPRelay {
 
     /// Called on `queue`. A datagram that can't go out is dropped, as the network would.
     private func send(_ data: Data, to ep: NWHostEndpoint) {
+        if let portNum = UInt16(ep.port) {
+            var addr4 = sockaddr_in()
+            if inet_pton(AF_INET, ep.hostname, &addr4.sin_addr) == 1 {
+                addr4.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                addr4.sin_family = sa_family_t(AF_INET)
+                addr4.sin_port = portNum.bigEndian
+                guard let fd = socket(AF_INET) else { return }
+                _ = withUnsafePointer(to: &addr4) { sa in
+                    sa.withMemoryRebound(to: sockaddr.self, capacity: 1) { p in
+                        data.withUnsafeBytes { sendto(fd, $0.baseAddress, data.count, 0, p, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+                    }
+                }
+                return
+            }
+            var addr6 = sockaddr_in6()
+            if inet_pton(AF_INET6, ep.hostname, &addr6.sin6_addr) == 1 {
+                addr6.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+                addr6.sin6_family = sa_family_t(AF_INET6)
+                addr6.sin6_port = portNum.bigEndian
+                guard let fd = socket(AF_INET6) else { return }
+                _ = withUnsafePointer(to: &addr6) { sa in
+                    sa.withMemoryRebound(to: sockaddr.self, capacity: 1) { p in
+                        data.withUnsafeBytes { sendto(fd, $0.baseAddress, data.count, 0, p, socklen_t(MemoryLayout<sockaddr_in6>.size)) }
+                    }
+                }
+                return
+            }
+        }
         var hints = addrinfo()
         hints.ai_flags = AI_NUMERICSERV
         hints.ai_socktype = SOCK_DGRAM
@@ -437,7 +483,6 @@ private final class UDPRelay {
     private func download(_ fd: Int32, _ source: DispatchSourceRead) {
         guard !closed else { return }
         var datagrams: [Data] = [], senders: [NWHostEndpoint] = []
-        var buf = [UInt8](repeating: 0, count: 64 * 1024)
         while datagrams.count < 64 {
             var addr = sockaddr_storage()
             var len = socklen_t(MemoryLayout<sockaddr_storage>.size)

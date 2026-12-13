@@ -224,15 +224,19 @@ impl Enforcer {
     }
 
     /// Renews the `alive` set.
-    pub fn heartbeat(&self) {
+    pub fn heartbeat(&mut self) -> Result<(), String> {
         if !self.installed {
-            return;
+            return Ok(());
         }
         let script = format!(
             "flush set inet netwarden alive\nadd element inet netwarden alive {{ {} }}\n",
             alive()
         );
-        let _ = run("nft", &["-f", "-"], Some(&script));
+        if let Err(e) = run("nft", &["-f", "-"], Some(&script)) {
+            self.installed = false;
+            return Err(e);
+        }
+        Ok(())
     }
 }
 

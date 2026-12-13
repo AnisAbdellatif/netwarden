@@ -2,6 +2,8 @@
 //! [`netwarden_main`] instead, handing over the network-extension controls.
 
 mod ui;
+#[cfg(target_os = "macos")]
+mod macos_native;
 
 use eframe::egui;
 use std::path::PathBuf;

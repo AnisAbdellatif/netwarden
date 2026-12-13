@@ -9,3 +9,4 @@
 .fastembed_cache/
 macos/NetWarden.xcodeproj/
 macos/build/
+macos/build-release/

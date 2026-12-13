@@ -275,7 +275,7 @@ impl NetBackend for WindowsBackend {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--screenshot").collect();
         let wexe: Vec<u16> = exe.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
-        let wargs: Vec<u16> = args.join(" ").encode_utf16().chain([0]).collect();
+        let wargs: Vec<u16> = quote_windows_args(&args).encode_utf16().chain([0]).collect();
         let verb: Vec<u16> = "runas".encode_utf16().chain([0]).collect();
         let r = unsafe {
             ShellExecuteW(
@@ -344,5 +344,65 @@ impl NetBackend for WindowsBackend {
             e.stop();
         }
         *self.wfp.lock().unwrap() = None;
+    }
+}
+
+/// Quotes arguments according to Windows `CommandLineToArgvW` rules.
+fn quote_windows_args(args: &[String]) -> String {
+    let mut out = String::new();
+    for (idx, arg) in args.iter().enumerate() {
+        if idx > 0 {
+            out.push(' ');
+        }
+        if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
+            out.push_str(arg);
+            continue;
+        }
+        out.push('"');
+        let mut backslashes = 0usize;
+        for ch in arg.chars() {
+            match ch {
+                '\\' => backslashes += 1,
+                '"' => {
+                    for _ in 0..(backslashes * 2 + 1) {
+                        out.push('\\');
+                    }
+                    out.push('"');
+                    backslashes = 0;
+                }
+                _ => {
+                    for _ in 0..backslashes {
+                        out.push('\\');
+                    }
+                    backslashes = 0;
+                    out.push(ch);
+                }
+            }
+        }
+        for _ in 0..(backslashes * 2) {
+            out.push('\\');
+        }
+        out.push('"');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quote_windows_args;
+
+    #[test]
+    fn quotes_windows_args_for_command_line_to_argv_w() {
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+        assert_eq!(quote_windows_args(&s(&["--flag", "value"])), "--flag value");
+        assert_eq!(quote_windows_args(&s(&[""])), "\"\"");
+        assert_eq!(
+            quote_windows_args(&s(&[r"C:\My Dir\"])),
+            "\"C:\\My Dir\\\\\""
+        );
+        assert_eq!(
+            quote_windows_args(&s(&[r#"say "hi""#, r#"a\"b"#])),
+            r#""say \"hi\"" "a\\\"b""#
+        );
     }
 }

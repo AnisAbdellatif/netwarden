@@ -395,7 +395,7 @@ async fn handle_udp(
         relay_dns_udp(client, shared, uid, dst).await;
         return;
     }
-    if dst.port() == 443 && shared.has_app_domain_rules(uid) {
+    if dst.port() == 443 && shared.has_domain_rules(uid) {
         return;
     }
 
