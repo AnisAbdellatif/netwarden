@@ -10,6 +10,7 @@ mod activity;
 mod chart;
 mod doctor;
 mod extra_views;
+mod notify;
 mod info_view;
 mod rules_view;
 pub(crate) mod settings;
@@ -242,6 +243,7 @@ pub struct NetWardenApp {
     views: extra_views::Views,
     updater: update::Updater,
     doctor: doctor::Doctor,
+    notifier: notify::Notifier,
 }
 
 /// Makes every byte/bit formatter and parser use the chosen base (1000 KB or 1024 KiB).
@@ -270,6 +272,7 @@ impl NetWardenApp {
             None
         };
         let views = extra_views::Views::load(engine.config_dir());
+        let config_dir = engine.config_dir().to_path_buf();
         apply_unit_base(ui_settings.binary_units);
         let mut app = NetWardenApp {
             engine,
@@ -321,6 +324,7 @@ impl NetWardenApp {
             views,
             updater: update::Updater::new(ui_settings.beta),
             doctor: doctor::Doctor::default(),
+            notifier: notify::Notifier::new(&config_dir, &ui_settings),
         };
         app.about = app.screenshot.is_some() && std::env::var_os("NETWARDEN_SHOT_ABOUT").is_some();
         if app.screenshot.is_some() {
@@ -392,6 +396,13 @@ impl NetWardenApp {
         app
     }
 
+    /// Desktop notifications, after each engine tick; never in screenshot mode.
+    fn notify(&mut self) {
+        if self.screenshot.is_none() {
+            self.notifier.poll(&self.engine, self.views.quotas(), self.bits);
+        }
+    }
+
     fn ui_settings(&self) -> settings::UiSettings {
         settings::UiSettings {
             zoom: self.zoom,
@@ -406,6 +417,9 @@ impl NetWardenApp {
             beta: self.updater.beta(),
             sidebar_collapsed: self.sidebar_collapsed,
             inspector_open: self.inspector_open,
+            // notifications
+            notify_new_apps: self.notifier.new_apps,
+            notify_quotas: self.notifier.quotas,
         }
     }
 
@@ -1457,6 +1471,7 @@ impl Desktop {
                     break;
                 }
                 app.engine.tick();
+                app.notify();
             }
             if rx.recv_timeout(netcore::engine::TICK)
                 != Err(std::sync::mpsc::RecvTimeoutError::Timeout)
