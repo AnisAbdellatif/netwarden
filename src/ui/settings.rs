@@ -29,6 +29,9 @@ pub struct UiSettings {
     pub sidebar_collapsed: bool,
     /// Right-hand inspector panel shown.
     pub inspector_open: bool,
+    // notifications
+    pub notify_new_apps: bool,
+    pub notify_quotas: bool,
 }
 
 /// Which Activity columns, and which Rule Status slots, are shown.
@@ -237,6 +240,9 @@ impl Default for UiSettings {
             beta: false,
             sidebar_collapsed: false,
             inspector_open: true,
+            // notifications
+            notify_new_apps: true,
+            notify_quotas: true,
         }
     }
 }

@@ -29,6 +29,8 @@ egui = { version = "0.38", default-features = false, features = ["monochrome_emo
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Native notifications: D-Bus (Linux), toast (Windows), NSUserNotification (macOS).
+notify-rust = "4"
 ed25519-compact = { version = "2.6.1", default-features = false }
 
 [target.'cfg(windows)'.build-dependencies]

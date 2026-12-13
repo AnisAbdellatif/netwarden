@@ -108,6 +108,7 @@ fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data
                     kit::segmented(ui, &mut v.ui.binary_units, &[(false, "1000 (KB)"), (true, "1024 (KiB)")]);
                 });
             });
+            super::notify::settings_card(ui, &mut v.ui);
             kit::card_titled(ui, "Startup", |ui| {
                 row(ui, "Start at login", Some("Opens NetWarden when you sign in, without asking for administrator rights."), &mut v.autostart);
             });
@@ -337,6 +338,7 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
             app.chart_buckets = v.ui.chart_buckets;
             app.chart_stream = v.ui.chart_stream;
             app.chart_shared_axis = v.ui.chart_shared_axis;
+            (app.notifier.new_apps, app.notifier.quotas) = (v.ui.notify_new_apps, v.ui.notify_quotas);
             if (app.engine.rules.priority, app.engine.rules.history_days) != (v.speed, v.history_days) {
                 app.engine.rules.priority = v.speed;
                 app.engine.rules.history_days = v.history_days;
