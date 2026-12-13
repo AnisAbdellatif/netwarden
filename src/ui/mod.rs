@@ -170,6 +170,10 @@ pub struct LimitEditor {
     text: String,
     unit: ByteUnit,
     error: Option<String>,
+    /// The limit rule being edited, so it can be deleted from the dialog.
+    existing: Option<u64>,
+    /// Quick picks: limits used before (newest first), then the standard values.
+    suggestions: Vec<u32>,
 }
 
 struct Screenshot {
@@ -538,15 +542,31 @@ impl NetWardenApp {
             .get(key)
             .map(|a| a.name.clone())
             .unwrap_or(name);
-        let value = self
-            .engine
-            .rules
-            .limit_rule(key, dir)
+        let existing = self.engine.rules.limit_rule(key, dir);
+        let existing_id = existing.map(|r| r.id);
+        let value = existing
             .and_then(|r| match r.kind {
                 RuleKind::Limit { bytes_per_sec } => Some(bytes_per_sec),
                 _ => None,
             })
             .unwrap_or(DEFAULT_LIMIT_BPS);
+        let mut history: Vec<(u64, u32)> = self
+            .engine
+            .rules
+            .rules
+            .iter()
+            .filter_map(|r| match r.kind {
+                RuleKind::Limit { bytes_per_sec } => Some((r.id, bytes_per_sec)),
+                _ => None,
+            })
+            .collect();
+        history.sort_by(|a, b| b.0.cmp(&a.0));
+        let mut suggestions: Vec<u32> = Vec::new();
+        for v in history.into_iter().map(|h| h.1).chain([64 << 10, 256 << 10, 1 << 20, 5 << 20]) {
+            if suggestions.len() < 6 && !suggestions.contains(&v) {
+                suggestions.push(v);
+            }
+        }
         let unit = units::auto_unit(value as f64, self.bits);
         self.limit_editor = Some(LimitEditor {
             key: key.to_string(),
@@ -555,6 +575,8 @@ impl NetWardenApp {
             text: units::limit_in_unit(value, unit),
             unit,
             error: None,
+            existing: existing_id,
+            suggestions,
         });
     }
 
@@ -630,6 +652,7 @@ impl NetWardenApp {
         };
         let mut open = true;
         let mut save: Option<u32> = None;
+        let mut delete: Option<u64> = None;
         let mut cancel = false;
         let title = format!(
             "{} limit",
@@ -645,10 +668,26 @@ impl NetWardenApp {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(RichText::new(&ed.name).strong());
-                ui.add_space(4.0);
+                ui.set_min_width(330.0);
+                ui.label(RichText::new(&ed.name).strong().size(16.0));
+                ui.label(
+                    RichText::new(if ed.dir == Dir::In {
+                        "Caps how fast this app can receive data."
+                    } else {
+                        "Caps how fast this app can send data."
+                    })
+                    .color(theme::DIM),
+                );
+                ui.add_space(8.0);
+                let parsed = units::parse_limit(&ed.text, ed.unit);
                 ui.horizontal(|ui| {
                     let r = ui.add(egui::TextEdit::singleline(&mut ed.text).desired_width(110.0));
+                    if !r.has_focus() && ed.error.is_none() && !r.lost_focus() {
+                        r.request_focus();
+                    }
+                    if r.changed() {
+                        ed.error = None;
+                    }
                     egui::ComboBox::from_id_salt("limit-unit")
                         .width(76.0)
                         .selected_text(format!("{}/s", ed.unit.label()))
@@ -658,45 +697,65 @@ impl NetWardenApp {
                             }
                         });
                     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        match units::parse_limit(&ed.text, ed.unit) {
-                            Ok(v) => save = Some(v),
+                        match &parsed {
+                            Ok(v) => save = Some(*v),
                             Err(e) => ed.error = Some(e.to_string()),
                         }
                     }
                 });
-                ui.horizontal(|ui| {
-                    for (label, v) in [
-                        ("64 KB/s", 64 * 1024),
-                        ("256 KB/s", 256 * 1024),
-                        ("1 MB/s", 1024 * 1024),
-                        ("5 MB/s", 5 * 1024 * 1024),
-                    ] {
+                match &parsed {
+                    Ok(v) => ui.label(
+                        RichText::new(format!("= {}", units::format_rate(*v as f64, !self.bits)))
+                            .color(theme::DIM),
+                    ),
+                    Err(e) => ui.colored_label(theme::DENY, e.to_string()),
+                };
+                ui.add_space(6.0);
+                ui.label(RichText::new("Quick picks").color(theme::DIM));
+                ui.horizontal_wrapped(|ui| {
+                    for v in ed.suggestions.clone() {
+                        let u = units::auto_unit(v as f64, self.bits);
+                        let label = format!("{} {}/s", units::limit_in_unit(v, u), u.label());
                         if ui.small_button(label).clicked() {
-                            ed.unit = units::auto_unit(v as f64, self.bits);
-                            ed.text = units::limit_in_unit(v, ed.unit);
+                            ed.unit = u;
+                            ed.text = units::limit_in_unit(v, u);
+                            ed.error = None;
                         }
                     }
                 });
                 if let Some(e) = &ed.error {
                     ui.colored_label(theme::DENY, e);
                 }
-                ui.add_space(4.0);
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
-                        .button(RichText::new("Set limit").color(Color32::WHITE))
+                        .add_enabled(
+                            parsed.is_ok(),
+                            egui::Button::new(RichText::new("Set limit").color(Color32::WHITE)),
+                        )
                         .clicked()
                     {
-                        match units::parse_limit(&ed.text, ed.unit) {
-                            Ok(v) => save = Some(v),
-                            Err(e) => ed.error = Some(e.to_string()),
+                        if let Ok(v) = parsed {
+                            save = Some(v);
                         }
                     }
                     if ui.button("Cancel").clicked() {
                         cancel = true;
                     }
+                    if let Some(id) = ed.existing {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(RichText::new("Delete limit").color(theme::DENY)).clicked() {
+                                delete = Some(id);
+                            }
+                        });
+                    }
                 });
             });
-        if let Some(v) = save {
+        if let Some(id) = delete {
+            self.engine.rules.remove(id);
+            self.engine.rules_changed();
+            self.limit_editor = None;
+        } else if let Some(v) = save {
             let (k, d) = (ed.key.clone(), ed.dir);
             self.engine.set_limit(&k, d, v);
             self.limit_editor = None;
@@ -768,12 +827,6 @@ impl NetWardenApp {
                     self.ui_settings().save(self.engine.config_dir());
                 }
                 ui.separator();
-                let mut beta = self.updater.beta();
-                if ui.checkbox(&mut beta, "Beta updates").changed() {
-                    self.updater.set_beta(beta);
-                    self.ui_settings().save(self.engine.config_dir());
-                }
-                ui.separator();
                 ui.menu_button(format!("Zoom ({:.0}%)", self.zoom * 100.0), |ui| {
                     for z in settings::ZOOMS {
                         let label = if z == 1.0 {
@@ -809,11 +862,6 @@ impl NetWardenApp {
                     self.about = true;
                     ui.close();
                 }
-                ui.separator();
-                ui.label("NetWarden — per-app network monitor, firewall and limiter.");
-                ui.label(
-                    RichText::new("Speed limits use the free WinDivert driver.").color(theme::DIM),
-                );
             });
             ui.visuals_mut().widgets = saved;
             ui.add_space(8.0);

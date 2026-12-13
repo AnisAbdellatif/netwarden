@@ -324,6 +324,21 @@ fn rules_grid(
                         &text,
                         enabled,
                     );
+                    if enabled && l.is_some() {
+                        let id = rules.limit_rule(&k, d).map(|r| r.id);
+                        resp.context_menu(|ui| {
+                            if ui.button("Edit limit…").clicked() {
+                                actions.push(Action::EditLimit(k.clone(), d));
+                                ui.close();
+                            }
+                            if let Some(id) = id {
+                                if ui.button("Delete limit").clicked() {
+                                    actions.push(Action::RemoveRule(id));
+                                    ui.close();
+                                }
+                            }
+                        });
+                    }
                     if enabled {
                         // Clicking the box switches the limit; clicking the text edits it.
                         let on_box = resp

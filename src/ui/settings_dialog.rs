@@ -16,7 +16,7 @@ const CLIENT: &[&str] = &[
     "Theme",
     "Activity",
     "Tray Icon",
-    "Version Checker",
+    "Updates",
     "Connection History",
     "Traffic Chart",
 ];
@@ -29,7 +29,7 @@ const TITLES: &[&str] = &[
     "Theme Settings",
     "Activity View",
     "Tray Icon Options",
-    "Version checker options",
+    "Update options",
     "Connection History options",
     "Traffic Chart Options",
 ];
@@ -413,37 +413,10 @@ fn page(
             }
         }
         8 => {
-            ui.add_space(8.0);
-            off(ui, false, "Version checker enabled");
-            section(ui, "Version checker");
-            for label in [
-                "Check for new NetWarden version",
-                "Notify about testing versions",
-                "Check for new location database version",
-            ] {
-                off(ui, false, label);
-            }
-            section(ui, "Ignored version");
-            for (i, label) in [
-                "Ignored version:",
-                "Ignored testing version:",
-                "Ignored location database version:",
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if i > 0 {
-                    ui.add_space(10.0);
-                }
-                ui.label(label);
-                ui.add_space(6.0);
-                fixed_field(ui, full - 8.0, "");
-            }
-            ui.add_space(18.0);
-            ui.with_layout(Layout::right_to_left(egui::Align::Min), |ui| {
-                ui.add_space(4.0);
-                fixed_button(ui, 120.0, "Clean");
-            });
+            section(ui, "Update channel");
+            ui.radio_value(&mut draft.ui.beta, false, "Stable");
+            ui.radio_value(&mut draft.ui.beta, true, "Beta (pre-releases)");
+            caption(ui, "Beta builds arrive first and may be less stable.");
         }
         9 => {
             section(ui, "Select columns");
@@ -701,6 +674,7 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
             draft.error = None;
             draft.saved = (draft.ui.clone(), draft.blocker, draft.limiter, draft.priorities);
             app.zoom = draft.ui.zoom;
+            app.updater.set_beta(draft.ui.beta);
             app.bits = draft.ui.bits;
             app.with_chart = draft.ui.with_chart;
             app.cols = draft.ui.cols;
