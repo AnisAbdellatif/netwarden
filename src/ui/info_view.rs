@@ -1,428 +1,335 @@
-//! Right pane: Info View (the selected app's rules and tools) and the Traffic chart.
+//! Inspector contents: the selected app's header, rules, tools and traffic. The panel container
+//! (width, fill, border) belongs to the shell; this renders inside it with 16 px padding.
 
-use super::{chart, rate_or_zero, theme, Action, NetWardenApp};
-use eframe::egui::{self, vec2, Align, Align2, Color32, FontId, Layout, RichText, Sense, Stroke};
+use super::kit::{self, Kind, Tone};
+use super::theme::{self, icon};
+use super::{chart, rate_or_zero, Action, NetWardenApp};
+use eframe::egui::{self, vec2, Align, Align2, Color32, FontId, Layout, RichText, Sense};
 use netcore::{units, Dir, FwAction, RuleKind};
 
-const CELL_W: f32 = 94.0;
-const LABEL_W: f32 = 72.0;
-const CELL_H: f32 = 28.0;
-
 pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
-    if app.with_chart {
-        egui::Panel::bottom("chart")
-            .exact_size(192.0)
-            .frame(egui::Frame::new().fill(theme::PANEL))
-            .show(ui, |ui| traffic_chart(app, ui));
-    }
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(theme::PANEL))
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
         .show(ui, |ui| {
-            title_bar(ui, "Info View");
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
+            egui::Frame::new()
+                .inner_margin(egui::Margin::same(16))
                 .show(ui, |ui| {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin {
-                            left: 8,
-                            right: 10,
-                            top: 8,
-                            bottom: 8,
-                        })
-                        .show(ui, |ui| {
-                            info(app, ui, actions);
-                        });
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 12.0;
+                    inspector(app, ui, actions);
                 });
         });
 }
 
-/// A pane title bar with the original's ⏷ and ✕ marks.
-fn title_bar(ui: &mut egui::Ui, title: &str) {
-    egui::Frame::new()
-        .fill(theme::STRIP)
-        .inner_margin(egui::Margin::symmetric(10, 7))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(title).size(15.0));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    theme::mark(ui, theme::Mark::Close, theme::TEXT, 16.0);
-                    ui.add_space(10.0);
-                    ui.label(RichText::new("⏷").size(14.0).color(theme::TEXT));
-                });
-            });
-        });
-}
-
-/// Section header: a round chevron and a title; returns true when clicked.
-fn section(ui: &mut egui::Ui, title: &str, open: bool) -> bool {
-    let resp = ui
-        .horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-            ui.painter()
-                .circle_filled(r.center(), 10.0, Color32::from_gray(225));
-            ui.painter().text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                if open { "⏶" } else { "⏷" },
-                FontId::proportional(11.0),
-                Color32::from_gray(30),
-            );
-            ui.label(RichText::new(title).size(15.0));
-        })
-        .response;
-    ui.interact(resp.rect, ui.scope_id().with(title), Sense::click())
-        .clicked()
-}
-
-/// What a value cell starts with: a drawn mark or a text symbol.
-enum CellMark<'a> {
-    Shape(theme::Mark),
-    Text(&'a str),
-}
-
-/// A grey value cell with a mark and text, like the original's "◯ Not set".
-fn cell(
-    ui: &mut egui::Ui,
-    width: f32,
-    mark: CellMark,
-    mark_color: Color32,
-    text: &str,
-    enabled: bool,
-) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(
-        vec2(width, CELL_H),
-        if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-    let fill = if enabled && resp.hovered() {
-        theme::CELL_HI
-    } else {
-        Color32::from_rgb(0x33, 0x33, 0x33)
-    };
-    let p = ui.painter();
-    p.rect_filled(rect, 1.0, fill);
-    let mc = rect.left_center() + vec2(18.0, 0.0);
-    match mark {
-        CellMark::Shape(m) => theme::draw_mark(p, mc, m, mark_color),
-        CellMark::Text(t) => {
-            p.text(
-                mc,
-                Align2::CENTER_CENTER,
-                t,
-                FontId::proportional(15.0),
-                mark_color,
-            );
-        }
-    }
-    // The original keeps "Not set" white even where it can't be changed.
-    let color = theme::TEXT;
-    p.text(
-        rect.left_center() + vec2(36.0, 0.0),
-        Align2::LEFT_CENTER,
-        text,
-        FontId::proportional(14.5),
-        color,
-    );
-    resp
-}
-
-fn info(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+fn inspector(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     let sel = app
         .selected
         .clone()
         .and_then(|k| app.engine.apps.get(&k).cloned());
-    let title = sel
-        .as_ref()
-        .map(|a| a.name.clone())
-        .unwrap_or_else(|| app.host.clone());
-    // Speeds, totals and the program's path show when hovering the name.
-    let bits = app.bits;
-    let tip = match &sel {
-        Some(a) => format!(
-            "{}\nDownload {} · Upload {}\nReceived {} · Sent {}\n{} connections",
-            a.path,
-            rate_or_zero(a.rate_in, bits),
-            rate_or_zero(a.rate_out, bits),
-            units::format_bytes(a.total_in as f64, app.bits),
-            units::format_bytes(a.total_out as f64, app.bits),
-            a.connections.len()
-        ),
-        None => {
-            let (si, so) = app.engine.session_total;
-            format!(
-                "This session: received {} · sent {}",
-                units::format_bytes(si as f64, app.bits),
-                units::format_bytes(so as f64, app.bits)
-            )
-        }
-    };
-    ui.label(RichText::new(title).size(19.0).color(theme::LINK))
-        .on_hover_text(tip);
-    ui.add_space(10.0);
-
-    if section(ui, "Rules", app.info_rules_open) {
-        app.info_rules_open = !app.info_rules_open;
-    }
-    if app.info_rules_open {
-        ui.add_space(4.0);
-        rules_grid(app, ui, sel.as_ref().map(|a| a.key.clone()), actions);
-        ui.add_space(2.0);
-        let add = ui.add_enabled(
-            sel.is_some(),
-            egui::Link::new(RichText::new("Add rule").color(theme::LINK)),
-        );
-        if add.clicked() {
-            if let Some(a) = &sel {
-                actions.push(Action::NewRuleFor(a.key.clone()));
-            }
-        }
-    }
-    ui.add_space(14.0);
-    if section(ui, "Tools", app.info_tools_open) {
-        app.info_tools_open = !app.info_tools_open;
-    }
-    if app.info_tools_open {
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            if ui
-                .link(RichText::new("Traffic stats").color(theme::LINK))
-                .clicked()
-            {
-                app.with_chart = true;
-            }
-            let has_conns = sel.as_ref().is_some_and(|a| !a.connections.is_empty());
-            if ui
-                .add_enabled(
-                    has_conns,
-                    egui::Link::new(RichText::new("Connection history").color(theme::LINK)),
-                )
-                .clicked()
-            {
-                if let Some(a) = &sel {
-                    actions.push(Action::ToggleExpand(a.key.clone()));
-                }
-            }
-            let has_rules = sel
-                .as_ref()
-                .is_some_and(|a| app.engine.rules.rules.iter().any(|r| r.key() == a.key));
-            if ui
-                .add_enabled(
-                    has_rules,
-                    egui::Link::new(RichText::new("Delete rules").color(theme::LINK)),
-                )
-                .clicked()
-            {
-                if let Some(a) = &sel {
-                    actions.push(Action::DeleteRules(a.key.clone()));
-                }
-            }
-            ui.add_enabled(false, egui::Link::new("Kill connections"))
-                .on_disabled_hover_text("Not available in this version");
+    let Some(sel) = sel else {
+        ui.allocate_ui(vec2(ui.available_width(), 220.0), |ui| {
+            kit::empty_state(
+                ui,
+                icon::CURSOR_CLICK,
+                "Select an app",
+                "Pick a row to see its rules and traffic.",
+                None,
+            );
         });
+        if app.with_chart {
+            traffic_card(app, ui);
+        }
+        return;
+    };
+
+    header(app, ui, &sel, actions);
+    let key = sel.key.clone();
+    kit::card_titled(ui, "Rules", |ui| {
+        rules_grid(app, ui, &key, actions);
+        ui.add_space(4.0);
+        if kit::button_icon(ui, icon::PLUS, "Add rule", Kind::Ghost).clicked() {
+            actions.push(Action::NewRuleFor(key.clone()));
+        }
+    });
+
+    kit::card_titled(ui, "Tools", |ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let tool = |ui: &mut egui::Ui, enabled: bool, ic, label: &str, kind| {
+            ui.add_enabled(enabled, kit::Button::new(label, kind).icon(ic))
+                .clicked()
+        };
+        if tool(ui, true, icon::CHART_LINE, "Traffic stats", Kind::Ghost) {
+            app.with_chart = true;
+        }
+        let has_conns = !sel.connections.is_empty();
+        if tool(
+            ui,
+            has_conns,
+            icon::CLOCK_COUNTER_CLOCKWISE,
+            "Connection history",
+            Kind::Ghost,
+        ) {
+            actions.push(Action::ToggleExpand(key.clone()));
+        }
+        let has_rules = app.engine.rules.rules.iter().any(|r| r.key() == key);
+        if tool(
+            ui,
+            has_rules,
+            icon::TRASH,
+            "Delete rules",
+            Kind::DangerGhost,
+        ) {
+            actions.push(Action::DeleteRules(key.clone()));
+        }
+        ui.add_enabled(
+            false,
+            kit::Button::new("Kill connections", Kind::DangerGhost).icon(icon::PLUGS),
+        )
+        .on_disabled_hover_text("Not available in this version");
+    });
+
+    if app.with_chart {
+        traffic_card(app, ui);
     }
 }
 
-fn rules_grid(
-    app: &NetWardenApp,
+/// App icon 32 + name + path, close button on the right.
+fn header(
+    app: &mut NetWardenApp,
     ui: &mut egui::Ui,
-    key: Option<String>,
+    a: &netcore::engine::AppStats,
     actions: &mut Vec<Action>,
 ) {
-    let enabled = key.is_some();
-    let k = key.clone().unwrap_or_default();
+    let mut budget = 1;
+    let tex = app.icon(&ui.ctx().clone(), &a.key, &mut budget);
+    let bits = app.bits;
+    // Speeds, totals and the program's path show when hovering the name.
+    let tip = format!(
+        "{}\nDownload {} · Upload {}\nReceived {} · Sent {}\n{} connections",
+        a.path,
+        rate_or_zero(a.rate_in, bits),
+        rate_or_zero(a.rate_out, bits),
+        units::format_bytes(a.total_in as f64, bits),
+        units::format_bytes(a.total_out as f64, bits),
+        a.connections.len()
+    );
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        avatar(ui, tex.as_ref(), &a.name);
+        ui.vertical(|ui| {
+            ui.set_max_width(ui.available_width() - theme::H_MD - 8.0);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add(egui::Label::new(kit::rt::title(&a.name)).truncate())
+                .on_hover_text(tip);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(middle(&a.path, 34))
+                        .size(12.0)
+                        .color(theme::TEXT_3),
+                )
+                .selectable(false),
+            );
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .add(kit::IconButton::new(icon::X))
+                .on_hover_text("Close")
+                .clicked()
+            {
+                actions.push(Action::Select(None));
+            }
+        });
+    });
+}
+
+/// 32 px icon with R_SM clip; letter avatar fallback.
+fn avatar(ui: &mut egui::Ui, tex: Option<&egui::TextureHandle>, name: &str) {
+    let size = vec2(32.0, 32.0);
+    match tex {
+        Some(t) => {
+            ui.add(egui::Image::new((t.id(), size)).corner_radius(theme::R_SM));
+        }
+        None => {
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let c = theme::app_color(name);
+            ui.painter().rect_filled(
+                rect,
+                theme::R_SM,
+                Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 51),
+            );
+            let letter = name.chars().next().map_or('?', |c| c.to_ascii_uppercase());
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                letter,
+                FontId::proportional(15.0),
+                c,
+            );
+        }
+    }
+}
+
+/// The string with its middle cut out when longer than `max` chars.
+fn middle(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max {
+        return s.to_string();
+    }
+    let head: String = s.chars().take(max / 2 - 1).collect();
+    let tail: String = s.chars().skip(n - (max - max / 2)).collect();
+    format!("{head}…{tail}")
+}
+
+fn rules_grid(app: &NetWardenApp, ui: &mut egui::Ui, k: &str, actions: &mut Vec<Action>) {
     let rules = &app.engine.rules;
     let fw = |d: Dir| {
-        rules.fw_rule(&k, d).and_then(|r| match r.kind {
+        rules.fw_rule(k, d).and_then(|r| match r.kind {
             RuleKind::Firewall { action } if r.enabled => Some(action),
             _ => None,
         })
     };
     let lim = |d: Dir| {
-        rules.limit_rule(&k, d).and_then(|r| match r.kind {
-            RuleKind::Limit { bytes_per_sec } => Some((bytes_per_sec, r.enabled)),
+        rules.limit_rule(k, d).and_then(|r| match r.kind {
+            RuleKind::Limit { bytes_per_sec } => Some((bytes_per_sec, r.enabled, r.id)),
             _ => None,
         })
     };
-    egui::Frame::new()
-        .stroke(Stroke::new(1.0_f32, theme::LINE))
-        .inner_margin(egui::Margin {
-            left: 6,
-            right: 6,
-            top: 4,
-            bottom: 6,
-        })
+    let label = |ui: &mut egui::Ui, t: &str| {
+        ui.add(egui::Label::new(kit::rt::body_2(t)).selectable(false));
+    };
+    let head = |ui: &mut egui::Ui, t: String, c: Color32| {
+        ui.add(egui::Label::new(kit::rt::caption(t).color(c)).selectable(false));
+    };
+    egui::Grid::new("inspector-rules")
+        .num_columns(3)
+        .spacing([10.0, 10.0])
         .show(ui, |ui| {
-            // Leave room for the 1 px border on each side, or the pane grows every frame.
-            ui.set_width(ui.available_width() - 2.0);
-            ui.spacing_mut().item_spacing = vec2(4.0, 7.0);
-            let label = |ui: &mut egui::Ui, t: &str, dim: bool| {
-                let (rect, _) = ui.allocate_exact_size(vec2(LABEL_W, CELL_H), Sense::hover());
-                let color = if dim { theme::DIM } else { theme::TEXT };
-                ui.painter().text(
-                    rect.left_center(),
-                    Align2::LEFT_CENTER,
-                    t,
-                    FontId::proportional(15.0),
-                    color,
-                );
-            };
-            ui.horizontal(|ui| {
-                label(ui, "Type", true);
-                label(ui, "In", true);
-                ui.add_space(CELL_W - LABEL_W);
-                label(ui, "Out", true);
-            });
+            ui.label("");
+            head(ui, format!("In {}", icon::ARROW_DOWN), theme::IN);
+            head(ui, format!("Out {}", icon::ARROW_UP), theme::OUT);
+            ui.end_row();
 
-            ui.horizontal(|ui| {
-                label(ui, "Blocker", false);
-                for d in [Dir::In, Dir::Out] {
-                    let state = if enabled { fw(d) } else { None };
-                    let (mark, color, text) = match state {
-                        None => (CellMark::Shape(theme::Mark::Radio), theme::TEXT, "Not set"),
-                        Some(FwAction::Allow) => (CellMark::Text("✔"), theme::IN, "Allow"),
-                        Some(FwAction::Deny) => (CellMark::Text("⛔"), theme::DENY, "Block"),
-                    };
-                    let resp = cell(ui, CELL_W, mark, color, text, enabled);
-                    if enabled {
-                        egui::Popup::menu(&resp).show(|ui| {
-                            for (a, l) in [
-                                (None, "Not set"),
-                                (Some(FwAction::Allow), "Allow"),
-                                (Some(FwAction::Deny), "Block"),
-                            ] {
-                                if ui.selectable_label(state == a, l).clicked() {
-                                    actions.push(Action::SetFw(k.clone(), d, a));
-                                }
-                            }
-                        });
-                    }
-                }
-            });
-
-            ui.horizontal(|ui| {
-                label(ui, "Limit", false);
-                for d in [Dir::In, Dir::Out] {
-                    let l = if enabled { lim(d) } else { None };
-                    let text = match l {
-                        Some((v, _)) => {
-                            let u = units::auto_unit(v as f64, app.bits);
-                            format!("{} {}/s", units::limit_in_unit(v, u), u.label())
+            label(ui, "Blocker");
+            for d in [Dir::In, Dir::Out] {
+                let state = fw(d);
+                let (ic, text, tone) = match state {
+                    None => (icon::PLUS, "Not set", Tone::Neutral),
+                    Some(FwAction::Allow) => (icon::CHECK, "Allowed", Tone::Success),
+                    Some(FwAction::Deny) => (icon::PROHIBIT, "Blocked", Tone::Danger),
+                };
+                let resp = kit::chip_button(ui, Some(ic), text, tone);
+                egui::Popup::menu(&resp).show(|ui| {
+                    for (a, l) in [
+                        (None, "Not set"),
+                        (Some(FwAction::Allow), "Allow"),
+                        (Some(FwAction::Deny), "Block"),
+                    ] {
+                        if kit::option_item(ui, None, l, state == a).clicked() {
+                            actions.push(Action::SetFw(k.to_string(), d, a));
+                            ui.close();
                         }
-                        None => "Not set".into(),
-                    };
-                    let on = l.is_some_and(|x| x.1);
-                    let resp = cell(
-                        ui,
-                        CELL_W,
-                        CellMark::Shape(theme::Mark::Check(on)),
-                        theme::TEXT,
-                        &text,
-                        enabled,
-                    );
-                    if enabled && l.is_some() {
-                        let id = rules.limit_rule(&k, d).map(|r| r.id);
-                        resp.context_menu(|ui| {
-                            if ui.button("Edit limit…").clicked() {
-                                actions.push(Action::EditLimit(k.clone(), d));
+                    }
+                });
+            }
+            ui.end_row();
+
+            label(ui, "Limit");
+            for d in [Dir::In, Dir::Out] {
+                match lim(d) {
+                    None => {
+                        if kit::chip_button(ui, Some(icon::PLUS), "Not set", Tone::Neutral)
+                            .clicked()
+                        {
+                            actions.push(Action::EditLimit(k.to_string(), d));
+                        }
+                    }
+                    Some((v, on, id)) => {
+                        let u = units::auto_unit(v as f64, app.bits);
+                        let text = format!("{} {}/s", units::limit_in_unit(v, u), u.label());
+                        let tone = if on { Tone::Accent } else { Tone::Neutral };
+                        let resp = kit::chip_button(ui, Some(icon::GAUGE), &text, tone)
+                            .on_hover_text(if on { "Limit on" } else { "Limit off" });
+                        egui::Popup::menu(&resp).show(|ui| {
+                            if kit::menu_item(ui, Some(icon::PENCIL_SIMPLE), "Edit limit…", None)
+                                .clicked()
+                            {
+                                actions.push(Action::EditLimit(k.to_string(), d));
                                 ui.close();
                             }
-                            if let Some(id) = id {
-                                if ui.button("Delete limit").clicked() {
-                                    actions.push(Action::RemoveRule(id));
-                                    ui.close();
-                                }
+                            let (toggle, tgt) = if on {
+                                ("Turn limit off", false)
+                            } else {
+                                ("Turn limit on", true)
+                            };
+                            if kit::menu_item(ui, Some(icon::GAUGE), toggle, None).clicked() {
+                                actions.push(Action::ToggleLimit(k.to_string(), d, tgt));
+                                ui.close();
+                            }
+                            if kit::menu_item(ui, Some(icon::TRASH), "Delete limit", None).clicked()
+                            {
+                                actions.push(Action::RemoveRule(id));
+                                ui.close();
                             }
                         });
                     }
-                    if enabled {
-                        // Clicking the box switches the limit; clicking the text edits it.
-                        let on_box = resp
-                            .interact_pointer_pos()
-                            .is_some_and(|p| p.x < resp.rect.left() + 30.0);
-                        if resp.clicked() {
-                            if on_box && l.is_some() {
-                                actions.push(Action::ToggleLimit(k.clone(), d, !on));
-                            } else {
-                                actions.push(Action::EditLimit(k.clone(), d));
-                            }
-                        }
-                    }
                 }
-            });
+            }
+            ui.end_row();
 
-            ui.horizontal(|ui| {
-                label(ui, "Priority", false);
-                let level = if enabled { rules.effective_priority(&k) } else { None };
-                let resp = cell(
-                    ui,
-                    CELL_W * 2.0 + 4.0,
-                    CellMark::Shape(theme::Mark::Minus),
-                    if level.is_some() { theme::TEXT } else { theme::DIM },
-                    level.map_or("Not set", |l| l.label()),
-                    enabled,
-                );
-                if enabled && resp.on_hover_text(super::priority_tip(app, &k)).clicked() {
-                    actions.push(Action::SetPriority(k.clone(), super::next_priority(level)));
-                }
-            });
+            label(ui, "Priority");
+            let level = rules.effective_priority(k);
+            let (ic, text, tone) = match level {
+                Some(l) => (icon::ARROWS_DOWN_UP, l.label(), Tone::Warning),
+                None => (icon::PLUS, "Not set", Tone::Neutral),
+            };
+            if kit::chip_button(ui, Some(ic), text, tone)
+                .on_hover_text(super::priority_tip(app, k))
+                .clicked()
+            {
+                actions.push(Action::SetPriority(
+                    k.to_string(),
+                    super::next_priority(level),
+                ));
+            }
+            ui.label("");
+            ui.end_row();
 
-            ui.horizontal(|ui| {
-                label(ui, "Quota", false);
+            label(ui, "Quota");
+            ui.add_enabled_ui(false, |ui| {
                 for _ in 0..2 {
-                    cell(
-                        ui,
-                        CELL_W,
-                        CellMark::Shape(theme::Mark::Hex),
-                        Color32::from_gray(120),
-                        "Not set",
-                        false,
-                    )
-                    .on_hover_text("Not available in this version");
+                    kit::chip_button(ui, Some(icon::PLUS), "Not set", Tone::Neutral)
+                        .on_disabled_hover_text("Not available in this version");
                 }
             });
+            ui.end_row();
         });
 }
 
-fn traffic_chart(app: &mut NetWardenApp, ui: &mut egui::Ui) {
-    title_bar(ui, "Traffic chart");
+fn traffic_card(app: &mut NetWardenApp, ui: &mut egui::Ui) {
     let sel = app.selected.clone().and_then(|k| app.engine.apps.get(&k));
-    let (name, live) = match sel {
-        Some(a) => (a.name.clone(), &a.history),
-        None => (app.host.clone(), &app.engine.total_history),
+    let live = match sel {
+        Some(a) => &a.history,
+        None => &app.engine.total_history,
     };
     let hist = app.chart_paused.as_ref().unwrap_or(live).clone();
+    let live = live.clone();
     let shown = app.chart_buckets;
     let paused = app.chart_paused.is_some();
-    let mut toggle_pause = false;
     let mut next_span = None;
-    egui::Frame::new()
-        .inner_margin(egui::Margin {
-            left: 8,
-            right: 6,
-            top: 4,
-            bottom: 4,
-        })
-        .show(ui, |ui| {
-            let h = ui.available_height();
-            toggle_pause = chart::draw(
-                ui,
-                &hist,
-                shown,
-                &name,
-                paused,
-                h,
-                (app.chart_stream, app.chart_shared_axis),
-                &mut next_span,
-                app.bits,
-            );
-        });
+    let toggle_pause = kit::card(ui, |ui| {
+        chart::draw(
+            ui,
+            &hist,
+            shown,
+            paused,
+            120.0,
+            (app.chart_stream, app.chart_shared_axis),
+            &mut next_span,
+            app.bits,
+        )
+    });
     if toggle_pause {
-        app.chart_paused = if paused { None } else { Some(live.clone()) };
+        app.chart_paused = if paused { None } else { Some(live) };
     }
     if let Some(s) = next_span {
         app.chart_buckets = s;

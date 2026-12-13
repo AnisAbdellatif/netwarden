@@ -783,12 +783,15 @@ impl<T: PartialEq + Clone, F: Fn(&T) -> String> Widget for Select<'_, T, F> {
             .show(|ui| {
                 ui.set_min_width(w - 8.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                for o in self.options {
-                    let sw = self.swatch.as_ref().and_then(|f| f(o));
-                    if list_item(ui, None, sw, &(self.fmt)(o), None, *o == *self.value).clicked() {
-                        picked = Some(o.clone());
+                // inspector agent: scroll long option lists (hundreds of apps) like ComboBox did.
+                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                    for o in self.options {
+                        let sw = self.swatch.as_ref().and_then(|f| f(o));
+                        if list_item(ui, None, sw, &(self.fmt)(o), None, *o == *self.value).clicked() {
+                            picked = Some(o.clone());
+                        }
                     }
-                }
+                });
             });
         if let Some(v) = picked {
             if v != *self.value {

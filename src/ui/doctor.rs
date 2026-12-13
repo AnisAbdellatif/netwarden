@@ -1,8 +1,10 @@
 //! Network checks on the Status page, re-run in the background every minute so the status bar
 //! can warn when the internet, DNS or the extension's relay breaks.
 
-use super::{theme, NetWardenApp};
-use eframe::egui::{self, RichText};
+use super::kit::{self, Kind, Tone};
+use super::theme::{self, icon};
+use super::NetWardenApp;
+use eframe::egui::{self, Align, Layout};
 use netcore::doctor::{network_checks, report, save_report, worst, Check, Level};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -119,59 +121,66 @@ pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui) {
         (st.running, st.saved.clone())
     };
     let (mut now, mut save) = (false, false);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Network checks").size(15.0).strong());
-        let when = match (running, at) {
-            (true, _) => "checking…".to_string(),
-            (false, Some(t)) => format!("checked {} s ago", t.elapsed().as_secs()),
-            (false, None) => String::new(),
-        };
-        ui.label(RichText::new(when).color(theme::DIM));
-        now = ui.add_enabled(!running, egui::Button::new("Check now")).clicked();
-        save = ui
-            .add_enabled(!running, egui::Button::new("Save report"))
-            .on_hover_text("Runs the checks and saves them with the network setup and NetWarden's recent logs, to send to a developer")
-            .clicked();
+    kit::card(ui, |ui| {
+        ui.horizontal(|ui| {
+            kit::title(ui, "Network checks");
+            let when = match (running, at) {
+                (true, _) => "checking…".to_string(),
+                (false, Some(t)) => format!("checked {} s ago", t.elapsed().as_secs()),
+                (false, None) => String::new(),
+            };
+            kit::small(ui, &when);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                save = ui
+                    .add_enabled(
+                        !running,
+                        kit::Button::new("Save report", Kind::Secondary).icon(icon::FLOPPY_DISK),
+                    )
+                    .on_hover_text("Runs the checks and saves them with the network setup and NetWarden's recent logs, to send to a developer")
+                    .clicked();
+                now = ui
+                    .add_enabled(
+                        !running,
+                        kit::Button::new("Check now", Kind::Secondary).icon(icon::ARROWS_CLOCKWISE),
+                    )
+                    .clicked();
+            });
+        });
+        ui.add_space(4.0);
+        for c in &checks {
+            let (tone, label) = match c.level {
+                Level::Ok => (Tone::Success, "OK"),
+                Level::Info => (Tone::Accent, "Info"),
+                Level::Warn => (Tone::Warning, "Warning"),
+                Level::Fail => (Tone::Danger, "Failing"),
+            };
+            kit::setting_row(ui, &c.name, Some(&c.detail), |ui| {
+                kit::chip(ui, label, tone);
+            });
+        }
+        if !checks.is_empty() && worst(&checks) <= Level::Info {
+            ui.add_space(4.0);
+            kit::small(ui, "Everything looks fine.");
+        }
     });
     if now || save {
         let engine = &app.engine;
         app.doctor.tick(ui.ctx(), now, save, || snapshot(engine));
     }
-    ui.add_space(4.0);
-    for c in &checks {
-        let color = match c.level {
-            Level::Ok => theme::IN,
-            Level::Info => theme::ACCENT,
-            Level::Warn => theme::WARN,
-            Level::Fail => theme::DENY,
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.set_max_width(ui.available_width().min(720.0));
-            ui.label(RichText::new("•").color(color).size(16.0));
-            ui.label(RichText::new(&c.name).strong());
-            ui.label(RichText::new(&c.detail).color(if c.level >= Level::Warn {
-                color
-            } else {
-                theme::DIM
-            }));
-        });
-    }
-    if !checks.is_empty() && worst(&checks) <= Level::Info {
-        ui.label(RichText::new("Everything looks fine.").color(theme::DIM));
-    }
     match saved {
         Some(Ok(p)) => {
-            ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("Report saved: {}", p.display())).color(theme::DIM));
-                if ui.link("Open folder").clicked() {
+                kit::small(ui, &format!("Report saved: {}", p.display()));
+                if kit::button_icon(ui, icon::FOLDER_OPEN, "Open folder", Kind::Ghost)
+                    .clicked()
+                {
                     super::update::open_external(&p.parent().unwrap_or(&p).to_string_lossy());
                 }
             });
-            ui.label(RichText::new("Reports are saved when a check starts failing, and when NetWarden crashes. They list your apps and the addresses they connect to: read one before sharing it.").color(theme::DIM));
+            kit::small(ui, "Reports are saved when a check starts failing, and when NetWarden crashes. They list your apps and the addresses they connect to: read one before sharing it.");
         }
         Some(Err(e)) => {
-            ui.colored_label(theme::DENY, format!("Couldn't save the report: {e}"));
+            ui.add(egui::Label::new(kit::rt::small(format!("Couldn't save the report: {e}")).color(theme::DANGER)).selectable(false));
         }
         None => {}
     }

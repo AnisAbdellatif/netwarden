@@ -1,6 +1,8 @@
 //! Views backed by observed connections, rule weights, and measured application totals.
-use super::{theme, Action, NetWardenApp, Tab, Visibility};
-use eframe::egui::{self, RichText};
+use super::kit::{self, Kind, Size, Tone};
+use super::theme::{self, icon};
+use super::{Action, NetWardenApp, Tab, Visibility};
+use eframe::egui::{self, pos2, vec2, Align, Layout, Rect, RichText, Sense, UiBuilder};
 use netcore::{units, AppKey};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
@@ -50,192 +52,341 @@ impl Views {
     }
 }
 
+
+// ---------------------------------------------------------------- table helpers
+
+/// Column width: fixed px or an equal share of what is left.
+#[derive(Clone, Copy)]
+enum W {
+    Px(f32),
+    Fill,
+}
+
+/// Horizontal page padding of tables.
+const PAD: f32 = 20.0;
+
+fn col_rects(rect: Rect, ws: &[W]) -> Vec<Rect> {
+    let inner = rect.shrink2(vec2(PAD, 0.0));
+    let fixed: f32 = ws
+        .iter()
+        .map(|w| if let W::Px(p) = w { *p } else { 0.0 })
+        .sum();
+    let fills = ws.iter().filter(|w| matches!(w, W::Fill)).count().max(1);
+    let fill = ((inner.width() - fixed) / fills as f32).max(40.0);
+    let mut x = inner.left();
+    ws.iter()
+        .map(|w| {
+            let wd = match w {
+                W::Px(p) => *p,
+                W::Fill => fill,
+            };
+            let r = Rect::from_min_size(pos2(x, rect.top()), vec2((wd - 8.0).max(0.0), rect.height()));
+            x += wd;
+            r
+        })
+        .collect()
+}
+
+/// Header row: caption cells on BG_APP with a subtle bottom line.
+fn table_header(ui: &mut egui::Ui, ws: &[W], titles: &[(&str, Align)]) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::HEADER_H), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 0.0, theme::BG_APP);
+    p.line_segment(
+        [rect.left_bottom(), rect.right_bottom()],
+        egui::Stroke::new(1.0, theme::BORDER_SUBTLE),
+    );
+    for (r, (t, a)) in col_rects(rect, ws).into_iter().zip(titles) {
+        let mut c = ui.new_child(UiBuilder::new().max_rect(r));
+        c.set_clip_rect(r.intersect(ui.clip_rect()));
+        kit::table_header_cell(&mut c, t, None, *a);
+    }
+}
+
+/// One table row: hover/selected background, then `cell(ui, column, row_hovered)` per column.
+fn table_row(
+    ui: &mut egui::Ui,
+    ws: &[W],
+    selected: bool,
+    mut cell: impl FnMut(&mut egui::Ui, usize, bool),
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW_H), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let hov = ui.rect_contains_pointer(rect);
+        kit::row_bg(ui.painter(), rect, hov, selected);
+        for (i, r) in col_rects(rect, ws).into_iter().enumerate() {
+            let mut c = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(r)
+                    .layout(Layout::left_to_right(Align::Center)),
+            );
+            c.set_clip_rect(r.intersect(ui.clip_rect()));
+            cell(&mut c, i, hov);
+        }
+    }
+    resp
+}
+
+fn txt(ui: &mut egui::Ui, s: impl Into<String>, color: egui::Color32) {
+    ui.add(egui::Label::new(RichText::new(s).color(color)).truncate().selectable(false));
+}
+
+/// Page body: scrolls, no padding (rows pad themselves).
+fn page(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            add(ui);
+        });
+}
+
+/// 20 px side padding for non-table content.
+fn padded(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_space(PAD);
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width() - PAD);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            add(ui);
+        });
+    });
+}
+
+fn error_text(ui: &mut egui::Ui, e: &str) {
+    ui.add(egui::Label::new(kit::rt::small(e).color(theme::DANGER)).selectable(false));
+}
+
+/// Trash / pencil style row action.
+fn row_action(ui: &mut egui::Ui, ic: &'static str, tip: &str) -> bool {
+    ui.add(kit::IconButton::new(ic).size(Size::Sm))
+        .on_hover_text(tip)
+        .clicked()
+}
+
+// ---------------------------------------------------------------- filters
+
+enum FilterAct {
+    Edit(String),
+    Delete(String),
+    Show(String),
+}
+
 pub(super) fn filters(app: &mut NetWardenApp, ui: &mut egui::Ui) {
-    use egui_extras::{Column, TableBuilder};
     let v = &mut app.views;
-    egui::Panel::bottom("filter-list-actions").show(ui, |ui| {
+    ui.add_space(12.0);
+    padded(ui, |ui| {
         ui.horizontal(|ui| {
-            if ui.button("Add filter").clicked() {
+            if kit::button_icon(ui, icon::PLUS, "Add filter", Kind::Primary).clicked() {
                 v.filter_selected = None;
                 v.filter_name.clear();
                 v.filter_query.clear();
                 v.filter_editing = true;
             }
-            let selected = v.filter_selected.clone();
-            if let Some(name) = selected.filter(|n| v.saved.filters.contains_key(n)) {
-                if ui.button("Edit filter").clicked() {
-                    v.filter_name = name.clone();
-                    v.filter_query = v.saved.filters[&name].clone();
-                    v.filter_editing = true;
-                }
-                if ui.button("Delete filter").clicked() {
-                    v.saved.filters.remove(&name);
-                    v.filter_selected = None;
-                    v.filter_editing = false;
-                    v.save(app.engine.config_dir());
-                }
-                if ui.button("Show in Activity").clicked() {
-                    if let Some(query) = v.saved.filters.get(&name) {
-                        app.filter.clone_from(query);
-                        app.visibility = Visibility::All;
-                        app.tab = Tab::Activity;
-                    }
-                }
+            if let Some(error) = &v.error {
+                error_text(ui, error);
             }
         });
     });
-    if v.filter_editing {
-        let mut open = true;
-        egui::Window::new("Activity filter")
-            .collapsible(false)
-            .open(&mut open)
-            .show(ui.ctx(), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut v.filter_name).hint_text("Filter name"));
-                ui.add(
-                    egui::TextEdit::singleline(&mut v.filter_query)
-                        .hint_text("App name or path contains…"),
-                );
-                let name = v.filter_name.trim();
-                let query = v.filter_query.trim();
-                let duplicate = v.saved.filters.contains_key(name)
-                    && v.filter_selected.as_deref() != Some(name);
-                if duplicate {
-                    ui.weak("That name is already used.");
+    ui.add_space(12.0);
+
+    let search = app.filter.to_lowercase();
+    let builtins = [
+        ("Any", "Filter", "All applications"),
+        ("Internet", "Zone", "Internet traffic"),
+        ("LocalNetwork", "Zone", "Local network traffic"),
+    ];
+    let rows: Vec<(String, &str, String, bool)> = builtins
+        .into_iter()
+        .map(|(n, k, q)| (n.to_string(), k, q.to_string(), false))
+        .chain(
+            v.saved
+                .filters
+                .iter()
+                .map(|(n, q)| (n.clone(), "Filter", q.clone(), true)),
+        )
+        .filter(|(n, _, q, _)| n.to_lowercase().contains(&search) || q.to_lowercase().contains(&search))
+        .collect();
+
+    let ws = [W::Px(270.0), W::Px(125.0), W::Px(65.0), W::Fill, W::Px(96.0)];
+    table_header(
+        ui,
+        &ws,
+        &[("Name", Align::Min), ("Type", Align::Min), ("Rules", Align::Min), ("Notes", Align::Min), ("", Align::Min)],
+    );
+    let mut act = None;
+    page(ui, "filter-rows", |ui| {
+        if rows.is_empty() {
+            kit::empty_state(ui, icon::FUNNEL, "No filters found", "No filter matches your search.", None);
+        }
+        for (name, kind, query, editable) in &rows {
+            let selected = *editable && v.filter_selected.as_deref() == Some(name.as_str());
+            let resp = table_row(ui, &ws, selected, |ui, i, hov| match i {
+                0 => {
+                    ui.label(RichText::new(icon::FUNNEL).size(14.0).color(theme::TEXT_3));
+                    txt(ui, name, theme::TEXT);
                 }
+                1 => txt(ui, *kind, theme::TEXT_2),
+                2 => {
+                    kit::mono_cell(ui, "", false)
+                        .on_hover_text("Rules are attached to apps, not filters");
+                }
+                3 => txt(ui, query, theme::TEXT_2),
+                _ if hov && *editable => {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if row_action(ui, icon::TRASH, "Delete filter") {
+                            act = Some(FilterAct::Delete(name.clone()));
+                        }
+                        if row_action(ui, icon::PENCIL_SIMPLE, "Edit filter") {
+                            act = Some(FilterAct::Edit(name.clone()));
+                        }
+                        if row_action(ui, icon::ARROW_SQUARE_OUT, "Show in Activity") {
+                            act = Some(FilterAct::Show(name.clone()));
+                        }
+                    });
+                }
+                _ => {}
+            });
+            if resp.clicked() && act.is_none() && !v.filter_editing {
+                v.filter_selected = editable.then(|| name.clone());
+            }
+        }
+    });
+    match act {
+        Some(FilterAct::Edit(name)) => {
+            v.filter_selected = Some(name.clone());
+            v.filter_query = v.saved.filters.get(&name).cloned().unwrap_or_default();
+            v.filter_name = name;
+            v.filter_editing = true;
+        }
+        Some(FilterAct::Delete(name)) => {
+            v.saved.filters.remove(&name);
+            v.filter_selected = None;
+            v.filter_editing = false;
+            v.save(app.engine.config_dir());
+        }
+        Some(FilterAct::Show(name)) => {
+            if let Some(query) = v.saved.filters.get(&name) {
+                app.filter.clone_from(query);
+                app.visibility = Visibility::All;
+                app.tab = Tab::Activity;
+            }
+        }
+        None => {}
+    }
+
+    if v.filter_editing {
+        let (mut open, mut save, mut cancel) = (true, false, false);
+        let name = v.filter_name.trim().to_owned();
+        let query = v.filter_query.trim().to_owned();
+        let duplicate =
+            v.saved.filters.contains_key(&name) && v.filter_selected.as_deref() != Some(name.as_str());
+        let valid = !name.is_empty() && !query.is_empty() && !duplicate;
+        kit::Modal::new("filter-editor", "Activity filter")
+            .width(440.0)
+            .footer(|ui| {
                 if ui
-                    .add_enabled(
-                        !name.is_empty() && !query.is_empty() && !duplicate,
-                        egui::Button::new("Save filter"),
-                    )
+                    .add_enabled(valid, kit::Button::new("Save filter", Kind::Primary))
                     .clicked()
                 {
-                    if let Some(old) = v.filter_selected.take() {
-                        v.saved.filters.remove(&old);
-                    }
-                    v.saved.filters.insert(name.to_owned(), query.to_owned());
-                    v.filter_selected = Some(name.to_owned());
-                    v.filter_editing = false;
-                    v.save(app.engine.config_dir());
+                    save = true;
+                }
+                if kit::button(ui, "Cancel", Kind::Ghost).clicked() {
+                    cancel = true;
+                }
+            })
+            .show(ui.ctx(), &mut open, |ui| {
+                ui.spacing_mut().item_spacing.y = 12.0;
+                ui.add(
+                    kit::TextField::new(&mut v.filter_name)
+                        .hint("Filter name")
+                        .error(duplicate)
+                        .id_salt("filter-name"),
+                );
+                ui.add(
+                    kit::TextField::new(&mut v.filter_query)
+                        .hint("App name or path contains…")
+                        .id_salt("filter-query"),
+                );
+                if duplicate {
+                    error_text(ui, "That name is already used.");
                 }
             });
-        if !open {
+        if save {
+            // Uses the values the button was enabled for.
+            if let Some(old) = v.filter_selected.take() {
+                v.saved.filters.remove(&old);
+            }
+            v.saved.filters.insert(name.clone(), query);
+            v.filter_selected = Some(name);
+            v.filter_editing = false;
+            v.save(app.engine.config_dir());
+        } else if cancel || !open {
             v.filter_editing = false;
         }
     }
-    if let Some(error) = &v.error {
-        ui.colored_label(theme::DENY, error);
-    }
-    let search = app.filter.to_lowercase();
-    TableBuilder::new(ui)
-        .striped(true)
-        .sense(egui::Sense::click())
-        .column(Column::initial(270.0).clip(true))
-        .column(Column::initial(125.0))
-        .column(Column::initial(65.0))
-        .column(Column::remainder().clip(true))
-        .header(24.0, |mut header| {
-            for title in ["Name", "Type", "Rules", "Notes"] {
-                header.col(|ui| {
-                    ui.strong(title);
-                });
-            }
-        })
-        .body(|mut body| {
-            let builtins = [
-                ("Any", "Filter", "All applications"),
-                ("Internet", "Zone", "Internet traffic"),
-                ("LocalNetwork", "Zone", "Local network traffic"),
-            ];
-            for (name, kind, query, editable) in builtins
-                .into_iter()
-                .map(|(n, k, q)| (n, k, q, false))
-                .chain(
-                    v.saved
-                        .filters
-                        .iter()
-                        .map(|(n, q)| (n.as_str(), "Filter", q.as_str(), true)),
-                )
-            {
-                if !name.to_lowercase().contains(&search) && !query.to_lowercase().contains(&search)
-                {
-                    continue;
-                }
-                body.row(27.0, |mut row| {
-                    row.set_selected(editable && v.filter_selected.as_deref() == Some(name));
-                    row.col(|ui| {
-                        ui.label(name);
-                    });
-                    row.col(|ui| {
-                        ui.label(kind);
-                    });
-                    row.col(|ui| {
-                        ui.label("—")
-                            .on_hover_text("Rules are attached to apps, not filters");
-                    });
-                    row.col(|ui| {
-                        ui.label(query);
-                    });
-                    if row.response().clicked() && !v.filter_editing {
-                        v.filter_selected = editable.then(|| name.to_owned());
-                    }
-                });
-            }
-        });
 }
+
+// ---------------------------------------------------------------- networks
 
 pub(super) fn networks(app: &NetWardenApp, ui: &mut egui::Ui) {
     let search = app.filter.to_lowercase();
-    egui::ScrollArea::vertical()
-        .id_salt("network-interfaces")
-        .show(ui, |ui| {
-            let interfaces = app.engine.interfaces();
-            if interfaces.is_empty() {
-                ui.weak("No network adapters were reported.");
+    let ws = [W::Px(48.0), W::Px(240.0), W::Fill, W::Px(100.0)];
+    table_header(
+        ui,
+        &ws,
+        &[("#", Align::Min), ("Name", Align::Min), ("Description", Align::Min), ("Status", Align::Min)],
+    );
+    page(ui, "network-interfaces", |ui| {
+        let interfaces = app.engine.interfaces();
+        if interfaces.is_empty() {
+            kit::empty_state(ui, icon::GLOBE, "No network adapters", "No network adapters were reported.", None);
+        }
+        for adapter in interfaces {
+            if !adapter.name.to_lowercase().contains(&search)
+                && !adapter.description.to_lowercase().contains(&search)
+            {
+                continue;
             }
-            for adapter in interfaces {
-                if !adapter.name.to_lowercase().contains(&search)
-                    && !adapter.description.to_lowercase().contains(&search)
-                {
-                    continue;
+            table_row(ui, &ws, false, |ui, i, _| match i {
+                0 => {
+                    kit::mono_cell(ui, &adapter.index.to_string(), false);
                 }
-                ui.horizontal(|ui| {
-                    ui.weak(adapter.index.to_string());
-                    ui.vertical(|ui| {
-                        ui.strong(adapter.name);
-                        ui.weak(adapter.description);
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.colored_label(
-                            if adapter.active {
-                                theme::IN
-                            } else {
-                                theme::DIM
-                            },
-                            if adapter.active { "Active" } else { "Inactive" },
-                        );
-                    });
-                });
-                ui.separator();
-            }
-            ui.collapsing("Traffic and remote addresses", |ui| {
-                network_traffic(app, ui)
+                1 => txt(ui, &adapter.name, theme::TEXT),
+                2 => txt(ui, &adapter.description, theme::TEXT_2),
+                _ => {
+                    kit::chip(
+                        ui,
+                        if adapter.active { "Active" } else { "Inactive" },
+                        if adapter.active { Tone::Success } else { Tone::Neutral },
+                    );
+                }
             });
+        }
+        ui.add_space(8.0);
+        padded(ui, |ui| {
+            kit::section_label(ui, "Traffic and remote addresses");
         });
+        network_traffic(app, ui);
+    });
 }
 
 fn network_traffic(app: &NetWardenApp, ui: &mut egui::Ui) {
-    for (name, (rx, tx)) in [
-        ("Internet", app.engine.internet_rate),
-        ("Local Network", app.engine.local_rate),
-    ] {
-        ui.label(format!(
-            "{name}: ↓ {}   ↑ {}",
-            units::format_rate(rx, app.bits),
-            units::format_rate(tx, app.bits)
-        ));
-    }
-    ui.separator();
-    ui.label("Remote addresses observed in current connections");
+    padded(ui, |ui| {
+        kit::card(ui, |ui| {
+            for (name, (rx, tx)) in [
+                ("Internet", app.engine.internet_rate),
+                ("Local Network", app.engine.local_rate),
+            ] {
+                kit::setting_row(ui, name, None, |ui| {
+                    kit::chip_icon(ui, icon::ARROW_UP, &units::format_rate(tx, app.bits), Tone::Out);
+                    kit::chip_icon(ui, icon::ARROW_DOWN, &units::format_rate(rx, app.bits), Tone::In);
+                });
+            }
+        });
+    });
+    ui.add_space(12.0);
     let mut peers = BTreeMap::new();
     for item in app.engine.apps.values() {
         for conn in &item.connections {
@@ -248,67 +399,70 @@ fn network_traffic(app: &NetWardenApp, ui: &mut egui::Ui) {
         }
     }
     let search = app.filter.to_lowercase();
+    let ws = [W::Px(240.0), W::Px(140.0), W::Fill];
+    table_header(
+        ui,
+        &ws,
+        &[("Remote address", Align::Min), ("Zone", Align::Min), ("Connections", Align::Min)],
+    );
     if peers.is_empty() {
-        ui.weak("No current remote addresses were reported.");
+        ui.add_space(8.0);
+        padded(ui, |ui| {
+            kit::small(ui, "No current remote addresses were reported.");
+        });
     }
-    egui::ScrollArea::vertical()
-        .id_salt("network-peers")
-        .show(ui, |ui| {
-            for (ip, count) in peers {
-                let zone = if netcore::zones::is_local(ip) {
-                    "Local Network"
-                } else {
-                    "Internet"
-                };
-                if ip.to_string().contains(&search) || zone.to_lowercase().contains(&search) {
-                    ui.label(format!("{ip}  ·  {zone}  ·  {count} connections"));
-                }
+    for (ip, count) in peers {
+        let local = netcore::zones::is_local(ip);
+        let zone = if local { "Local Network" } else { "Internet" };
+        if !(ip.to_string().contains(&search) || zone.to_lowercase().contains(&search)) {
+            continue;
+        }
+        table_row(ui, &ws, false, |ui, i, _| match i {
+            0 => {
+                kit::mono_cell(ui, &ip.to_string(), false);
+            }
+            1 => {
+                kit::chip(ui, zone, if local { Tone::Accent } else { Tone::Neutral });
+            }
+            _ => {
+                kit::mono_cell(ui, &count.to_string(), false);
             }
         });
+    }
+}
+
+// ---------------------------------------------------------------- priorities
+
+/// Mbit/s text field over a bytes/s value; keeps what is typed until it parses to a different value.
+fn mbit_field(ui: &mut egui::Ui, id: &str, v: &mut u32) {
+    let key = egui::Id::NULL.with(("prio-mbit", id));
+    let fmt = |v: u32| format!("{}", v as f64 / 125_000.0);
+    let mut text: String = ui.data(|d| d.get_temp(key)).unwrap_or_else(|| fmt(*v));
+    let parsed = text.trim().parse::<f64>().ok().filter(|m| *m >= 0.0).map(|m| (m * 125_000.0) as u32);
+    if parsed.is_some_and(|p| p != *v) && !ui.memory(|m| m.focused().is_some()) {
+        text = fmt(*v);
+    }
+    let changed = ui
+        .add(
+            kit::TextField::new(&mut text)
+                .width(150.0)
+                .mono(true)
+                .suffix("Mbit/s")
+                .error(parsed.is_none())
+                .id_salt(("prio-mbit-field", id)),
+        )
+        .changed();
+    if changed {
+        if let Some(p) = text.trim().parse::<f64>().ok().filter(|m| *m >= 0.0).map(|m| (m * 125_000.0) as u32) {
+            *v = p;
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(key, text));
 }
 
 pub(super) fn priorities(app: &NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     use netcore::CapacityMode;
-    ui.heading("Bandwidth priorities");
-    ui.label("When your connection is full, apps with a higher priority keep their speed and lower ones are slowed. Set an app's priority in the Activity view (first slot of Rule Status) or with a Priority rule. Apps without one are Normal.");
     let mut p = app.engine.rules.priority;
-    ui.horizontal(|ui| {
-        ui.label("Connection speed:");
-        for (mode, label, tip) in [
-            (CapacityMode::Peak, "Measured peak", "The highest total speed seen in the last minutes. Nothing to set; can lag after your line gets faster or slower."),
-            (CapacityMode::Manual, "Entered", "The speeds you enter below. Most precise when they match your plan."),
-            (CapacityMode::Delay, "Delay-based", "Slows lower priorities when the delay to the internet rises, a sign your router's queue is filling. Adapts by itself; sends a small DNS query every half second."),
-        ] {
-            ui.selectable_value(&mut p.mode, mode, label).on_hover_text(tip);
-        }
-    });
-    if p.mode == CapacityMode::Manual {
-        ui.horizontal(|ui| {
-            // Line speeds are sold in Mbit/s; stored in bytes/s.
-            for (label, v) in [("Download", &mut p.down), ("Upload", &mut p.up)] {
-                let mut mbit = *v as f64 / 125_000.0;
-                ui.label(label);
-                if ui.add(egui::DragValue::new(&mut mbit).range(0.0..=100_000.0).speed(1.0).suffix(" Mbit/s")).changed() {
-                    *v = (mbit * 125_000.0) as u32;
-                }
-            }
-        });
-        if p.down == 0 || p.up == 0 {
-            ui.colored_label(theme::DENY, "Enter both speeds; priority does nothing in a direction set to 0.");
-        }
-    }
-    if p != app.engine.rules.priority {
-        actions.push(Action::SetPrioritySettings(p));
-    }
-    let held = app.engine.priority_caps.len();
-    if !app.engine.rules.limiter_on {
-        ui.weak("Priority works through the Limiter; switch the Limiter on to use it.");
-    } else if held > 0 {
-        ui.weak(format!("{held} app(s) slowed right now for higher-priority apps."));
-    }
-    ui.separator();
-    ui.strong("Rule weights");
-    ui.label("Higher weights take precedence when an app has overlapping rules of the same type.");
     let search = app.filter.to_lowercase();
     let mut rules: Vec<_> = app
         .engine
@@ -326,43 +480,96 @@ pub(super) fn priorities(app: &NetWardenApp, ui: &mut egui::Ui, actions: &mut Ve
             .then(b.weight.cmp(&a.weight))
             .then(b.id.cmp(&a.id))
     });
-    if rules.is_empty() {
-        ui.weak("No matching rules. Add a rule in Rule List first.");
-    }
-    egui::ScrollArea::vertical()
-        .id_salt("rule-priorities")
-        .show(ui, |ui| {
-            for rule in rules {
-                ui.push_id(rule.id, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        let mut weight = rule.weight;
-                        if ui
-                            .add(egui::DragValue::new(&mut weight).speed(0.1))
-                            .on_hover_text("Rule weight")
-                            .changed()
-                        {
-                            actions.push(Action::SetRuleWeight(rule.id, weight));
-                        }
-                        let kind = match rule.kind {
-                            netcore::RuleKind::Limit { .. } => "Limit",
-                            netcore::RuleKind::Firewall { action } => action.label(),
-                            netcore::RuleKind::Priority { level } => level.label(),
-                        };
-                        ui.label(format!(
-                            "{} · {} · {} · #{}",
-                            rule.app_name,
-                            kind,
-                            rule.dir.label(),
-                            rule.id
-                        ))
-                        .on_hover_text(&rule.app_path);
-                        if !rule.enabled {
-                            ui.weak("Disabled");
-                        }
-                    })
+    page(ui, "priorities", |ui| {
+        ui.add_space(16.0);
+        padded(ui, |ui| {
+            kit::small(ui, "When your connection is full, apps with a higher priority keep their speed and lower ones are slowed. Set an app's priority in the Activity view (first slot of Rule Status) or with a Priority rule. Apps without one are Normal.");
+            let tip = match p.mode {
+                CapacityMode::Peak => "The highest total speed seen in the last minutes. Nothing to set; can lag after your line gets faster or slower.",
+                CapacityMode::Manual => "The speeds you enter below. Most precise when they match your plan.",
+                CapacityMode::Delay => "Slows lower priorities when the delay to the internet rises, a sign your router's queue is filling. Adapts by itself; sends a small DNS query every half second.",
+            };
+            kit::card(ui, |ui| {
+                kit::setting_row(ui, "Connection speed", Some(tip), |ui| {
+                    kit::segmented(
+                        ui,
+                        &mut p.mode,
+                        &[
+                            (CapacityMode::Peak, "Measured peak"),
+                            (CapacityMode::Manual, "Entered"),
+                            (CapacityMode::Delay, "Delay-based"),
+                        ],
+                    );
                 });
+                if p.mode == CapacityMode::Manual {
+                    // Line speeds are sold in Mbit/s; stored in bytes/s.
+                    kit::setting_row(ui, "Download", None, |ui| mbit_field(ui, "down", &mut p.down));
+                    kit::setting_row(ui, "Upload", None, |ui| mbit_field(ui, "up", &mut p.up));
+                }
+            });
+            if p.mode == CapacityMode::Manual && (p.down == 0 || p.up == 0) {
+                error_text(ui, "Enter both speeds; priority does nothing in a direction set to 0.");
             }
+            let held = app.engine.priority_caps.len();
+            if !app.engine.rules.limiter_on {
+                kit::chip_icon(ui, icon::WARNING, "Priority works through the Limiter; switch the Limiter on to use it.", Tone::Warning);
+            } else if held > 0 {
+                kit::small(ui, &format!("{held} app(s) slowed right now for higher-priority apps."));
+            }
+            kit::section_label(ui, "Rule weights");
+            kit::small(ui, "Higher weights take precedence when an app has overlapping rules of the same type.");
         });
+        ui.add_space(8.0);
+        let ws = [W::Px(120.0), W::Px(220.0), W::Px(110.0), W::Px(90.0), W::Fill];
+        table_header(
+            ui,
+            &ws,
+            &[("Weight", Align::Min), ("Application", Align::Min), ("Type", Align::Min), ("Direction", Align::Min), ("Rule", Align::Min)],
+        );
+        if rules.is_empty() {
+            kit::empty_state(ui, icon::PROHIBIT, "No matching rules", "Add a rule in Rules first.", None);
+        }
+        for rule in rules {
+            table_row(ui, &ws, false, |ui, i, _| match i {
+                0 => {
+                    let mut weight = rule.weight;
+                    if ui.add(kit::IconButton::new(icon::MINUS).size(Size::Sm)).on_hover_text("Lower weight").clicked() {
+                        weight -= 1;
+                    }
+                    ui.add_sized([28.0, 20.0], egui::Label::new(kit::rt::num(weight.to_string())).selectable(false))
+                        .on_hover_text("Rule weight");
+                    if ui.add(kit::IconButton::new(icon::PLUS).size(Size::Sm)).on_hover_text("Raise weight").clicked() {
+                        weight += 1;
+                    }
+                    if weight != rule.weight {
+                        actions.push(Action::SetRuleWeight(rule.id, weight));
+                    }
+                }
+                1 => {
+                    ui.add(egui::Label::new(RichText::new(&rule.app_name).color(theme::TEXT)).truncate().selectable(false))
+                        .on_hover_text(&rule.app_path);
+                }
+                2 => {
+                    let kind = match rule.kind {
+                        netcore::RuleKind::Limit { .. } => "Limit",
+                        netcore::RuleKind::Firewall { action } => action.label(),
+                        netcore::RuleKind::Priority { level } => level.label(),
+                    };
+                    txt(ui, kind, theme::TEXT_2);
+                }
+                3 => txt(ui, rule.dir.label(), theme::TEXT_2),
+                _ => {
+                    kit::mono_cell(ui, &format!("#{}", rule.id), false);
+                    if !rule.enabled {
+                        kit::chip(ui, "Disabled", Tone::Neutral);
+                    }
+                }
+            });
+        }
+    });
+    if p != app.engine.rules.priority {
+        actions.push(Action::SetPrioritySettings(p));
+    }
 }
 
 fn mib_bytes(text: &str) -> Option<u64> {
@@ -373,100 +580,115 @@ fn mib_bytes(text: &str) -> Option<u64> {
         .checked_mul(1024 * 1024)
 }
 
+// ---------------------------------------------------------------- quotas
+
 pub(super) fn quotas(app: &mut NetWardenApp, ui: &mut egui::Ui) {
     if app.views.saved.quotas.is_empty() && !app.views.quota_editing {
-        ui.add_space((ui.available_height() * 0.40).max(0.0));
-        ui.vertical_centered(|ui| {
-            ui.heading("There are no Quotas");
-            ui.add_space(28.0);
-            if ui.button("Create Quota").clicked() {
-                app.views.quota_editing = true;
-            }
-        });
+        if kit::empty_state(
+            ui,
+            icon::CHART_PIE_SLICE,
+            "There are no Quotas",
+            "A quota tracks how much an app has used against a budget.",
+            Some("Create Quota"),
+        ) {
+            app.views.quota_editing = true;
+        }
         return;
     }
-    ui.heading("Quotas");
-    ui.label("Usage only: quotas do not block traffic or reset on a schedule.");
-    if !app.engine.status().monitor.is_ok() {
-        ui.colored_label(
-            theme::WARN,
-            "Live per-app measurements are unavailable; showing recorded totals.",
-        );
-    }
     let views = &mut app.views;
+    let apps = &app.engine.apps;
+    let bits = app.bits;
     let name = views
         .quota_app
         .as_ref()
-        .and_then(|key| app.engine.apps.get(key))
-        .map(|a| a.name.as_str());
-    egui::ComboBox::from_id_salt("quota-app")
-        .selected_text(name.unwrap_or("Choose an application"))
-        .show_ui(ui, |ui| {
-            for a in app.engine.apps.values() {
-                ui.selectable_value(&mut views.quota_app, Some(a.key.clone()), &a.name)
-                    .on_hover_text(&a.path);
+        .and_then(|key| apps.get(key))
+        .map(|a| a.name.clone());
+    let mut remove = None;
+    page(ui, "quotas", |ui| {
+        ui.add_space(16.0);
+        padded(ui, |ui| {
+            kit::small(ui, "Usage only: quotas do not block traffic or reset on a schedule.");
+            if !app.engine.status().monitor.is_ok() {
+                kit::chip_icon(ui, icon::WARNING, "Live per-app measurements are unavailable; showing recorded totals.", Tone::Warning);
+            }
+            kit::card(ui, |ui| {
+                kit::setting_row(ui, "Application", None, |ui| {
+                    let mut options: Vec<Option<AppKey>> = vec![None];
+                    options.extend(apps.keys().cloned().map(Some));
+                    ui.add(
+                        kit::Select::new("quota-app", &mut views.quota_app, &options, |o| {
+                            o.as_ref()
+                                .and_then(|k| apps.get(k))
+                                .map_or("Choose an application".to_string(), |a| a.name.clone())
+                        })
+                        .width(240.0),
+                    );
+                });
+                kit::setting_row(ui, "Budget", None, |ui| {
+                    let valid = name.is_some() && mib_bytes(&views.quota_mib).is_some();
+                    let key = views.quota_app.clone();
+                    let set = ui
+                        .add_enabled(valid, kit::Button::new("Set budget", Kind::Primary))
+                        .on_disabled_hover_text("Choose an app and enter a positive whole number of MiB");
+                    if let (true, Some(key), Some(bytes)) = (set.clicked(), key, mib_bytes(&views.quota_mib)) {
+                        views.saved.quotas.insert(key, bytes);
+                        views.save(app.engine.config_dir());
+                    }
+                    let bad = mib_bytes(&views.quota_mib).is_none();
+                    ui.add(
+                        kit::TextField::new(&mut views.quota_mib)
+                            .width(130.0)
+                            .mono(true)
+                            .suffix("MiB")
+                            .error(bad)
+                            .id_salt("quota-mib"),
+                    );
+                });
+            });
+            if let Some(error) = &views.error {
+                error_text(ui, error);
             }
         });
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Budget (MiB)");
-        ui.add(egui::TextEdit::singleline(&mut views.quota_mib).desired_width(90.0));
-        if let (Some(key), Some(bytes)) = (
-            views.quota_app.as_ref().filter(|_| name.is_some()),
-            mib_bytes(&views.quota_mib),
-        ) {
-            if ui.button("Set budget").clicked() {
-                views.saved.quotas.insert(key.clone(), bytes);
-                views.save(app.engine.config_dir());
+        ui.add_space(12.0);
+        let ws = [W::Px(240.0), W::Fill, W::Px(44.0)];
+        table_header(ui, &ws, &[("Application", Align::Min), ("Usage", Align::Min), ("", Align::Min)]);
+        for (key, &budget) in &views.saved.quotas {
+            if budget == 0 {
+                continue;
             }
-        } else {
-            ui.add_enabled(false, egui::Button::new("Set budget"))
-                .on_disabled_hover_text("Choose an app and enter a positive whole number of MiB");
+            let stats = apps.get(key);
+            let label = stats.map_or(key.as_str(), |a| &a.name);
+            table_row(ui, &ws, false, |ui, i, hov| match i {
+                0 => txt(ui, label, theme::TEXT),
+                1 => match stats {
+                    Some(a) => {
+                        let used = a.total_in.saturating_add(a.total_out);
+                        let reached = used >= budget;
+                        let (r, _) = ui.allocate_exact_size(vec2(140.0, 4.0), Sense::hover());
+                        ui.painter().rect_filled(r, 2.0, theme::BG_INPUT);
+                        let frac = (used as f64 / budget as f64).min(1.0) as f32;
+                        let fill = Rect::from_min_size(r.min, vec2(r.width() * frac, 4.0));
+                        ui.painter().rect_filled(fill, 2.0, if reached { theme::DANGER } else { theme::ACCENT });
+                        kit::mono_cell(
+                            ui,
+                            &format!(
+                                "{} / {}",
+                                units::format_bytes(used as f64, bits),
+                                units::format_bytes(budget as f64, bits)
+                            ),
+                            false,
+                        );
+                        if reached {
+                            kit::chip(ui, "Budget reached", Tone::Danger);
+                        }
+                    }
+                    None => txt(ui, "No measurements for this application", theme::TEXT_3),
+                },
+                _ if hov && row_action(ui, icon::TRASH, "Remove quota") => remove = Some(key.clone()),
+                _ => {}
+            });
         }
     });
-    if let Some(error) = &views.error {
-        ui.colored_label(theme::DENY, error);
-    }
-    let mut remove = None;
-    egui::ScrollArea::vertical()
-        .id_salt("quota-rows")
-        .show(ui, |ui| {
-            for (key, &budget) in &views.saved.quotas {
-                if budget == 0 {
-                    continue;
-                }
-                let stats = app.engine.apps.get(key);
-                let label = stats.map_or(key.as_str(), |a| &a.name);
-                ui.push_id(key, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.strong(label);
-                        if ui.small_button("Remove").clicked() {
-                            remove = Some(key.clone());
-                        }
-                    });
-                    if let Some(a) = stats {
-                        let used = a.total_in.saturating_add(a.total_out);
-                        let status = if used >= budget {
-                            " · budget reached"
-                        } else {
-                            ""
-                        };
-                        ui.add(
-                            egui::ProgressBar::new((used as f64 / budget as f64).min(1.0) as f32)
-                                .text(format!(
-                                    "{} / {}{status}",
-                                    units::format_bytes(used as f64, app.bits),
-                                    units::format_bytes(budget as f64, app.bits)
-                                )),
-                        );
-                    } else {
-                        ui.label(
-                            RichText::new("No measurements for this application").color(theme::DIM),
-                        );
-                    }
-                    ui.separator();
-                });
-            }
-        });
     if let Some(key) = remove {
         views.saved.quotas.remove(&key);
         views.save(app.engine.config_dir());
