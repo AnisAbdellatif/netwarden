@@ -112,6 +112,7 @@ fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data
             kit::card_titled(ui, "Startup", |ui| {
                 row(ui, "Start at login", Some("Opens NetWarden when you sign in, without asking for administrator rights."), &mut v.autostart);
             });
+            super::tray::settings_card(ui, &mut v.ui);
             kit::card_titled(ui, "Updates", |ui| {
                 kit::setting_row(ui, "Update channel", Some("Beta builds arrive first and may be less stable."), |ui| {
                     kit::segmented(ui, &mut v.ui.beta, &[(false, "Stable"), (true, "Beta (pre-releases)")]);
@@ -339,6 +340,7 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
             app.chart_stream = v.ui.chart_stream;
             app.chart_shared_axis = v.ui.chart_shared_axis;
             (app.notifier.new_apps, app.notifier.quotas) = (v.ui.notify_new_apps, v.ui.notify_quotas);
+            app.tray = super::tray::Prefs::of(&v.ui);
             if (app.engine.rules.priority, app.engine.rules.history_days) != (v.speed, v.history_days) {
                 app.engine.rules.priority = v.speed;
                 app.engine.rules.history_days = v.history_days;

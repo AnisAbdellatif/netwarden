@@ -42,6 +42,10 @@ NetWarden lists every app with network connections and shows its download and up
 - **Limit an app:** in Rule List, pick **Speed limit**, a direction and a rate. Make sure **Limiter** is on. The limiter covers non-loopback TCP and UDP traffic that NetWarden can match to the app. See Status if the driver cannot start.
 - **Undo a rule:** uncheck or delete it in Rule List. Rules are saved for the next launch, but they are not enforced while NetWarden is closed. A rule can be saved even if Windows cannot apply it; check Rule List and Status for warnings.
 
+**Settings → General** controls the menu bar (macOS) or tray (Windows and Linux). On macOS, click ↓↑ or the live rates to open the menu. On Windows and Linux, hover for rates and right-click for the menu. Linux requires a StatusNotifierItem host, such as a desktop AppIndicator extension.
+
+**Keep running when the window closes** is off by default. When enabled with the tray, closing hides the window and login launches start hidden. Use **Show NetWarden** to restore it or **Quit NetWarden** to stop monitoring. In General you can also turn off new-app alerts and quota alerts (80% and 100%).
+
 Settings, rules, totals and the window size are kept in `%APPDATA%\NetWarden` on Windows, `~/Library/Application Support/NetWarden` on macOS and `~/.config/netwarden` on Linux (the polkit relaunch keeps using yours).
 
 ## Command line
@@ -74,7 +78,7 @@ cargo build --release
 cargo test --workspace
 ```
 
-`cargo run -- --screenshot out.png` starts without asking for admin rights, captures the window to a PNG and exits. In this mode no rules are applied and no counters are saved. Set `NETWARDEN_SHOT_OPTIONS=<0-11>` to capture the Settings dialog on that page.
+`cargo run -- --screenshot out.png` starts without asking for admin rights, captures the window to a PNG and exits. In this mode no rules are applied and no counters are saved. Set `NETWARDEN_SHOT_OPTIONS=<0-3>` to capture the Settings dialog on that page.
 
 On Linux, `scripts/linux-e2e.sh` checks blocking, limits, UDP counting and the 30-second timeout for real, inside a network namespace, without root: `cargo build -p netcli && unshare -Urn --fork bash scripts/linux-e2e.sh`.
 

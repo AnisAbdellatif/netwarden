@@ -1542,6 +1542,10 @@ pub fn mono_cell(ui: &mut Ui, text: &str, align_right: bool) -> Response {
     } else {
         rt::num(text)
     };
+    aligned_number(ui, rtext, align_right)
+}
+
+fn aligned_number(ui: &mut Ui, rtext: RichText, align_right: bool) -> Response {
     let add = |ui: &mut Ui| ui.add(egui::Label::new(rtext).selectable(false).truncate());
     if align_right {
         ui.with_layout(Layout::right_to_left(Align::Center), add)
@@ -1563,7 +1567,7 @@ pub enum Dir {
     Out,
 }
 
-/// Rate cell: `num_cell` plus a 2 px bar at the cell bottom, width ∝ sqrt(bps/max), IN/OUT at 60%.
+/// Match active rates and their bars to the traffic chart.
 pub fn rate_cell(
     ui: &mut Ui,
     bps: f64,
@@ -1573,16 +1577,17 @@ pub fn rate_cell(
     align_right: bool,
 ) -> Response {
     let cell = ui.max_rect();
-    if bps > 0.0 && max_bps > 0.0 {
+    if bps < 1.0 { return mono_cell(ui, "", align_right); }
+    let c = if dir == Dir::In { IN } else { OUT };
+    if max_bps > 0.0 {
         let frac = (bps / max_bps).clamp(0.0, 1.0).sqrt() as f32;
-        let c = if dir == Dir::In { IN } else { OUT };
         let bar = Rect::from_min_size(
             Pos2::new(cell.left(), cell.bottom() - 2.0),
             Vec2::new(cell.width() * frac, 2.0),
         );
-        ui.painter().rect_filled(bar, 0.0, tint(c, 0.6));
+        ui.painter().rect_filled(bar, 0.0, c);
     }
-    num_cell(ui, bps as u64, text, align_right)
+    aligned_number(ui, rt::num(text).color(c), align_right)
 }
 
 /// Option row as shown in a `select` popup (static preview in the gallery): optional swatch, label, check when `checked`.
@@ -1653,7 +1658,7 @@ pub fn table_row_hovered(ui: &Ui, x: egui::Rangef) -> bool {
 pub fn table_cell_bg(ui: &Ui, hovered: bool, selected: bool, first: bool) {
     let r = ui.max_rect();
     if selected {
-        ui.painter().rect_filled(r, 0.0, tint(ACCENT, 0.14));
+        ui.painter().rect_filled(r, 0.0, tint(ACCENT, 0.27));
         if first {
             ui.painter().rect_filled(
                 Rect::from_min_size(r.min, Vec2::new(2.0, r.height())),
@@ -1733,31 +1738,18 @@ pub fn icon_chip(ui: &mut Ui, icon: Icon, tone: Tone, dir: Option<bool>, dim: bo
     resp
 }
 
-/// App icon (texture) or letter avatar at `size` with R_SM clip; avatar: desaturated `app_color` at 20% + letter in full colour.
+/// Native artwork, or a terminal glyph for tools without an app icon.
 pub fn app_avatar(ui: &mut Ui, tex: Option<&egui::TextureHandle>, name: &str, size: f32) {
     let sz = Vec2::splat(size);
-    match tex {
-        Some(t) => {
-            ui.add(egui::Image::new((t.id(), sz)).corner_radius(cr(R_SM)));
-        }
-        None => {
-            let (rect, _) = ui.allocate_exact_size(sz, Sense::hover());
-            let c = app_color(name);
-            let hsva = egui::ecolor::Hsva::from(c);
-            let c: Color32 = egui::ecolor::Hsva::new(hsva.h, hsva.s * 0.75, hsva.v, 1.0).into();
-            ui.painter().rect_filled(rect, cr(R_SM), tint(c, 0.20));
-            let letter = name.chars().next().map_or('?', |c| c.to_ascii_uppercase());
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                letter,
-                FontId::proportional(size * 0.55),
-                c,
-            );
-        }
+    if let Some(t) = tex {
+        ui.add(egui::Image::new((t.id(), sz)));
+    } else {
+        let (rect, _) = ui.allocate_exact_size(sz, Sense::hover());
+        let c = app_color(name);
+        ui.painter().rect_filled(rect, cr(R_SM), tint(c, 0.23));
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon::TERMINAL, icon_font(size * 0.8), c);
     }
 }
-
 /// Paints this cell's share of the row background (`table_row_hovered` + `table_cell_bg`); returns hovered.
 pub fn table_row_bg(ui: &Ui, x: egui::Rangef, selected: bool, first: bool) -> bool {
     let h = table_row_hovered(ui, x);

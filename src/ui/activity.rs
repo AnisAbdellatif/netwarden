@@ -199,7 +199,7 @@ fn bg(ui: &egui::Ui, xr: Rangef, selected: bool, first: bool) -> bool {
 fn status_dot(ui: &mut egui::Ui, on: bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
     if on {
-        ui.painter().circle_filled(rect.center(), 3.0, theme::SUCCESS);
+        ui.painter().circle_filled(rect.center(), 3.5, theme::IN);
     }
 }
 
@@ -453,7 +453,7 @@ fn table(
                                     if chevron(ui, is_open, !r.conns.is_empty()) {
                                         actions.push(Action::ToggleExpand(r.key.clone()));
                                     }
-                                    kit::app_avatar(ui, tex.as_ref(), &r.name, 18.0);
+                                    kit::app_avatar(ui, tex.as_ref(), &r.name, 22.0);
                                     let color = if r.online || is_sel { theme::TEXT } else { theme::TEXT_2 };
                                     ui.add(egui::Label::new(egui::RichText::new(&r.name).color(color)).truncate())
                                         .on_hover_text(&r.path);
@@ -501,6 +501,10 @@ fn table(
                             }
                             resp.context_menu(|ui| {
                                 ui.set_min_width(190.0);
+                                if kit::menu_item(ui, Some(icon::CHART_LINE), "Traffic stats…", None).clicked() {
+                                    actions.push(Action::TrafficStats(Some(r.key.clone())));
+                                    ui.close();
+                                }
                                 if kit::menu_item(ui, Some(icon::PLUS), "Add rule…", None).clicked() {
                                     actions.push(Action::NewRuleFor(r.key.clone()));
                                     ui.close();

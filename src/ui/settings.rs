@@ -32,6 +32,10 @@ pub struct UiSettings {
     // notifications
     pub notify_new_apps: bool,
     pub notify_quotas: bool,
+    // tray
+    pub tray_icon: bool,
+    pub tray_rates: bool,
+    pub tray_keep_running: bool,
 }
 
 /// Which Activity columns, and which Rule Status slots, are shown.
@@ -243,6 +247,10 @@ impl Default for UiSettings {
             // notifications
             notify_new_apps: true,
             notify_quotas: true,
+            // tray
+            tray_icon: true,
+            tray_rates: false,
+            tray_keep_running: false,
         }
     }
 }
@@ -345,6 +353,7 @@ mod tests {
         assert!(!settings.with_chart);
         assert!(!settings.cols.total_in && settings.auto_refresh);
         assert_eq!(settings.chart_buckets, 300);
+        assert!(settings.tray_icon && !settings.tray_rates && !settings.tray_keep_running);
     }
 
     #[test]
@@ -355,6 +364,8 @@ mod tests {
                 rate_out: false,
                 ..Columns::default()
             },
+            tray_rates: true,
+            tray_keep_running: true,
             auto_refresh: false,
             chart_buckets: 600,
             chart_stream: ChartStream::Download,
@@ -367,5 +378,6 @@ mod tests {
         assert_eq!(restored.chart_buckets, 600);
         assert_eq!(restored.chart_stream, ChartStream::Download);
         assert!(restored.chart_shared_axis);
+        assert!(restored.tray_rates && restored.tray_keep_running);
     }
 }

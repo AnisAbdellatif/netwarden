@@ -30,9 +30,9 @@ pub const TEXT_3: Color32 = Color32::from_rgb(0x6b, 0x6c, 0x72);
 pub const ACCENT: Color32 = Color32::from_rgb(0x7c, 0x8c, 0xff);
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x90, 0x9e, 0xff);
 /// Download / incoming.
-pub const IN: Color32 = Color32::from_rgb(0x3d, 0xd6, 0x8c);
+pub const IN: Color32 = Color32::from_rgb(0x31, 0xee, 0x98);
 /// Upload / outgoing.
-pub const OUT: Color32 = Color32::from_rgb(0xff, 0x8a, 0x4c);
+pub const OUT: Color32 = Color32::from_rgb(0xff, 0x94, 0x38);
 pub const SUCCESS: Color32 = Color32::from_rgb(0x46, 0xc9, 0x7a);
 pub const WARNING: Color32 = Color32::from_rgb(0xf5, 0xb8, 0x41);
 pub const DANGER: Color32 = Color32::from_rgb(0xf2, 0x55, 0x5a);
@@ -301,5 +301,5 @@ pub fn app_color(name: &str) -> Color32 {
         h = (h ^ b as u32).wrapping_mul(16777619);
     }
     let hue = (h % 360) as f32 / 360.0;
-    egui::ecolor::Hsva::new(hue, 0.55, 0.75, 1.0).into()
+    egui::ecolor::Hsva::new(hue, 0.66, 1.0, 1.0).into()
 }

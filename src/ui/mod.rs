@@ -15,6 +15,8 @@ mod info_view;
 mod rules_view;
 pub(crate) mod settings;
 mod settings_dialog;
+mod traffic_stats;
+mod tray;
 mod status_view;
 mod theme;
 mod update;
@@ -115,6 +117,7 @@ pub enum Action {
     SetLimiter(bool),
     SetPriorities(bool),
     Elevate,
+    TrafficStats(Option<AppKey>),
     ResetTotals(Option<AppKey>),
     Sort(SortCol),
     OpenFilters,
@@ -217,11 +220,14 @@ pub struct NetWardenApp {
     new_rule: rules_view::NewRuleForm,
     notice: Option<String>,
     uninstall: Option<Uninstall>,
+    traffic_stats: Option<traffic_stats::Stats>,
     about: bool,
     /// Sidebar shown as a 60 px icon rail (persisted).
     sidebar_collapsed: bool,
     /// Inspector panel shown (persisted).
     inspector_open: bool,
+    // tray
+    tray: tray::Prefs,
     more_open: bool,
     /// Draw the custom title bar (always on Windows; a dev aid elsewhere).
     custom_title_bar: bool,
@@ -296,9 +302,12 @@ impl NetWardenApp {
             limit_editor: None,
             new_rule: Default::default(),
             uninstall: None,
+            traffic_stats: None,
             about: false,
             sidebar_collapsed: ui_settings.sidebar_collapsed,
             inspector_open: ui_settings.inspector_open,
+            // tray
+            tray: tray::Prefs::of(&ui_settings),
             more_open: false,
             custom_title_bar: cfg!(windows),
             gallery: None,
@@ -420,6 +429,10 @@ impl NetWardenApp {
             // notifications
             notify_new_apps: self.notifier.new_apps,
             notify_quotas: self.notifier.quotas,
+            // tray
+            tray_icon: self.tray.icon,
+            tray_rates: self.tray.rates,
+            tray_keep_running: self.tray.keep,
         }
     }
 
@@ -614,9 +627,10 @@ impl NetWardenApp {
                     self.engine.rules_changed();
                 }
                 Action::Elevate => match self.engine.request_elevation() {
-                    Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                    Ok(()) => tray::quit(ctx),
                     Err(e) => self.notice = Some(e),
                 },
+                Action::TrafficStats(key) => self.traffic_stats = Some(traffic_stats::Stats::new(key)),
                 Action::ResetTotals(k) => self.engine.reset_totals(k.as_deref()),
                 Action::OpenFilters => self.views.open_filters(),
                 Action::EditQuota(k) => self.views.open_quota(Some(k)),
@@ -729,7 +743,7 @@ impl NetWardenApp {
                 }
                 Uninstall::Done(Err(_)) if stopped => {
                     if kit::button(ui, "Close NetWarden", kit::Kind::Primary).clicked() {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        tray::quit(ctx);
                     }
                 }
                 Uninstall::Done(Err(_)) => {
@@ -1106,6 +1120,9 @@ impl NetWardenApp {
                 if kit::menu_item(ui, Some(icon::FUNNEL), "Filters…", None).clicked() {
                     self.views.open_filters();
                 }
+                if kit::menu_item(ui, Some(icon::CHART_LINE), "Traffic stats…", None).clicked() {
+                    actions.push(Action::TrafficStats(None));
+                }
                 if kit::menu_item(ui, Some(icon::ARROW_COUNTER_CLOCKWISE), "Reset all totals", None).clicked() {
                     actions.push(Action::ResetTotals(None));
                 }
@@ -1147,7 +1164,7 @@ impl NetWardenApp {
                     self.uninstall = Some(Uninstall::Confirm);
                 }
                 if kit::menu_item(ui, Some(icon::SIGN_OUT), "Exit", None).clicked() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    tray::quit(ctx);
                 }
             });
         self.more_open = open;
@@ -1349,7 +1366,7 @@ impl NetWardenApp {
             self.updater.tick();
         }
         if self.updater.restart {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            tray::quit(ctx);
         }
 
         let status = self.status_line();
@@ -1381,6 +1398,10 @@ impl NetWardenApp {
             }
         }
         self.uninstall_window(ctx);
+        if self.screenshot.as_ref().is_some_and(|s| s.frames == SCREENSHOT_FRAMES / 2) && std::env::var_os("NETWARDEN_SHOT_STATS").is_some() {
+            self.traffic_stats = Some(traffic_stats::Stats::new(self.selected.clone()));
+        }
+        traffic_stats::show(self, ctx);
         about::show(self, ctx);
         if self.stopped {
             ctx.request_repaint();
@@ -1449,6 +1470,10 @@ pub struct Desktop {
     app: std::sync::Arc<std::sync::Mutex<NetWardenApp>>,
     stop: std::sync::mpsc::Sender<()>,
     worker: Option<std::thread::JoinHandle<()>>,
+    /// The tray icon (main thread only); none in screenshot mode.
+    tray: Option<tray::Tray>,
+    tray_requested: bool,
+    login: bool,
 }
 
 impl Desktop {
@@ -1458,6 +1483,7 @@ impl Desktop {
         screenshot: Option<PathBuf>,
         notice: Option<String>,
         claim: Option<netcore::engine::EnforcerLock>,
+        at_login: bool,
     ) -> Self {
         let app = std::sync::Arc::new(std::sync::Mutex::new(NetWardenApp::new(
             cc, backend, screenshot, notice, claim,
@@ -1483,11 +1509,43 @@ impl Desktop {
             app,
             stop,
             worker: Some(worker),
+            tray: None,
+            tray_requested: false,
+            login: at_login,
         }
     }
 }
 
 impl eframe::App for Desktop {
+    // eframe skips ui() while the window is hidden, but still runs logic().
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let prefs = {
+            let app = self.app.lock().unwrap();
+            if app.screenshot.is_some() || app.stopped {
+                return;
+            }
+            app.tray
+        };
+        if prefs.icon != self.tray_requested {
+            self.tray_requested = prefs.icon;
+            self.tray = if prefs.icon { tray::Tray::new(&self.app, ctx) } else { None };
+            if prefs.icon && self.tray.is_none() {
+                self.app.lock().unwrap().notice = Some(
+                    "System tray unavailable. Closing the window will exit NetWarden.".into(),
+                );
+            }
+        }
+        let login = std::mem::take(&mut self.login);
+        if let Some(tray) = &mut self.tray {
+            tray.handle_close(ctx, prefs.keep, login);
+            let rates = prefs.rates || !cfg!(target_os = "macos");
+            tray.sync(&self.app.lock().unwrap(), rates);
+            if rates {
+                ctx.request_repaint_after(netcore::engine::TICK);
+            }
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.app.lock().unwrap().update(ui);
     }

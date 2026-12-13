@@ -4,7 +4,7 @@
 use super::kit::{self, Kind, Tone};
 use super::theme::{self, icon};
 use super::{chart, rate_or_zero, Action, NetWardenApp};
-use eframe::egui::{self, vec2, Align, Align2, Color32, FontId, Layout, RichText, Sense};
+use eframe::egui::{self, vec2, Align, Color32, Layout, RichText};
 use netcore::{units, Dir, FwAction, RuleKind};
 
 pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
@@ -59,7 +59,7 @@ fn inspector(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action
                 .clicked()
         };
         if tool(ui, true, icon::CHART_LINE, "Traffic stats", Kind::Ghost) {
-            app.with_chart = true;
+            actions.push(Action::TrafficStats(Some(key.clone())));
         }
         let has_conns = !sel.connections.is_empty();
         if tool(
@@ -115,7 +115,7 @@ fn header(
     );
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
-        avatar(ui, tex.as_ref(), &a.name);
+        kit::app_avatar(ui, tex.as_ref(), &a.name, 32.0);
         ui.vertical(|ui| {
             ui.set_max_width(ui.available_width() - theme::H_MD - 8.0);
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -140,33 +140,6 @@ fn header(
             }
         });
     });
-}
-
-/// 32 px icon with R_SM clip; letter avatar fallback.
-fn avatar(ui: &mut egui::Ui, tex: Option<&egui::TextureHandle>, name: &str) {
-    let size = vec2(32.0, 32.0);
-    match tex {
-        Some(t) => {
-            ui.add(egui::Image::new((t.id(), size)).corner_radius(theme::R_SM));
-        }
-        None => {
-            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            let c = theme::app_color(name);
-            ui.painter().rect_filled(
-                rect,
-                theme::R_SM,
-                Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 51),
-            );
-            let letter = name.chars().next().map_or('?', |c| c.to_ascii_uppercase());
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                letter,
-                FontId::proportional(15.0),
-                c,
-            );
-        }
-    }
 }
 
 /// The string with its middle cut out when longer than `max` chars.
