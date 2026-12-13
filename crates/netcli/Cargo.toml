@@ -3,10 +3,15 @@ name = "netcli"
 version = "0.1.0"
 edition = "2021"
 description = "Command-line front end to the NetWarden engine, rules and OS backends"
+default-run = "netwarden-cli"
 
 [[bin]]
 name = "netwarden-cli"
 path = "src/main.rs"
+
+[[bin]]
+name = "netwarden-swiftui-feed"
+path = "src/bin/netwarden-swiftui-feed.rs"
 
 [dependencies]
 netcore = { path = "../netcore" }
