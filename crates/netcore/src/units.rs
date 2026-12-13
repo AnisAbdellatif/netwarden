@@ -1,9 +1,48 @@
 //! Byte/bit units, formatting and limit parsing.
 //!
-//! Mirrors the unit list of the original (Byte, KB, MB, GB, bit, Kbit, Mbit, Gbit) with a
-//! 1024 base.
+//! Mirrors the unit list of the original (Byte, KB, MB, GB, bit, Kbit, Mbit, Gbit).
+//! The base (1000 or 1024) is a process-wide setting, see [`set_base`].
 
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU8, Ordering};
+
+/// What "a kilobyte" is. Process-wide (an atomic) so every formatter and parser agrees without
+/// threading a parameter through the UI.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UnitBase {
+    /// 1024 with the plain KB/MB labels: what the CLI and Android always did. The default.
+    #[default]
+    Classic,
+    /// 1000, labelled KB/MB (macOS Finder, ISPs).
+    Decimal,
+    /// 1024, labelled KiB/MiB.
+    Binary,
+}
+
+static BASE: AtomicU8 = AtomicU8::new(0);
+
+/// Sets the base for the whole process (the desktop app does this from its setting).
+pub fn set_base(base: UnitBase) {
+    BASE.store(base as u8, Ordering::Relaxed);
+}
+
+pub fn base() -> UnitBase {
+    match BASE.load(Ordering::Relaxed) {
+        1 => UnitBase::Decimal,
+        2 => UnitBase::Binary,
+        _ => UnitBase::Classic,
+    }
+}
+
+impl UnitBase {
+    fn k(self) -> f64 {
+        if self == UnitBase::Decimal {
+            1000.0
+        } else {
+            1024.0
+        }
+    }
+}
 
 /// Largest limit a rule can hold, in bytes per second (a 32-bit unsigned value).
 pub const MAX_LIMIT_BPS: f64 = 4_294_967_295.0;
@@ -46,22 +85,37 @@ impl ByteUnit {
 
     /// How many bytes one of this unit is.
     pub fn bytes(self) -> f64 {
-        const K: f64 = 1024.0;
+        self.bytes_in(base())
+    }
+
+    pub fn bytes_in(self, base: UnitBase) -> f64 {
+        let k = base.k();
         match self {
             ByteUnit::Byte => 1.0,
-            ByteUnit::Kilobyte => K,
-            ByteUnit::Megabyte => K * K,
-            ByteUnit::Gigabyte => K * K * K,
+            ByteUnit::Kilobyte => k,
+            ByteUnit::Megabyte => k * k,
+            ByteUnit::Gigabyte => k * k * k,
             ByteUnit::Bit => 1.0 / 8.0,
-            ByteUnit::Kbit => K / 8.0,
-            ByteUnit::Mbit => K * K / 8.0,
-            ByteUnit::Gbit => K * K * K / 8.0,
+            ByteUnit::Kbit => k / 8.0,
+            ByteUnit::Mbit => k * k / 8.0,
+            ByteUnit::Gbit => k * k * k / 8.0,
         }
     }
 
     pub fn label(self) -> &'static str {
+        self.label_in(base())
+    }
+
+    pub fn label_in(self, base: UnitBase) -> &'static str {
+        let bin = base == UnitBase::Binary;
         match self {
             ByteUnit::Byte => "B",
+            ByteUnit::Kilobyte if bin => "KiB",
+            ByteUnit::Megabyte if bin => "MiB",
+            ByteUnit::Gigabyte if bin => "GiB",
+            ByteUnit::Kbit if bin => "Kibit",
+            ByteUnit::Mbit if bin => "Mibit",
+            ByteUnit::Gbit if bin => "Gibit",
             ByteUnit::Kilobyte => "KB",
             ByteUnit::Megabyte => "MB",
             ByteUnit::Gigabyte => "GB",
@@ -199,13 +253,13 @@ pub fn parse_rate(text: &str) -> Result<u32, LimitError> {
     let (num, unit) = t.split_at(split);
     let unit = match unit.trim().to_ascii_lowercase().as_str() {
         "" | "b" => ByteUnit::Byte,
-        "kb" => ByteUnit::Kilobyte,
-        "mb" => ByteUnit::Megabyte,
-        "gb" => ByteUnit::Gigabyte,
+        "kb" | "kib" => ByteUnit::Kilobyte,
+        "mb" | "mib" => ByteUnit::Megabyte,
+        "gb" | "gib" => ByteUnit::Gigabyte,
         "bit" => ByteUnit::Bit,
-        "kbit" => ByteUnit::Kbit,
-        "mbit" => ByteUnit::Mbit,
-        "gbit" => ByteUnit::Gbit,
+        "kbit" | "kibit" => ByteUnit::Kbit,
+        "mbit" | "mibit" => ByteUnit::Mbit,
+        "gbit" | "gibit" => ByteUnit::Gbit,
         _ => return Err(LimitError::Invalid),
     };
     parse_limit(num, unit)
@@ -214,9 +268,15 @@ pub fn parse_rate(text: &str) -> Result<u32, LimitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The base is global: tests that read it run one at a time.
+    static BASE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn lock() -> std::sync::MutexGuard<'static, ()> {
+        BASE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     #[test]
     fn parse_rate_units() {
+        let _g = lock();
         assert_eq!(parse_rate("500"), Ok(500));
         assert_eq!(parse_rate("500B/s"), Ok(500));
         assert_eq!(parse_rate("500KB/s"), Ok(512_000));
@@ -237,6 +297,7 @@ mod tests {
 
     #[test]
     fn units_use_1024() {
+        let _g = lock();
         assert_eq!(ByteUnit::Kilobyte.bytes(), 1024.0);
         assert_eq!(ByteUnit::Kbit.bytes(), 128.0);
         assert_eq!(parse_limit("100", ByteUnit::Kilobyte), Ok(102_400));
@@ -250,5 +311,23 @@ mod tests {
         );
         assert_eq!(limit_in_unit(102_400, ByteUnit::Kilobyte), "100");
         assert_eq!(auto_unit(2048.0, false), ByteUnit::Kilobyte);
+    }
+
+    #[test]
+    fn base_changes_sizes_labels_and_formatting() {
+        let _g = lock();
+        set_base(UnitBase::Decimal);
+        assert_eq!(ByteUnit::Kilobyte.bytes(), 1000.0);
+        assert_eq!(ByteUnit::Mbit.bytes(), 125_000.0);
+        assert_eq!(format_bytes(1_500_000.0, false), "1.50 MB");
+        assert_eq!(format_rate(125_000.0, true), "1 Mbit/s");
+        assert_eq!(parse_rate("10Mbit"), Ok(1_250_000));
+        set_base(UnitBase::Binary);
+        assert_eq!(format_bytes(1_572_864.0, false), "1.50 MiB");
+        assert_eq!(format_bytes(128.0, true), "1 Kibit");
+        assert_eq!(parse_rate("1KiB"), Ok(1024));
+        assert_eq!(ByteUnit::Gbit.label_in(UnitBase::Decimal), "Gbit");
+        set_base(UnitBase::Classic);
+        assert_eq!(format_bytes(1024.0, false), "1 KB");
     }
 }

@@ -18,6 +18,8 @@ pub fn run() -> eframe::Result<()> {
     // Only one process enforces rules; another one (the app, `netwarden-cli run`) holds the lock
     // -> watch only. Held for the life of the process.
     // A relaunch as administrator/root waits for the process it replaces to let go of the lock.
+    // Started by start-at-login: no password prompt then (More > Restart as administrator still works).
+    let at_login = args.iter().any(|a| a == netplatform::autostart::LOGIN_ARG);
     let relaunched = std::env::var_os("NETWARDEN_RELAUNCHED").is_some();
     let acquire = || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -38,7 +40,7 @@ pub fn run() -> eframe::Result<()> {
     });
     // Always run as administrator: relaunch through UAC (Windows) or polkit (Linux). If it is declined, carry on in limited mode.
     // Not again after a relaunch (declined, or an elevation that didn't take): no loops.
-    if screenshot.is_none() && !watch_only && !relaunched && !backend.status().elevated && backend.request_elevation().is_ok() {
+    if screenshot.is_none() && !watch_only && !relaunched && !at_login && !backend.status().elevated && backend.request_elevation().is_ok() {
         return Ok(());
     }
     let saved_size = if screenshot.is_none() {

@@ -120,6 +120,7 @@ pub enum Action {
     /// Open the quota editor on this app's budget.
     EditQuota(AppKey),
     MoveCol(settings::Col, settings::Col),
+    ToggleCol(settings::Col),
 }
 
 /// Click order of the priority cells: not set (Normal) → High → Critical → Low → not set.
@@ -203,6 +204,7 @@ pub struct NetWardenApp {
     filter: String,
     visibility: Visibility,
     bits: bool,
+    binary_units: bool,
     /// "Default with Chart" layout (chart under the Info View).
     with_chart: bool,
     /// Extra columns (totals, connections) in the activity list.
@@ -242,6 +244,11 @@ pub struct NetWardenApp {
     doctor: doctor::Doctor,
 }
 
+/// Makes every byte/bit formatter and parser use the chosen base (1000 KB or 1024 KiB).
+fn apply_unit_base(binary: bool) {
+    units::set_base(if binary { units::UnitBase::Binary } else { units::UnitBase::Decimal });
+}
+
 impl NetWardenApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
@@ -263,6 +270,7 @@ impl NetWardenApp {
             None
         };
         let views = extra_views::Views::load(engine.config_dir());
+        apply_unit_base(ui_settings.binary_units);
         let mut app = NetWardenApp {
             engine,
             claim: claim.map(std::sync::Arc::new),
@@ -276,6 +284,7 @@ impl NetWardenApp {
             filter: String::new(),
             visibility: Visibility::All,
             bits: ui_settings.bits,
+            binary_units: ui_settings.binary_units,
             with_chart: ui_settings.with_chart,
             cols: ui_settings.cols,
             auto_refresh: ui_settings.auto_refresh,
@@ -387,6 +396,7 @@ impl NetWardenApp {
         settings::UiSettings {
             zoom: self.zoom,
             bits: self.bits,
+            binary_units: self.binary_units,
             with_chart: self.with_chart,
             cols: self.cols,
             auto_refresh: self.auto_refresh,
@@ -599,6 +609,12 @@ impl NetWardenApp {
                 Action::MoveCol(a, b) => {
                     self.cols.move_col(a, b);
                     self.ui_settings().save(self.engine.config_dir());
+                }
+                Action::ToggleCol(c) => {
+                    if let Some(flag) = self.cols.flag_mut(c) {
+                        *flag = !*flag;
+                        self.ui_settings().save(self.engine.config_dir());
+                    }
                 }
                 Action::Sort(c) => {
                     if self.sort == c {

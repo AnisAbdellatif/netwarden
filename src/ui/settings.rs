@@ -14,6 +14,8 @@ pub struct UiSettings {
     pub zoom: f32,
     /// Toolbar "Units": autoByte (false) or autoBit (true) for Activity rates and totals.
     pub bits: bool,
+    /// Unit base: 1024 (KiB) when true, 1000 (KB) when false.
+    pub binary_units: bool,
     pub with_chart: bool,
     pub cols: Columns,
     /// Activity View: keep repainting every 250 ms (off: only on input).
@@ -123,6 +125,24 @@ impl Columns {
         v
     }
 
+    /// The on/off flag of a column; None for Conns, which follows the totals.
+    pub fn flag_mut(&mut self, c: Col) -> Option<&mut bool> {
+        Some(match c {
+            Col::RateIn => &mut self.rate_in,
+            Col::RateOut => &mut self.rate_out,
+            Col::RuleStatus => &mut self.rule_status,
+            Col::TotalIn => &mut self.total_in,
+            Col::TotalOut => &mut self.total_out,
+            Col::Conns => return None,
+            Col::LimitIn => &mut self.limit_in,
+            Col::LimitOut => &mut self.limit_out,
+            Col::Priority => &mut self.priority,
+            Col::FwIn => &mut self.fw_in,
+            Col::FwOut => &mut self.fw_out,
+            Col::Path => &mut self.path,
+        })
+    }
+
     /// The shown columns in order; Conns follows the two totals.
     pub fn visible(&self) -> Vec<Col> {
         self.full_order()
@@ -207,6 +227,7 @@ impl Default for UiSettings {
         UiSettings {
             zoom: 1.0,
             bits: false,
+            binary_units: false,
             with_chart: true,
             cols: Columns::default(),
             auto_refresh: true,

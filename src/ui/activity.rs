@@ -172,10 +172,22 @@ pub fn header_controls(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut 
             .clicked()
         {
             let mut dialog = super::settings_dialog::SettingsDialog::new(app);
-            dialog.page = 6; // Client > Activity
+            dialog.page = super::settings_dialog::ACTIVITY_PAGE;
             app.settings_dialog = Some(dialog);
         }
     });
+}
+
+/// Right-click menu on a column header: every column as a checkbox row (same flags as Settings).
+fn column_menu(ui: &mut egui::Ui, mut cols: super::settings::Columns, actions: &mut Vec<Action>) {
+    ui.set_min_width(170.0);
+    for c in Col::ALL {
+        if let Some(on) = cols.flag_mut(c).map(|f| *f) {
+            if kit::menu_item_checked(ui, None, c.header().0, on).clicked() {
+                actions.push(Action::ToggleCol(c));
+            }
+        }
+    }
 }
 
 /// Paints the cell's row background (hover / selected); returns whether the row is hovered.
@@ -298,10 +310,9 @@ fn table(
                             Align::Min,
                         )
                     });
-                    if resp
-                        .on_hover_text("Click to sort; click again to reverse")
-                        .clicked()
-                    {
+                    let resp = resp.on_hover_text("Click to sort; click again to reverse");
+                    resp.context_menu(|ui| column_menu(ui, cols, actions));
+                    if resp.clicked() {
                         actions.push(Action::Sort(SortCol::Name));
                     }
                     for &c in &vis {
@@ -317,6 +328,7 @@ fn table(
                             "Click to sort, click again to reverse; drag to reorder"
                         };
                         let resp = resp.on_hover_text(tip);
+                        resp.context_menu(|ui| column_menu(ui, cols, actions));
                         if resp.dragged() {
                             dragging = Some(c);
                             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
