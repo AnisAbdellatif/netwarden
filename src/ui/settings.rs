@@ -15,12 +15,151 @@ pub struct UiSettings {
     /// Toolbar "Units": autoByte (false) or autoBit (true) for Activity rates and totals.
     pub bits: bool,
     pub with_chart: bool,
-    pub more_columns: bool,
+    pub cols: Columns,
+    /// Activity View: keep repainting every 250 ms (off: only on input).
+    pub auto_refresh: bool,
     pub chart_buckets: usize,
     pub chart_stream: ChartStream,
     pub chart_shared_axis: bool,
     /// Update channel: also offer beta (pre-release) versions.
     pub beta: bool,
+}
+
+/// Which Activity columns, and which Rule Status slots, are shown.
+/// A movable Activity column (the name always comes first).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Col {
+    RateIn,
+    RateOut,
+    RuleStatus,
+    TotalIn,
+    TotalOut,
+    Conns,
+    LimitIn,
+    LimitOut,
+    Priority,
+    FwIn,
+    FwOut,
+}
+
+impl Col {
+    pub const ALL: [Col; 11] = [
+        Col::RateIn,
+        Col::RateOut,
+        Col::RuleStatus,
+        Col::TotalIn,
+        Col::TotalOut,
+        Col::Conns,
+        Col::LimitIn,
+        Col::LimitOut,
+        Col::Priority,
+        Col::FwIn,
+        Col::FwOut,
+    ];
+
+    pub fn header(self) -> (&'static str, super::SortCol) {
+        use super::SortCol as S;
+        match self {
+            Col::RateIn => ("DL Rate", S::RateIn),
+            Col::RateOut => ("UL Rate", S::RateOut),
+            Col::RuleStatus => ("Rule Status", S::RuleStatus),
+            Col::TotalIn => ("Total in", S::TotalIn),
+            Col::TotalOut => ("Total out", S::TotalOut),
+            Col::Conns => ("Conns", S::Conns),
+            Col::LimitIn => ("DL Limit", S::LimitIn),
+            Col::LimitOut => ("UL Limit", S::LimitOut),
+            Col::Priority => ("Priority", S::Priority),
+            Col::FwIn => ("In Blocker", S::FwIn),
+            Col::FwOut => ("Out Blocker", S::FwOut),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Columns {
+    /// Left-to-right order of the movable columns (repaired if a file repeats or drops one).
+    pub order: [Col; 11],
+    pub rate_in: bool,
+    pub rate_out: bool,
+    pub total_in: bool,
+    pub total_out: bool,
+    pub rule_status: bool,
+    pub priority: bool,
+    pub limit_in: bool,
+    pub limit_out: bool,
+    pub fw_in: bool,
+    pub fw_out: bool,
+}
+
+impl Columns {
+    fn full_order(&self) -> Vec<Col> {
+        let mut v: Vec<Col> = Vec::new();
+        for c in self.order.into_iter().chain(Col::ALL) {
+            if !v.contains(&c) {
+                v.push(c);
+            }
+        }
+        v
+    }
+
+    /// The shown columns in order; Conns follows the two totals.
+    pub fn visible(&self) -> Vec<Col> {
+        self.full_order()
+            .into_iter()
+            .filter(|c| match c {
+                Col::RateIn => self.rate_in,
+                Col::RateOut => self.rate_out,
+                Col::RuleStatus => self.rule_status,
+                Col::TotalIn => self.total_in,
+                Col::TotalOut => self.total_out,
+                Col::Conns => self.total_in || self.total_out,
+                Col::LimitIn => self.limit_in,
+                Col::LimitOut => self.limit_out,
+                Col::Priority => self.priority,
+                Col::FwIn => self.fw_in,
+                Col::FwOut => self.fw_out,
+            })
+            .collect()
+    }
+
+    /// Move `from` to where `to` is.
+    pub fn move_col(&mut self, from: Col, to: Col) {
+        let mut v = self.full_order();
+        v.retain(|c| *c != from);
+        let at = v.iter().position(|c| *c == to).unwrap_or(v.len());
+        v.insert(
+            if from_before(&self.full_order(), from, to) {
+                at + 1
+            } else {
+                at
+            },
+            from,
+        );
+        self.order.copy_from_slice(&v);
+    }
+}
+
+fn from_before(order: &[Col], from: Col, to: Col) -> bool {
+    order.iter().position(|c| *c == from) < order.iter().position(|c| *c == to)
+}
+
+impl Default for Columns {
+    fn default() -> Self {
+        Columns {
+            order: Col::ALL,
+            rate_in: true,
+            rate_out: true,
+            total_in: false,
+            total_out: false,
+            rule_status: true,
+            priority: false,
+            limit_in: false,
+            limit_out: false,
+            fw_in: false,
+            fw_out: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +186,8 @@ impl Default for UiSettings {
             zoom: 1.0,
             bits: false,
             with_chart: true,
-            more_columns: false,
+            cols: Columns::default(),
+            auto_refresh: true,
             chart_buckets: 300,
             chart_stream: ChartStream::Both,
             chart_shared_axis: false,
@@ -105,7 +245,10 @@ pub(crate) fn save_window_size(dir: &Path, size: [f32; 2]) {
     let Some(size) = valid_size(size) else { return };
     let _ = netcore::fsuser::as_user(dir, || {
         std::fs::create_dir_all(dir)?;
-        std::fs::write(dir.join("window-size.json"), format!("[{},{}]", size[0], size[1]))
+        std::fs::write(
+            dir.join("window-size.json"),
+            format!("[{},{}]", size[0], size[1]),
+        )
     });
 }
 
@@ -121,6 +264,20 @@ mod tests {
     }
 
     #[test]
+    fn columns_move_and_repair() {
+        let mut c = Columns::default();
+        c.move_col(Col::RateIn, Col::RuleStatus);
+        assert_eq!(&c.order[..3], [Col::RateOut, Col::RuleStatus, Col::RateIn]);
+        c.move_col(Col::Conns, Col::RateOut);
+        assert_eq!(c.order[0], Col::Conns);
+        let broken = Columns {
+            order: [Col::Conns; 11],
+            ..Columns::default()
+        };
+        assert_eq!(broken.full_order().len(), 11);
+    }
+
+    #[test]
     fn older_preferences_keep_their_values_and_get_new_defaults() {
         let settings: UiSettings = serde_json::from_str(
             r#"{"zoom":1.25,"bits":true,"with_chart":false,"rate_bits":false}"#,
@@ -129,14 +286,19 @@ mod tests {
         assert_eq!(settings.zoom, 1.25);
         assert!(settings.bits);
         assert!(!settings.with_chart);
-        assert!(!settings.more_columns);
+        assert!(!settings.cols.total_in && settings.auto_refresh);
         assert_eq!(settings.chart_buckets, 300);
     }
 
     #[test]
     fn activity_and_chart_preferences_round_trip() {
         let settings = UiSettings {
-            more_columns: true,
+            cols: Columns {
+                total_in: true,
+                rate_out: false,
+                ..Columns::default()
+            },
+            auto_refresh: false,
             chart_buckets: 600,
             chart_stream: ChartStream::Download,
             chart_shared_axis: true,
@@ -144,7 +306,7 @@ mod tests {
         };
         let text = serde_json::to_string(&settings).unwrap();
         let restored: UiSettings = serde_json::from_str(&text).unwrap();
-        assert!(restored.more_columns);
+        assert!(restored.cols.total_in && !restored.cols.rate_out && !restored.auto_refresh);
         assert_eq!(restored.chart_buckets, 600);
         assert_eq!(restored.chart_stream, ChartStream::Download);
         assert!(restored.chart_shared_axis);

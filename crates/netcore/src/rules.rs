@@ -234,6 +234,9 @@ pub struct RuleSet {
     pub limiter_on: bool,
     #[serde(default)]
     pub priority: PrioritySettings,
+    /// Toolbar "Priorities": app priorities hold lower ones back when the line is full.
+    #[serde(default = "yes")]
+    pub priorities_on: bool,
 }
 
 fn yes() -> bool {
@@ -249,6 +252,7 @@ impl Default for RuleSet {
             blocker_on: false,
             limiter_on: true,
             priority: PrioritySettings::default(),
+            priorities_on: true,
         }
     }
 }
