@@ -122,7 +122,7 @@ Table helpers (also in kit, used by every list view):
 
 Add a dev aid: `NETWARDEN_SHOT_GALLERY=1` with `--screenshot` renders a full-window gallery of every kit widget in every state (normal, hover is impossible in a shot so show a "forced hover" variant via a debug flag, selected, disabled, focus). This is how the designer reviews the kit.
 
-Also add `NETWARDEN_SHOT_TAB=<activity|rules|filters|apps|networks|blocker|priorities|quotas|status>` so screenshots can capture each page, and `NETWARDEN_SHOT_SELECT=1` to pre-select the first app row so the inspector is populated.
+Also add `NETWARDEN_SHOT_TAB=<activity|rules|networks|status>` (the removed names still work: blocker/priorities/quotas open Rules on that filter, filters/apps open Activity) so screenshots can capture each page, plus `NETWARDEN_SHOT_FILTERS` / `_QUOTA` (open those modals), `_PATH` (Path column first), `_SEED` (demo rules and quotas, in memory), and `NETWARDEN_SHOT_SELECT=1` to pre-select the first app row so the inspector is populated.
 
 ## App shell (`src/ui/mod.rs`)
 
@@ -138,12 +138,7 @@ Also add `NETWARDEN_SHOT_TAB=<activity|rules|filters|apps|networks|blocker|prior
 │ ─────────── │                                            │                   │
 │ ◉ Activity  │                                            │                   │
 │ ☰ Rules     │                                            │                   │
-│ ⏚ Filters   │                                            │                   │
-│ ▦ Apps      │                                            │                   │
 │ ⌂ Networks  │                                            │                   │
-│ ⊘ Blocker   │                                            │                   │
-│ ⇅ Priorities│                                            │                   │
-│ ◔ Quotas    │                                            │                   │
 │             │                                            │                   │
 │ PROTECTION  │                                            │                   │
 │ Blocker  ⬤○ │                                            │                   │
@@ -161,7 +156,7 @@ Also add `NETWARDEN_SHOT_TAB=<activity|rules|filters|apps|networks|blocker|prior
 - **Title bar**: keep the custom draggable title bar and edge resizing; restyle to BG_SIDEBAR, 38 px, title text TEXT_2 13, window buttons as `icon_button`s (close hover DANGER fill). No 1 px light Windows-style bar.
 - **Sidebar** (216 px, 1 px BORDER_SUBTLE right edge, padding 12):
   - Header: host name (`title`, TEXT) with an online `dot`, subtitle "This computer" `small`. Clicking it selects the host row (what clicking the host did before).
-  - Nav: the eight pages as `nav_item`s with Phosphor icons (suggested: Activity `PULSE`, Rules `LIST_CHECKS`, Filters `FUNNEL`, Applications `SQUARES_FOUR`, Networks `GLOBE`, Blocker `PROHIBIT`, Priorities `ARROWS_DOWN_UP`, Quotas `GAUGE`). Rename tab labels: "Rule List" → "Rules", "Filter List" → "Filters", "Application List" → "Applications", "Network List" → "Networks".
+  - Nav: three pages as `nav_item`s: Activity `PULSE`, Rules `LIST_CHECKS`, Networks `GLOBE`. The former Filters, Applications, Blocker, Priorities and Quotas pages are folded into these (see Pages); Status stays in the footer.
   - "PROTECTION" `section_label`, then three rows: label + `switch` for Blocker / Limiter / Priorities (replacing the title-bar checkboxes). Disabled-with-tooltip behaviour must match what `toolbar_check` does today.
   - Footer pinned to bottom: `nav_item` Status (warning badge when any feature isn't working; this replaces the "Some features aren't working — see Status" text), `nav_item` Settings (opens the Options modal), `nav_item` More (`DOTS_THREE`) opening a menu with everything from today's File / Tools / Window / Zoom / Help menus, grouped with separators and `menu_item`s.
   - Collapsible to 60 px icon rail via a `SIDEBAR_SIMPLE` icon button in the sidebar header; persist in UI settings.
@@ -181,8 +176,13 @@ Also add `NETWARDEN_SHOT_TAB=<activity|rules|filters|apps|networks|blocker|prior
 - Firewall cells (`fw_cell`): Allow/Deny/unset as chips (Success "Allow", Danger "Deny", `—`).
 - Empty search result → `empty_state`.
 
-### Rules, Filters, Applications, Networks, Blocker, Priorities, Quotas
-Same table helpers, same header, same row behaviour. Enable/disable switches use `checkbox` inside tables, `switch` elsewhere. Row actions (edit/delete) as `icon_button`s (`PENCIL_SIMPLE`, `TRASH`) visible on row hover only. Inline weight/priority editors use `select` or `segmented`.
+### Rules, Networks (and what the removed pages became)
+Same table helpers, same header, same row behaviour.
+- **Rules**: a `segmented` filter bar (All / Block / Limit / Priority / Quota, with counts) under the page header, combined with the header search. One table holds engine rules and quotas (quotas live in `views.json`, one total-data budget per app; columns that don't apply show `—`). The Weight column is a −/+ stepper (`Action::SetRuleWeight`) and sortable, as are Type and For. Block filter: Blocker status + on/off and the "by application" note; Priority filter: "Priority works through the Limiter" warning when the limiter is off, held-app count, and a "Connection speed…" link to Settings. "Add rule" offers Quota, which routes to the quota editor (`kit::Modal`).
+- **Activity** absorbs Applications (optional **Path** column, `settings::Col::Path`, off by default) and Blocker (In/Out Blocker columns). Row context menu: Add rule, Set/Edit quota, Reset totals, Delete rules. The "Filters" tree row (click or context menu) and More ▸ Filters… open the **Manage filters** modal (list + editor).
+- **Settings ▸ Priorities** (page 11, SERVICE group): connection speed (Measured peak / Entered / Delay-based, Mbit/s fields). Applied with Apply/Save like the other service switches.
+- Inspector Quota row: one chip (budget is not directional) opening the quota editor for the selected app.
+Enable/disable switches use `checkbox` inside tables, `switch` elsewhere. Row actions (edit/delete) as `icon_button`s (`PENCIL_SIMPLE`, `TRASH`) visible on row hover only. Inline weight/priority editors use `select` or `segmented`.
 
 ### Inspector (`info_view.rs`, `chart.rs`)
 - Panel BG_SURFACE, 340 px, 1 px BORDER_SUBTLE left edge, padding 16, scrollable.
@@ -206,5 +206,5 @@ Cards per feature: icon, name, state chip (Success "Working", Warning "Needs per
 ## Verification (every implementer)
 
 - `cargo build` + `cargo clippy --all-targets` clean; `cargo test` passes.
-- Screenshot every page/dialog you changed with the `--screenshot` dev aids (`NETWARDEN_SHOT_TAB`, `NETWARDEN_SHOT_SELECT`, `NETWARDEN_SHOT_OPTIONS=<0..10>`, `NETWARDEN_SHOT_ABOUT`, `NETWARDEN_SHOT_GALLERY`) into `/tmp/nw-shots/<area>-*.png`, look at each, and fix what doesn't match this spec before reporting. List the screenshot paths in your report.
+- Screenshot every page/dialog you changed with the `--screenshot` dev aids (`NETWARDEN_SHOT_TAB`, `NETWARDEN_SHOT_SELECT`, `NETWARDEN_SHOT_OPTIONS=<0..11>`, `NETWARDEN_SHOT_ABOUT`, `NETWARDEN_SHOT_GALLERY`) into `/tmp/nw-shots/<area>-*.png`, look at each, and fix what doesn't match this spec before reporting. List the screenshot paths in your report.
 - No stock-looking egui widget (`ui.button`, `ui.checkbox`, `ui.radio_value`, `ui.selectable_label`, raw `ComboBox`, raw `TextEdit`) left in files you own, except inside `kit.rs`. `grep` for them before reporting.

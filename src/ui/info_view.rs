@@ -299,12 +299,18 @@ fn rules_grid(app: &NetWardenApp, ui: &mut egui::Ui, k: &str, actions: &mut Vec<
             ui.end_row();
 
             label(ui, "Quota");
-            ui.add_enabled_ui(false, |ui| {
-                for _ in 0..2 {
-                    kit::chip_button(ui, Some(icon::PLUS), "Not set", Tone::Neutral)
-                        .on_disabled_hover_text("Not available in this version");
-                }
-            });
+            // One budget for the app's total data, so a single chip (like Priority).
+            let (ic, text, tone) = match app.views.quotas().get(k) {
+                Some(&b) => (icon::CHART_PIE_SLICE, units::format_bytes(b as f64, app.bits), Tone::Accent),
+                None => (icon::PLUS, "Not set".to_string(), Tone::Neutral),
+            };
+            if kit::chip_button(ui, Some(ic), &text, tone)
+                .on_hover_text("Usage budget for this app: click to set or edit")
+                .clicked()
+            {
+                actions.push(Action::EditQuota(k.to_string()));
+            }
+            ui.label("");
             ui.end_row();
         });
 }

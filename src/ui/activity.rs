@@ -28,6 +28,7 @@ struct Row {
     fw_in: Option<(FwAction, bool)>,
     fw_out: Option<(FwAction, bool)>,
     priority: Option<Priority>,
+    has_rules: bool,
     conns: Vec<ConnInfo>,
 }
 
@@ -106,6 +107,7 @@ fn rows(app: &NetWardenApp) -> Vec<Row> {
             fw_in: fw(&a.key, Dir::In),
             fw_out: fw(&a.key, Dir::Out),
             priority: e.rules.effective_priority(&a.key),
+            has_rules: e.rules.rules.iter().any(|r| r.key() == a.key),
             conns: a.connections.clone(),
         })
         .collect();
@@ -127,6 +129,7 @@ fn rows(app: &NetWardenApp) -> Vec<Row> {
             SortCol::Priority => a.priority.map(|p| p as u8).cmp(&b.priority.map(|p| p as u8)),
             SortCol::FwIn => fw_key(a.fw_in).cmp(&fw_key(b.fw_in)),
             SortCol::FwOut => fw_key(a.fw_out).cmp(&fw_key(b.fw_out)),
+            SortCol::Path => a.path.to_lowercase().cmp(&b.path.to_lowercase()),
         };
         let o = if app.sort_desc { o.reverse() } else { o };
         o.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
@@ -282,6 +285,7 @@ fn table(
                     Col::LimitIn | Col::LimitOut => Column::initial(104.0).at_least(100.0),
                     Col::Priority => Column::initial(88.0).at_least(80.0),
                     Col::FwIn | Col::FwOut => Column::initial(84.0).at_least(72.0),
+                    Col::Path => Column::initial(280.0).at_least(120.0).clip(true),
                 });
             }
             tb.min_scrolled_height(0.0)
@@ -411,10 +415,17 @@ fn table(
                                     });
                                 });
                             }
-                            if name == "Filters"
-                                && row.response().on_hover_text("Open Filter List").clicked()
-                            {
-                                actions.push(Action::OpenFilters);
+                            if name == "Filters" {
+                                let resp = row.response().on_hover_text("Manage filters");
+                                resp.context_menu(|ui| {
+                                    if kit::menu_item(ui, Some(icon::FUNNEL), "Manage filters…", None).clicked() {
+                                        actions.push(Action::OpenFilters);
+                                        ui.close();
+                                    }
+                                });
+                                if resp.clicked() {
+                                    actions.push(Action::OpenFilters);
+                                }
                             }
                         });
                     }
@@ -457,6 +468,15 @@ fn table(
                                         Col::Conns => {
                                             kit::num_cell(ui, r.conns.len() as u64, &r.conns.len().to_string(), true);
                                         }
+                                        Col::Path => {
+                                            ui.add(egui::Label::new(rt::small(&r.path).color(theme::TEXT_3)).truncate().selectable(false))
+                                                .on_hover_text(format!(
+                                                    "{}\nReceived {} · Sent {}",
+                                                    r.path,
+                                                    units::format_bytes(r.total_in as f64, bits),
+                                                    units::format_bytes(r.total_out as f64, bits)
+                                                ));
+                                        }
                                     });
                                 });
                             }
@@ -467,6 +487,27 @@ fn table(
                             if resp.double_clicked() {
                                 actions.push(Action::ToggleExpand(r.key.clone()));
                             }
+                            resp.context_menu(|ui| {
+                                ui.set_min_width(190.0);
+                                if kit::menu_item(ui, Some(icon::PLUS), "Add rule…", None).clicked() {
+                                    actions.push(Action::NewRuleFor(r.key.clone()));
+                                    ui.close();
+                                }
+                                let quota = app.views.quotas().contains_key(&r.key);
+                                let label = if quota { "Edit quota…" } else { "Set quota…" };
+                                if kit::menu_item(ui, Some(icon::CHART_PIE_SLICE), label, None).clicked() {
+                                    actions.push(Action::EditQuota(r.key.clone()));
+                                    ui.close();
+                                }
+                                if kit::menu_item(ui, Some(icon::ARROW_COUNTER_CLOCKWISE), "Reset totals", None).clicked() {
+                                    actions.push(Action::ResetTotals(Some(r.key.clone())));
+                                    ui.close();
+                                }
+                                if r.has_rules && kit::menu_item(ui, Some(icon::TRASH), "Delete rules", None).clicked() {
+                                    actions.push(Action::DeleteRules(r.key.clone()));
+                                    ui.close();
+                                }
+                            });
                         });
                         if is_open {
                             for c in &r.conns {

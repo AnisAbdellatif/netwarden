@@ -11,7 +11,6 @@ mod chart;
 mod doctor;
 mod extra_views;
 mod info_view;
-mod lists;
 mod rules_view;
 pub(crate) mod settings;
 mod settings_dialog;
@@ -37,25 +36,15 @@ const ICONS_PER_FRAME: usize = 12;
 pub enum Tab {
     Activity,
     Rules,
-    Apps,
-    Blocker,
-    Filters,
     Networks,
-    Priorities,
-    Quotas,
     Status,
 }
 
 /// The sidebar's pages, in order. Status sits in the sidebar footer.
-const TABS: [(Tab, theme::Icon, &str); 8] = [
+const TABS: [(Tab, theme::Icon, &str); 3] = [
     (Tab::Activity, theme::icon::PULSE, "Activity"),
     (Tab::Rules, theme::icon::LIST_CHECKS, "Rules"),
-    (Tab::Filters, theme::icon::FUNNEL, "Filters"),
-    (Tab::Apps, theme::icon::SQUARES_FOUR, "Applications"),
     (Tab::Networks, theme::icon::GLOBE, "Networks"),
-    (Tab::Blocker, theme::icon::PROHIBIT, "Blocker"),
-    (Tab::Priorities, theme::icon::ARROWS_DOWN_UP, "Priorities"),
-    (Tab::Quotas, theme::icon::GAUGE, "Quotas"),
 ];
 
 /// Window size at zoom 1.0 (with its title bar), like the reference picture.
@@ -78,6 +67,7 @@ pub enum SortCol {
     Priority,
     FwIn,
     FwOut,
+    Path,
 }
 
 /// Which apps the activity list shows (the original's All / Online / Offline).
@@ -103,7 +93,6 @@ pub enum Action {
     EditLimit(AppKey, Dir),
     SetFw(AppKey, Dir, Option<FwAction>),
     SetPriority(AppKey, Option<netcore::Priority>),
-    SetPrioritySettings(netcore::PrioritySettings),
     RemoveRule(u64),
     EnableRule(u64, bool),
     SetRuleWeight(u64, i32),
@@ -118,7 +107,7 @@ pub enum Action {
         dir: Dir,
         kind: RuleKind,
     },
-    /// Open the Rule List with this app chosen.
+    /// Open the Rules page with this app chosen.
     NewRuleFor(AppKey),
     DeleteRules(AppKey),
     SetBlocker(bool),
@@ -128,6 +117,8 @@ pub enum Action {
     ResetTotals(Option<AppKey>),
     Sort(SortCol),
     OpenFilters,
+    /// Open the quota editor on this app's budget.
+    EditQuota(AppKey),
     MoveCol(settings::Col, settings::Col),
 }
 
@@ -343,23 +334,38 @@ impl NetWardenApp {
                     app.open_limit_editor(&k, Dir::In);
                 }
             }
-            // `NETWARDEN_SHOT_TAB=<name>` opens that tab; `NETWARDEN_SHOT_SELECT=1` selects an app row.
+            // `NETWARDEN_SHOT_TAB=<name>` opens that tab; removed pages map to their new home
+            // (blocker/priorities/quotas -> Rules with that filter, filters/apps -> Activity).
+            // _FILTERS opens Manage filters, _QUOTA the quota editor, `NETWARDEN_SHOT_SELECT=1` selects an app row.
             let tab = std::env::var("NETWARDEN_SHOT_TAB").unwrap_or_default();
-            if let Some((_, t)) = [
-                ("activity", Tab::Activity),
-                ("rules", Tab::Rules),
-                ("filters", Tab::Filters),
-                ("apps", Tab::Apps),
-                ("networks", Tab::Networks),
-                ("blocker", Tab::Blocker),
-                ("priorities", Tab::Priorities),
-                ("quotas", Tab::Quotas),
-                ("status", Tab::Status),
+            use rules_view::RuleFilter as F;
+            if let Some((_, t, f)) = [
+                ("activity", Tab::Activity, F::All),
+                ("rules", Tab::Rules, F::All),
+                ("filters", Tab::Activity, F::All),
+                ("apps", Tab::Activity, F::All),
+                ("networks", Tab::Networks, F::All),
+                ("blocker", Tab::Rules, F::Block),
+                ("priorities", Tab::Rules, F::Priority),
+                ("quotas", Tab::Rules, F::Quota),
+                ("status", Tab::Status, F::All),
             ]
             .into_iter()
-            .find(|(n, _)| *n == tab)
+            .find(|(n, ..)| *n == tab)
             {
                 app.tab = t;
+                app.new_rule.filter = f;
+            }
+            if flag("NETWARDEN_SHOT_PATH") {
+                app.cols.path = true;
+                app.cols.move_col(settings::Col::Path, settings::Col::RateIn);
+            }
+            if flag("NETWARDEN_SHOT_FILTERS") {
+                app.views.open_filters();
+            }
+            if flag("NETWARDEN_SHOT_QUOTA") {
+                let key = app.engine.apps.keys().next().cloned();
+                app.views.open_quota(key);
             }
         }
         // Dev aid: `NETWARDEN_SHOT_OPTIONS=<page>` with --screenshot captures the Options dialog on that page.
@@ -368,7 +374,7 @@ impl NetWardenApp {
             .as_ref()
             .and(std::env::var("NETWARDEN_SHOT_OPTIONS").ok())
             .and_then(|p| p.parse().ok())
-            .filter(|&p: &usize| p < 11)
+            .filter(|&p: &usize| p < settings_dialog::PAGES)
         {
             let mut dialog = settings_dialog::SettingsDialog::new(&app);
             dialog.page = page;
@@ -535,10 +541,6 @@ impl NetWardenApp {
                 Action::EditLimit(k, dir) => self.open_limit_editor(&k, dir),
                 Action::SetFw(k, dir, act) => self.engine.set_fw(&k, dir, act),
                 Action::SetPriority(k, level) => self.engine.set_priority(&k, level),
-                Action::SetPrioritySettings(p) => {
-                    self.engine.rules.priority = p;
-                    self.engine.rules_changed();
-                }
                 Action::RemoveRule(id) => {
                     self.engine.rules.remove(id);
                     self.engine.rules_changed();
@@ -592,7 +594,8 @@ impl NetWardenApp {
                     Err(e) => self.notice = Some(e),
                 },
                 Action::ResetTotals(k) => self.engine.reset_totals(k.as_deref()),
-                Action::OpenFilters => self.tab = Tab::Filters,
+                Action::OpenFilters => self.views.open_filters(),
+                Action::EditQuota(k) => self.views.open_quota(Some(k)),
                 Action::MoveCol(a, b) => {
                     self.cols.move_col(a, b);
                     self.ui_settings().save(self.engine.config_dir());
@@ -1070,6 +1073,9 @@ impl NetWardenApp {
                 {
                     actions.push(Action::Elevate);
                 }
+                if kit::menu_item(ui, Some(icon::FUNNEL), "Filters…", None).clicked() {
+                    self.views.open_filters();
+                }
                 if kit::menu_item(ui, Some(icon::ARROW_COUNTER_CLOCKWISE), "Reset all totals", None).clicked() {
                     actions.push(Action::ResetTotals(None));
                 }
@@ -1228,12 +1234,7 @@ impl NetWardenApp {
                 Tab::Activity => activity::show(self, ui, actions, ctx),
                 Tab::Rules => rules_view::show(self, ui, actions),
                 Tab::Status => status_view::show(self, ui, actions),
-                Tab::Apps => lists::applications(self, ui, actions, ctx),
-                Tab::Blocker => lists::blocker(self, ui, actions, ctx),
-                Tab::Filters => extra_views::filters(self, ui),
                 Tab::Networks => extra_views::networks(self, ui),
-                Tab::Priorities => extra_views::priorities(self, ui, actions),
-                Tab::Quotas => extra_views::quotas(self, ui),
             });
     }
 
@@ -1288,6 +1289,9 @@ impl NetWardenApp {
                 .show(ui, |ui| gallery::show(ui, page));
             self.handle_screenshot(ctx);
             return;
+        }
+        if self.frame == 10 && self.screenshot.is_some() && std::env::var_os("NETWARDEN_SHOT_SEED").is_some() {
+            self.shot_seed();
         }
         // Wait for rates so the busiest (top) row is the one selected.
         if self.screenshot.as_ref().is_some_and(|s| s.frames >= SCREENSHOT_FRAMES / 2)
@@ -1353,6 +1357,8 @@ impl NetWardenApp {
             return;
         }
         self.limit_editor_window(ctx);
+        extra_views::filters_modal(self, ctx);
+        extra_views::quota_modal(self, ctx);
         settings_dialog::show(self, ctx);
         if self.screenshot.is_none() && self.settings_dialog.is_none() {
             resize_window_at_edge(ctx);
@@ -1361,6 +1367,37 @@ impl NetWardenApp {
         self.handle_screenshot(ctx);
         if self.auto_refresh || !matches!(self.tab, Tab::Activity) {
             ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
+    /// Dev aid: `NETWARDEN_SHOT_SEED=1` adds demo rules and quotas in memory (nothing is saved or applied).
+    fn shot_seed(&mut self) {
+        let mut apps: Vec<_> = self.engine.apps.values().collect();
+        apps.sort_by(|a, b| (b.rate_in + b.rate_out).total_cmp(&(a.rate_in + a.rate_out)));
+        let keys: Vec<AppKey> = apps.iter().take(4).map(|a| a.key.clone()).collect();
+        for (i, key) in keys.iter().enumerate() {
+            let (path, name) = self.engine.path_name(key);
+            let r = &mut self.engine.rules;
+            match i {
+                0 => {
+                    r.add(&path, &name, Dir::In, RuleKind::Limit { bytes_per_sec: 512 << 10 });
+                    r.add(&path, &name, Dir::Out, RuleKind::Firewall { action: FwAction::Deny });
+                    let id = r.add(&path, &name, Dir::Both, RuleKind::Firewall { action: FwAction::Allow });
+                    if let Some(rule) = r.get_mut(id) {
+                        rule.weight = -1;
+                    }
+                }
+                1 => {
+                    r.add(&path, &name, Dir::Both, RuleKind::Priority { level: netcore::Priority::High });
+                }
+                2 => {
+                    r.add(&path, &name, Dir::Out, RuleKind::Limit { bytes_per_sec: 64 << 10 });
+                }
+                _ => {}
+            }
+            if i >= 2 {
+                self.views.set_quota_in_memory(key.clone(), if i == 2 { 1 << 30 } else { 1 << 20 });
+            }
         }
     }
 

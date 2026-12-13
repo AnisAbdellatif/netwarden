@@ -74,7 +74,7 @@ cargo build --release
 cargo test --workspace
 ```
 
-`cargo run -- --screenshot out.png` starts without asking for admin rights, captures the window to a PNG and exits. In this mode no rules are applied and no counters are saved. Set `NETWARDEN_SHOT_OPTIONS=<0-10>` to capture the Options dialog on that page.
+`cargo run -- --screenshot out.png` starts without asking for admin rights, captures the window to a PNG and exits. In this mode no rules are applied and no counters are saved. Set `NETWARDEN_SHOT_OPTIONS=<0-11>` to capture the Settings dialog on that page.
 
 On Linux, `scripts/linux-e2e.sh` checks blocking, limits, UDP counting and the 30-second timeout for real, inside a network namespace, without root: `cargo build -p netcli && unshare -Urn --fork bash scripts/linux-e2e.sh`.
 

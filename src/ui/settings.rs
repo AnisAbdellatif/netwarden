@@ -44,10 +44,11 @@ pub enum Col {
     Priority,
     FwIn,
     FwOut,
+    Path,
 }
 
 impl Col {
-    pub const ALL: [Col; 11] = [
+    pub const ALL: [Col; 12] = [
         Col::RateIn,
         Col::RateOut,
         Col::RuleStatus,
@@ -59,6 +60,7 @@ impl Col {
         Col::Priority,
         Col::FwIn,
         Col::FwOut,
+        Col::Path,
     ];
 
     pub fn header(self) -> (&'static str, super::SortCol) {
@@ -75,6 +77,7 @@ impl Col {
             Col::Priority => ("Priority", S::Priority),
             Col::FwIn => ("In Blocker", S::FwIn),
             Col::FwOut => ("Out Blocker", S::FwOut),
+            Col::Path => ("Path", S::Path),
         }
     }
 }
@@ -83,7 +86,8 @@ impl Col {
 #[serde(default)]
 pub struct Columns {
     /// Left-to-right order of the movable columns (repaired if a file repeats or drops one).
-    pub order: [Col; 11],
+    #[serde(deserialize_with = "de_order")]
+    pub order: [Col; 12],
     pub rate_in: bool,
     pub rate_out: bool,
     pub total_in: bool,
@@ -94,6 +98,18 @@ pub struct Columns {
     pub limit_out: bool,
     pub fw_in: bool,
     pub fw_out: bool,
+    pub path: bool,
+}
+
+/// Older files list 11 columns (no Path); repair them to the full order.
+fn de_order<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Col; 12], D::Error> {
+    let mut v: Vec<Col> = Vec::new();
+    for c in Vec::<Col>::deserialize(d)?.into_iter().chain(Col::ALL) {
+        if !v.contains(&c) {
+            v.push(c);
+        }
+    }
+    v.try_into().map_err(|_| serde::de::Error::custom("column order"))
 }
 
 impl Columns {
@@ -123,6 +139,7 @@ impl Columns {
                 Col::Priority => self.priority,
                 Col::FwIn => self.fw_in,
                 Col::FwOut => self.fw_out,
+                Col::Path => self.path,
             })
             .collect()
     }
@@ -162,6 +179,7 @@ impl Default for Columns {
             limit_out: false,
             fw_in: false,
             fw_out: false,
+            path: false,
         }
     }
 }
@@ -277,10 +295,16 @@ mod tests {
         c.move_col(Col::Conns, Col::RateOut);
         assert_eq!(c.order[0], Col::Conns);
         let broken = Columns {
-            order: [Col::Conns; 11],
+            order: [Col::Conns; 12],
             ..Columns::default()
         };
-        assert_eq!(broken.full_order().len(), 11);
+        assert_eq!(broken.full_order().len(), 12);
+    }
+
+    #[test]
+    fn eleven_column_order_from_older_files_gains_path() {
+        let c: Columns = serde_json::from_str(r#"{"order":["Conns","RateIn","RateOut","RuleStatus","TotalIn","TotalOut","LimitIn","LimitOut","Priority","FwIn","FwOut"]}"#).unwrap();
+        assert_eq!((c.order[0], c.order[11], c.path), (Col::Conns, Col::Path, false));
     }
 
     #[test]

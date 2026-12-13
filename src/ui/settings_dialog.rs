@@ -7,9 +7,11 @@ use super::{
     NetWardenApp,
 };
 use eframe::egui::{self, vec2, Align, Layout, RichText};
+use netcore::{CapacityMode, PrioritySettings};
 
-/// (label, icon) per page; pages 0..3 are SERVICE, the rest CLIENT.
-const NAV: [(&str, Icon); 11] = [
+/// (label, icon) per page; pages 0..3 and `PRIORITIES_PAGE` are SERVICE, the rest CLIENT.
+/// Indices are used elsewhere (`page = 6`, `NETWARDEN_SHOT_OPTIONS`): only append.
+const NAV: [(&str, Icon); PAGES] = [
     ("General", icon::GEAR),
     ("Blocker", icon::PROHIBIT),
     ("Stats", icon::CHART_BAR),
@@ -21,7 +23,10 @@ const NAV: [(&str, Icon); 11] = [
     ("Updates", icon::ARROW_CIRCLE_UP),
     ("Connection History", icon::CLOCK_COUNTER_CLOCKWISE),
     ("Traffic Chart", icon::CHART_LINE),
+    ("Priorities", icon::ARROWS_DOWN_UP),
 ];
+pub(super) const PAGES: usize = 12;
+pub(super) const PRIORITIES_PAGE: usize = 11;
 const NA: &str = "Not available in NetWarden";
 const NAV_W: f32 = 200.0;
 const HEIGHT: f32 = 640.0;
@@ -32,33 +37,36 @@ pub(super) struct SettingsDialog {
     blocker: bool,
     limiter: bool,
     priorities: bool,
+    speed: PrioritySettings,
     /// The values when the dialog opened (or was last applied); Save/Apply are enabled once they differ.
-    saved: (UiSettings, bool, bool, bool),
+    saved: (UiSettings, bool, bool, bool, PrioritySettings),
     error: Option<String>,
 }
 
 impl SettingsDialog {
     pub(super) fn new(app: &NetWardenApp) -> Self {
-        let (ui, blocker, limiter, priorities) = (
+        let (ui, blocker, limiter, priorities, speed) = (
             app.ui_settings(),
             app.engine.rules.blocker_on,
             app.engine.rules.limiter_on,
             app.engine.rules.priorities_on,
+            app.engine.rules.priority,
         );
         Self {
             page: 0,
-            saved: (ui.clone(), blocker, limiter, priorities),
+            saved: (ui.clone(), blocker, limiter, priorities, speed),
             ui,
             blocker,
             limiter,
             priorities,
+            speed,
             error: None,
         }
     }
 
     fn dirty(&self) -> bool {
-        (&self.saved.0, self.saved.1, self.saved.2, self.saved.3)
-            != (&self.ui, self.blocker, self.limiter, self.priorities)
+        (&self.saved.0, self.saved.1, self.saved.2, self.saved.3, self.saved.4)
+            != (&self.ui, self.blocker, self.limiter, self.priorities, self.speed)
     }
 }
 
@@ -102,7 +110,7 @@ fn row_off(ui: &mut egui::Ui, label: &str, on: bool) {
     kit::setting_row(ui, label, None, |ui| off(ui, on));
 }
 
-fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data_dir: &std::path::Path) {
+fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data_dir: &std::path::Path, held: usize) {
     kit::page_title(ui, NAV[draft.page].0);
     ui.add_space(8.0);
     match draft.page {
@@ -231,6 +239,7 @@ fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data
                 row(ui, "Out Blocker", None, &mut c.fw_out);
                 row(ui, "Priority", None, &mut c.priority);
                 row(ui, "Rule Status", None, &mut c.rule_status);
+                row(ui, "Path", None, &mut c.path);
             });
             kit::card_titled(ui, "In/Out value highlighters", |ui| {
                 for (id, label) in [("in-hl", "Ingoing value"), ("out-hl", "Outgoing value")] {
@@ -277,14 +286,69 @@ fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data
                 row(ui, "Show traffic chart", None, &mut draft.ui.with_chart);
             });
         }
+        PRIORITIES_PAGE => priorities_page(ui, draft, held),
         _ => unreachable!(),
+    }
+}
+
+/// Mbit/s text field over a bytes/s value; keeps what is typed until it parses to a different value.
+fn mbit_field(ui: &mut egui::Ui, id: &str, v: &mut u32) {
+    let key = egui::Id::NULL.with(("prio-mbit", id));
+    let fmt = |v: u32| format!("{}", v as f64 / 125_000.0);
+    let parse = |t: &str| t.trim().parse::<f64>().ok().filter(|m| *m >= 0.0).map(|m| (m * 125_000.0) as u32);
+    let mut text: String = ui.data(|d| d.get_temp(key)).unwrap_or_else(|| fmt(*v));
+    let parsed = parse(&text);
+    if parsed.is_some_and(|p| p != *v) && !ui.memory(|m| m.focused().is_some()) {
+        text = fmt(*v);
+    }
+    let changed = ui
+        .add(kit::TextField::new(&mut text).width(150.0).mono(true).suffix("Mbit/s").error(parsed.is_none()).id_salt(("prio-mbit-field", id)))
+        .changed();
+    if let (true, Some(p)) = (changed, parse(&text)) {
+        *v = p;
+    }
+    ui.data_mut(|d| d.insert_temp(key, text));
+}
+
+/// Connection speed for priority (the rule weights live in the Rules table).
+fn priorities_page(ui: &mut egui::Ui, draft: &mut SettingsDialog, held: usize) {
+    kit::small(ui, "When your connection is full, apps with a higher priority keep their speed and lower ones are slowed. Set an app's priority in Activity (Rule Status) or with a Priority rule. Apps without one are Normal.");
+    let p = &mut draft.speed;
+    let tip = match p.mode {
+        CapacityMode::Peak => "The highest total speed seen in the last minutes. Nothing to set; can lag after your line gets faster or slower.",
+        CapacityMode::Manual => "The speeds you enter below. Most precise when they match your plan.",
+        CapacityMode::Delay => "Slows lower priorities when the delay to the internet rises, a sign your router's queue is filling. Adapts by itself; sends a small DNS query every half second.",
+    };
+    kit::card(ui, |ui| {
+        kit::setting_row(ui, "Connection speed", None, |ui| {
+            kit::segmented(
+                ui,
+                &mut p.mode,
+                &[(CapacityMode::Peak, "Measured peak"), (CapacityMode::Manual, "Entered"), (CapacityMode::Delay, "Delay-based")],
+            );
+        });
+        if p.mode == CapacityMode::Manual {
+            // Line speeds are sold in Mbit/s; stored in bytes/s.
+            kit::setting_row(ui, "Download", None, |ui| mbit_field(ui, "down", &mut p.down));
+            kit::setting_row(ui, "Upload", None, |ui| mbit_field(ui, "up", &mut p.up));
+        }
+    });
+    kit::small(ui, tip);
+    if p.mode == CapacityMode::Manual && (p.down == 0 || p.up == 0) {
+        ui.label(RichText::new("Enter both speeds; priority does nothing in a direction set to 0.").size(12.0).color(theme::DANGER));
+    }
+    if !draft.limiter {
+        kit::chip_icon(ui, icon::WARNING, "Priority works through the Limiter; switch the Limiter on to use it.", kit::Tone::Warning);
+    } else if held > 0 {
+        kit::small(ui, &format!("{held} app(s) slowed right now for higher-priority apps."));
     }
 }
 
 /// Flat nav with SERVICE / CLIENT caption groups.
 fn nav(ui: &mut egui::Ui, draft: &mut SettingsDialog) {
     ui.spacing_mut().item_spacing.y = 2.0;
-    for (group, range) in [("Service", 0..3), ("Client", 3..NAV.len())] {
+    let service = [0, 1, 2, PRIORITIES_PAGE];
+    for (group, range) in [("Service", service.to_vec()), ("Client", (3..PRIORITIES_PAGE).collect())] {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.add_space(10.0);
@@ -309,6 +373,7 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
     let dirty = draft.dirty();
     let error = draft.error.clone();
     let data_dir = app.engine.config_dir().to_path_buf();
+    let held = app.engine.priority_caps.len();
     kit::Modal::new("settings-dialog", "Settings")
         .width(820.0)
         .height(height)
@@ -347,7 +412,7 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
                     egui::Frame::new().inner_margin(egui::Margin::same(24)).show(ui, |ui| {
                         ui.set_width(pane.width() - 48.0);
                         ui.spacing_mut().item_spacing = vec2(8.0, 16.0);
-                        page(ui, ctx, &mut draft, &data_dir);
+                        page(ui, ctx, &mut draft, &data_dir, held);
                     });
                 });
             });
@@ -360,7 +425,7 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
             draft.error = Some(format!("Could not save settings: {error}"));
         } else {
             draft.error = None;
-            draft.saved = (draft.ui.clone(), draft.blocker, draft.limiter, draft.priorities);
+            draft.saved = (draft.ui.clone(), draft.blocker, draft.limiter, draft.priorities, draft.speed);
             app.zoom = draft.ui.zoom;
             app.updater.set_beta(draft.ui.beta);
             app.bits = draft.ui.bits;
@@ -370,9 +435,10 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
             app.chart_buckets = draft.ui.chart_buckets;
             app.chart_stream = draft.ui.chart_stream;
             app.chart_shared_axis = draft.ui.chart_shared_axis;
-            if (app.engine.rules.blocker_on, app.engine.rules.limiter_on, app.engine.rules.priorities_on)
-                != (draft.blocker, draft.limiter, draft.priorities)
+            if (app.engine.rules.blocker_on, app.engine.rules.limiter_on, app.engine.rules.priorities_on, app.engine.rules.priority)
+                != (draft.blocker, draft.limiter, draft.priorities, draft.speed)
             {
+                app.engine.rules.priority = draft.speed;
                 app.engine.rules.blocker_on = draft.blocker;
                 app.engine.rules.limiter_on = draft.limiter;
                 app.engine.rules.priorities_on = draft.priorities;
