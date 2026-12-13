@@ -2,15 +2,17 @@
 //! download/upload rates and a rule-status strip; connections under each app.
 
 use super::settings::Col;
-use super::{rate_or_zero, theme, Action, NetWardenApp, SortCol, Visibility};
+use super::kit::{self, rt, Dir as KDir, Kind, Size, Tone};
+use super::theme::{self, icon};
+use super::{next_priority, priority_tip, rate_or_zero, Action, NetWardenApp, SortCol, Visibility};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke,
+    self, pos2, vec2, Align, Align2, FontId, Layout, Rangef, Rect, Sense, Stroke,
 };
 use egui_extras::{Column, TableBuilder};
 use netcore::{units, AppKey, ConnInfo, Dir, FwAction, Priority, RuleKind};
 
-const ROW_H: f32 = 30.0;
-const INDENT: f32 = 22.0;
+const ROW_H: f32 = theme::ROW_H;
+const CONN_H: f32 = 26.0;
 
 struct Row {
     key: AppKey,
@@ -141,69 +143,77 @@ pub fn show(
     table(app, ui, actions, ctx);
 }
 
+
 /// Page-header controls for Activity (visibility filter, reset totals, settings); called by the shell.
+/// Compact, left-to-right: the shell decides where it goes.
 pub fn header_controls(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
-        // Keep the original filter strip height after removing the Rate and sort controls.
-        ui.set_min_height(28.0);
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for (v, l) in [
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let mut v = app.visibility;
+        let items = [
             (Visibility::All, "All"),
             (Visibility::Online, "Online"),
             (Visibility::Offline, "Offline"),
-        ] {
-            let sel = app.visibility == v;
-            let text = RichText::new(l).color(if sel { Color32::WHITE } else { theme::TEXT });
-            let b = egui::Button::new(text)
-                .fill(if sel {
-                    theme::SELECT
-                } else {
-                    Color32::TRANSPARENT
-                })
-                .stroke(Stroke::NONE);
-            if ui.add(b).clicked() {
-                app.visibility = v;
-            }
+        ];
+        if kit::segmented(ui, &mut v, &items).changed() {
+            app.visibility = v;
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            ui.add_space(6.0);
-            let icon = |ui: &mut egui::Ui, g: &str, tip: &str| {
-                ui.add(egui::Label::new(RichText::new(g).size(19.0)).sense(Sense::click()))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(tip)
-                    .clicked()
-            };
-            if icon(ui, "⚙", "Activity settings") {
-                let mut dialog = super::settings_dialog::SettingsDialog::new(app);
-                dialog.page = 6; // Client > Activity
-                app.settings_dialog = Some(dialog);
-            }
-            if icon(ui, "↩", "Reset all totals") {
-                actions.push(Action::ResetTotals(None));
-            }
-        });
+        if kit::icon_button(ui, icon::ARROW_COUNTER_CLOCKWISE)
+            .on_hover_text("Reset all totals")
+            .clicked()
+        {
+            actions.push(Action::ResetTotals(None));
+        }
+        if kit::icon_button(ui, icon::GEAR_SIX)
+            .on_hover_text("Activity settings")
+            .clicked()
+        {
+            let mut dialog = super::settings_dialog::SettingsDialog::new(app);
+            dialog.page = 6; // Client > Activity
+            app.settings_dialog = Some(dialog);
+        }
     });
 }
 
-fn header(ui: &mut egui::Ui, title: &str, descending: Option<bool>) {
-    ui.vertical_centered(|ui| {
-        ui.add_space(12.0);
-        let label = ui.add(egui::Label::new(RichText::new(title).size(14.5)).selectable(false));
-        if let Some(descending) = descending {
-            let x = (label.rect.right() + 7.0).min(ui.max_rect().right() - 4.0);
-            let y = label.rect.center().y;
-            let dy = if descending { 2.0 } else { -2.0 };
-            ui.painter().add(egui::Shape::line(
-                vec![
-                    pos2(x - 3.0, y - dy),
-                    pos2(x, y + dy),
-                    pos2(x + 3.0, y - dy),
-                ],
-                Stroke::new(1.25_f32, theme::TEXT),
-            ));
-        }
-    });
+/// Paints the cell's row background (hover / selected); returns whether the row is hovered.
+fn bg(ui: &egui::Ui, xr: Rangef, selected: bool, first: bool) -> bool {
+    kit::table_row_bg(ui, xr, selected, first)
+}
+
+/// 8 px slot with a SUCCESS dot for apps online now; nothing when offline.
+fn status_dot(ui: &mut egui::Ui, on: bool) {
+    let (rect, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+    if on {
+        ui.painter().circle_filled(rect.center(), 3.0, theme::SUCCESS);
+    }
+}
+
+/// Expand chevron slot (16 px); clickable when `enabled`, empty slot otherwise. True when clicked.
+fn chevron(ui: &mut egui::Ui, open: bool, enabled: bool) -> bool {
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(16.0, 16.0), if enabled { Sense::click() } else { Sense::hover() });
+    if enabled {
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let color = if resp.hovered() { theme::TEXT_2 } else { theme::TEXT_3 };
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            if open { icon::CARET_DOWN } else { icon::CARET_RIGHT },
+            FontId::proportional(12.0),
+            color,
+        );
+        return resp.clicked();
+    }
+    false
+}
+
+/// A rate cell, or a dash when nothing is measured.
+fn rate(ui: &mut egui::Ui, v: f64, max: f64, dir: KDir, bits: bool, measured: bool) {
+    if measured {
+        kit::rate_cell(ui, v, max, dir, &rate_or_zero(v, bits), true);
+    } else {
+        kit::mono_cell(ui, "", true);
+    }
 }
 
 fn table(
@@ -213,6 +223,10 @@ fn table(
     ctx: &egui::Context,
 ) {
     let rows = rows(app);
+    if rows.is_empty() && !app.filter.is_empty() {
+        kit::empty_state(ui, icon::MAGNIFYING_GLASS, "No results", "No application matches your search.", None);
+        return;
+    }
     let bits = app.bits;
     let cols = app.cols;
     let root_selected = app.selected.is_none();
@@ -224,6 +238,8 @@ fn table(
     let local = app.engine.local_rate;
     let host = app.host.clone();
     let any_online = rows.iter().any(|r| r.online);
+    let max_in = rows.iter().map(|r| r.rate_in).fold(tin, f64::max);
+    let max_out = rows.iter().map(|r| r.rate_out).fold(tout, f64::max);
 
     // Icons for the visible rows, a few per frame.
     let mut budget = super::ICONS_PER_FRAME;
@@ -235,47 +251,49 @@ fn table(
         ctx.request_repaint();
     }
 
-    // Rows sit right under each other (30 px apart, as in the original).
-    ui.spacing_mut().item_spacing.y = 0.0;
+    kit::table_style(ui);
     let vis = cols.visible();
     // Every row has the name, the visible columns, and a blank remainder.
     let ncols = vis.len() + 2;
-    let value = |v: f64| rate_or_zero(v, bits);
     // The remainder column must not see the scroll area's unbounded width.
     let viewport = ui.available_width();
     let mut dragged: Option<Col> = None;
     let mut dragging: Option<Col> = None;
     let mut header_rects: Vec<(Col, Rect)> = Vec::new();
+    let right_aligned = |c: Col| {
+        matches!(c, Col::RateIn | Col::RateOut | Col::TotalIn | Col::TotalOut | Col::Conns)
+    };
     egui::ScrollArea::horizontal()
         .auto_shrink(false)
         .show(ui, |ui| {
             ui.set_max_width(viewport);
-            // Column widths of the original: Name 362, DL 106, UL 106, Rule Status 168, then blank.
+            let xr = ui.clip_rect().x_range();
             let mut tb = TableBuilder::new(ui)
                 .striped(false)
                 .resizable(true)
                 .sense(Sense::click_and_drag())
                 .cell_layout(Layout::left_to_right(Align::Center))
-                .column(Column::initial(362.0).at_least(160.0).clip(true));
+                .column(Column::initial(320.0).at_least(160.0).clip(true));
             for c in &vis {
                 tb = tb.column(match c {
-                    Col::RateIn | Col::RateOut => Column::initial(106.0).at_least(80.0),
-                    Col::RuleStatus => Column::exact(176.0),
-                    Col::TotalIn | Col::TotalOut => Column::initial(86.0).at_least(60.0),
-                    Col::Conns => Column::initial(56.0).at_least(40.0),
-                    Col::LimitIn | Col::LimitOut => Column::initial(96.0).at_least(60.0),
-                    Col::Priority => Column::initial(80.0).at_least(60.0),
-                    Col::FwIn | Col::FwOut => Column::initial(90.0).at_least(60.0),
+                    Col::RateIn | Col::RateOut => Column::initial(112.0).at_least(88.0),
+                    Col::RuleStatus => Column::exact(188.0),
+                    Col::TotalIn | Col::TotalOut => Column::initial(96.0).at_least(72.0),
+                    Col::Conns => Column::initial(64.0).at_least(48.0),
+                    Col::LimitIn | Col::LimitOut => Column::initial(130.0).at_least(100.0),
+                    Col::Priority => Column::initial(104.0).at_least(80.0),
+                    Col::FwIn | Col::FwOut => Column::initial(96.0).at_least(72.0),
                 });
             }
             tb.column(Column::remainder().at_least(0.0))
                 .min_scrolled_height(0.0)
-                .header(44.0, |mut h| {
+                .header(theme::HEADER_H, |mut h| {
                     let (_, resp) = h.col(|ui| {
-                        header(
+                        kit::table_header_label(
                             ui,
                             "Name",
-                            (app.sort == SortCol::Name).then_some(app.sort_desc),
+                            (app.sort == SortCol::Name).then_some(!app.sort_desc),
+                            Align::Min,
                         )
                     });
                     if resp
@@ -286,8 +304,10 @@ fn table(
                     }
                     for &c in &vis {
                         let (title, sort) = c.header();
-                        let direction = (app.sort == sort).then_some(app.sort_desc);
-                        let (rect, resp) = h.col(|ui| header(ui, title, direction));
+                        let direction = (app.sort == sort).then_some(!app.sort_desc);
+                        let align = if right_aligned(c) { Align::Max } else { Align::Min };
+                        let (rect, resp) =
+                            h.col(|ui| kit::table_header_label(ui, title, direction, align));
                         header_rects.push((c, rect));
                         let tip = if c == Col::RuleStatus {
                             "Sort by number of enabled rule indicators"
@@ -302,9 +322,9 @@ fn table(
                                 // The dragged header follows the pointer.
                                 let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("column-drag")));
                                 let ghost = Rect::from_center_size(pos2(pos.x, rect.center().y), rect.size());
-                                painter.rect_filled(ghost, 4.0, theme::CELL);
-                                painter.rect_stroke(ghost, 4.0, Stroke::new(1.5_f32, theme::ACCENT), egui::StrokeKind::Inside);
-                                painter.text(ghost.center(), Align2::CENTER_CENTER, title, FontId::proportional(14.5), theme::TEXT);
+                                painter.rect_filled(ghost, theme::R_SM, theme::BG_ELEVATED);
+                                painter.rect_stroke(ghost, theme::R_SM, Stroke::new(1.5_f32, theme::ACCENT), egui::StrokeKind::Inside);
+                                painter.text(ghost.center(), Align2::CENTER_CENTER, title.to_uppercase(), FontId::proportional(11.0), theme::TEXT);
                             }
                         }
                         if resp.drag_stopped() {
@@ -313,17 +333,17 @@ fn table(
                             actions.push(Action::Sort(sort));
                         }
                     }
-                    h.col(|_| {});
+                    h.col(|ui| kit::table_header_label(ui, "", None, Align::Min));
                 })
                 .body(|mut body| {
                     if let (Some(from), Some(pos)) = (dragging, ctx.pointer_interact_pos()) {
-                // Mark the column the drop would swap into.
-                if let Some((_, r)) = header_rects.iter().find(|(c, r)| *c != from && r.x_range().contains(pos.x)) {
-                    ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("column-drop")))
-                        .rect_stroke(r.shrink(1.0), 2.0, Stroke::new(2.0_f32, theme::ACCENT), egui::StrokeKind::Inside);
-                }
-            }
-            if let (Some(from), Some(pos)) = (dragged, ctx.pointer_interact_pos()) {
+                        // Mark the column the drop would swap into.
+                        if let Some((_, r)) = header_rects.iter().find(|(c, r)| *c != from && r.x_range().contains(pos.x)) {
+                            ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("column-drop")))
+                                .rect_stroke(r.shrink(1.0), theme::R_SM, Stroke::new(2.0_f32, theme::ACCENT), egui::StrokeKind::Inside);
+                        }
+                    }
+                    if let (Some(from), Some(pos)) = (dragged, ctx.pointer_interact_pos()) {
                         if let Some((to, _)) = header_rects
                             .iter()
                             .find(|(_, r)| r.x_range().contains(pos.x))
@@ -335,34 +355,28 @@ fn table(
                     }
                     // The computer.
                     body.row(ROW_H, |mut row| {
-                        row.set_selected(root_selected);
                         row.col(|ui| {
-                            dot(ui, any_online);
-                            let c = if root_selected {
-                                Color32::WHITE
-                            } else {
-                                theme::TEXT
-                            };
-                            theme::mark(ui, theme::Mark::Expand(true), c, 12.0);
-                            ui.label(RichText::new("🖥").size(16.0).color(c));
-                            ui.label(RichText::new(&host).color(c));
+                            bg(ui, xr, root_selected, true);
+                            kit::table_cell(ui, |ui| {
+                                status_dot(ui, any_online);
+                                chevron(ui, true, false);
+                                ui.label(rt::body_2(icon::DESKTOP).size(16.0));
+                                ui.add(egui::Label::new(egui::RichText::new(&host).color(theme::TEXT)).truncate());
+                            });
                         });
                         for c in &vis {
-                            row.col(|ui| match c {
-                                Col::RateIn => {
-                                    value_cell(ui, tin, value(tin), monitor_on, root_selected)
-                                }
-                                Col::RateOut => {
-                                    value_cell(ui, tout, value(tout), monitor_on, root_selected)
-                                }
-                                Col::RuleStatus => status_pill(
-                                    ui, bits, None, None, None, None, None, "", false,
-                                    "computer", actions,
-                                ),
-                                _ => {}
+                            row.col(|ui| {
+                                bg(ui, xr, root_selected, false);
+                                kit::table_cell(ui, |ui| match c {
+                                    Col::RateIn => rate(ui, tin, max_in, KDir::In, bits, monitor_on),
+                                    Col::RateOut => rate(ui, tout, max_out, KDir::Out, bits, monitor_on),
+                                    _ => {}
+                                });
                             });
                         }
-                        row.col(|_| {});
+                        row.col(|ui| {
+                            bg(ui, xr, root_selected, false);
+                        });
                         if row.response().clicked() {
                             actions.push(Action::Select(None));
                         }
@@ -379,32 +393,33 @@ fn table(
                     for (mark, name, arrow, rates) in zone_rows {
                         body.row(ROW_H, |mut row| {
                             row.col(|ui| {
-                                ui.add_space(10.0 + INDENT - 14.0 + ui.spacing().item_spacing.x);
-                                if arrow {
-                                    theme::mark(ui, theme::Mark::Expand(false), theme::TEXT, 12.0)
-                                        .on_hover_text("Tags aren't available in this version");
-                                } else {
-                                    ui.add_space(12.0 + ui.spacing().item_spacing.x);
-                                }
-                                theme::mark(ui, mark, theme::FILTER_YELLOW, 20.0);
-                                ui.label(name);
+                                bg(ui, xr, false, true);
+                                kit::table_cell(ui, |ui| {
+                                    ui.add_space(8.0 + kit::ROW_INDENT);
+                                    if arrow {
+                                        ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover())
+                                            .1
+                                            .on_hover_text("Tags aren't available in this version");
+                                    } else {
+                                        chevron(ui, false, false);
+                                    }
+                                    theme::mark(ui, mark, theme::TEXT_3, 16.0);
+                                    ui.label(egui::RichText::new(name).color(theme::TEXT_2));
+                                });
                             });
                             for c in &vis {
-                                row.col(|ui| match (rates, c) {
-                                    (Some((i, _)), Col::RateIn) => {
-                                        value_cell(ui, i, value(i), monitor_on, false)
-                                    }
-                                    (Some((_, o)), Col::RateOut) => {
-                                        value_cell(ui, o, value(o), monitor_on, false)
-                                    }
-                                    (Some(_), Col::RuleStatus) => status_pill(
-                                        ui, bits, None, None, None, None, None, "", false,
-                                        "computer", actions,
-                                    ),
-                                    _ => {}
+                                row.col(|ui| {
+                                    bg(ui, xr, false, false);
+                                    kit::table_cell(ui, |ui| match (rates, c) {
+                                        (Some((i, _)), Col::RateIn) => rate(ui, i, max_in, KDir::In, bits, monitor_on),
+                                        (Some((_, o)), Col::RateOut) => rate(ui, o, max_out, KDir::Out, bits, monitor_on),
+                                        _ => {}
+                                    });
                                 });
                             }
-                            row.col(|_| {});
+                            row.col(|ui| {
+                                bg(ui, xr, false, false);
+                            });
                             if name == "Filters"
                                 && row.response().on_hover_text("Open Filter List").clicked()
                             {
@@ -413,138 +428,50 @@ fn table(
                         });
                     }
 
-                    for (r, icon) in rows.iter().zip(icons) {
+                    for (r, tex) in rows.iter().zip(icons) {
                         let is_open = expanded.contains(&r.key);
                         let is_sel = selected.as_deref() == Some(r.key.as_str());
-                        let (vin, vout) = (r.rate_in, r.rate_out);
                         body.row(ROW_H, |mut row| {
-                            row.set_selected(is_sel);
                             row.col(|ui| {
-                                dot(ui, r.online);
-                                ui.add_space(INDENT - 14.0);
-                                let arrow_color = if is_sel { Color32::WHITE } else { theme::TEXT };
-                                if r.conns.is_empty() {
-                                    ui.add_space(12.0 + ui.spacing().item_spacing.x);
-                                } else if theme::mark(
-                                    ui,
-                                    theme::Mark::Expand(is_open),
-                                    arrow_color,
-                                    12.0,
-                                )
-                                .clicked()
-                                {
-                                    actions.push(Action::ToggleExpand(r.key.clone()));
-                                }
-                                app_icon(ui, icon.as_ref(), &r.name);
-                                let t = RichText::new(&r.name).color(if r.online || is_sel {
-                                    theme::TEXT
-                                } else {
-                                    theme::DIM
+                                bg(ui, xr, is_sel, true);
+                                kit::table_cell(ui, |ui| {
+                                    status_dot(ui, r.online);
+                                    if chevron(ui, is_open, !r.conns.is_empty()) {
+                                        actions.push(Action::ToggleExpand(r.key.clone()));
+                                    }
+                                    kit::app_avatar(ui, tex.as_ref(), &r.name, 18.0);
+                                    let color = if r.online || is_sel { theme::TEXT } else { theme::TEXT_2 };
+                                    ui.add(egui::Label::new(egui::RichText::new(&r.name).color(color)).truncate())
+                                        .on_hover_text(&r.path);
                                 });
-                                ui.add(egui::Label::new(t).truncate())
-                                    .on_hover_text(&r.path);
                             });
                             for c in &vis {
-                                row.col(|ui| match c {
-                                    Col::RateIn => {
-                                        value_cell(ui, vin, value(vin), monitor_on, is_sel)
-                                    }
-                                    Col::RateOut => {
-                                        value_cell(ui, vout, value(vout), monitor_on, is_sel)
-                                    }
-                                    Col::RuleStatus => {
-                                        let hovered = ui.rect_contains_pointer(
-                                            ui.max_rect().expand2(vec2(600.0, 0.0)),
-                                        );
-                                        status_pill(
-                                            ui,
-                                                                                        bits,
-                                            r.limit_in,
-                                            r.limit_out,
-                                            r.fw_in,
-                                            r.fw_out,
-                                            r.priority,
-                                            &super::priority_tip(app, &r.key),
-                                            hovered,
-                                            &r.key,
-                                            actions,
-                                        );
-                                    }
-                                    Col::TotalIn => {
-                                        ui.label(
-                                            RichText::new(bytes_or_blank(r.total_in, bits))
-                                                .color(theme::DIM),
-                                        );
-                                    }
-                                    Col::TotalOut => {
-                                        ui.label(
-                                            RichText::new(bytes_or_blank(r.total_out, bits))
-                                                .color(theme::DIM),
-                                        );
-                                    }
-                                    Col::LimitIn | Col::LimitOut => {
-                                        let (lim, dir) = if *c == Col::LimitIn {
-                                            (r.limit_in, Dir::In)
-                                        } else {
-                                            (r.limit_out, Dir::Out)
-                                        };
-                                        let on = lim.is_some_and(|l| l.1);
-                                        let text = lim.map_or("None".to_string(), |(v, _)| {
-                                            units::format_rate(v as f64, bits)
-                                        });
-                                        let color = if on { theme::TEXT } else { theme::DIM };
-                                        let resp = ui
-                                            .horizontal(|ui| {
-                                                let (b, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                                                ui.painter().rect_stroke(
-                                                    b.shrink(1.0),
-                                                    2.0,
-                                                    Stroke::new(1.5_f32, theme::DIM),
-                                                    egui::StrokeKind::Inside,
-                                                );
-                                                if on {
-                                                    ui.painter().rect_filled(b.shrink(4.0), 1.0, theme::ACCENT);
-                                                }
-                                                ui.label(RichText::new(text).color(color));
-                                            })
-                                            .response
-                                            .interact(Sense::click())
-                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                            .on_hover_text("Click to edit the limit");
-                                        if resp.clicked() {
-                                            actions.push(Action::EditLimit(r.key.clone(), dir));
+                                row.col(|ui| {
+                                    let hovered = bg(ui, xr, is_sel, false);
+                                    kit::table_cell(ui, |ui| match c {
+                                        Col::RateIn => rate(ui, r.rate_in, max_in, KDir::In, bits, monitor_on),
+                                        Col::RateOut => rate(ui, r.rate_out, max_out, KDir::Out, bits, monitor_on),
+                                        Col::RuleStatus => status_chips(ui, r, bits, hovered, &super::priority_tip(app, &r.key), actions),
+                                        Col::TotalIn => {
+                                            kit::num_cell(ui, r.total_in, &units::format_bytes(r.total_in as f64, bits), true);
                                         }
-                                    }
-                                    Col::Priority => {
-                                        let t = r.priority.map_or("None", |p| p.label());
-                                        let color = if r.priority.is_some() { theme::TEXT } else { theme::DIM };
-                                        let resp = ui
-                                            .add(egui::Label::new(RichText::new(t).color(color)).sense(Sense::click()))
-                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                            .on_hover_text(super::priority_tip(app, &r.key));
-                                        if resp.clicked() {
-                                            actions.push(Action::SetPriority(r.key.clone(), super::next_priority(r.priority)));
+                                        Col::TotalOut => {
+                                            kit::num_cell(ui, r.total_out, &units::format_bytes(r.total_out as f64, bits), true);
                                         }
-                                    }
-                                    Col::FwIn | Col::FwOut => {
-                                        let (fw, dir) = if *c == Col::FwIn {
-                                            (r.fw_in, Dir::In)
-                                        } else {
-                                            (r.fw_out, Dir::Out)
-                                        };
-                                        fw_cell(ui, fw, dir, &r.key, actions);
-                                    }
-                                    Col::Conns => {
-                                        if !r.conns.is_empty() {
-                                            ui.label(
-                                                RichText::new(r.conns.len().to_string())
-                                                    .color(theme::DIM),
-                                            );
+                                        Col::LimitIn => limit_cell(ui, r.limit_in, Dir::In, &r.key, bits, hovered, actions),
+                                        Col::LimitOut => limit_cell(ui, r.limit_out, Dir::Out, &r.key, bits, hovered, actions),
+                                        Col::Priority => priority_cell(ui, r.priority, &priority_tip(app, &r.key), &r.key, hovered, actions),
+                                        Col::FwIn => fw_cell(ui, r.fw_in, Dir::In, &r.key, actions),
+                                        Col::FwOut => fw_cell(ui, r.fw_out, Dir::Out, &r.key, actions),
+                                        Col::Conns => {
+                                            kit::num_cell(ui, r.conns.len() as u64, &r.conns.len().to_string(), true);
                                         }
-                                    }
+                                    });
                                 });
                             }
-                            row.col(|_| {});
+                            row.col(|ui| {
+                                bg(ui, xr, is_sel, false);
+                            });
                             let resp = row.response();
                             if resp.clicked() {
                                 actions.push(Action::Select(Some(r.key.clone())));
@@ -555,30 +482,23 @@ fn table(
                         });
                         if is_open {
                             for c in &r.conns {
-                                body.row(24.0, |mut row| {
+                                body.row(CONN_H, |mut row| {
                                     row.col(|ui| {
-                                        ui.add_space(INDENT * 2.0 + 10.0);
-                                        let remote = c
-                                            .remote
-                                            .map(|r| r.to_string())
-                                            .unwrap_or_else(|| "listening".into());
-                                        let closed = c.state == netcore::engine::CLOSED;
-                                        let t = format!(
-                                            "{} :{} → {}",
-                                            c.proto.label(),
-                                            c.local.port(),
-                                            remote
-                                        );
-                                        ui.label(RichText::new(t).size(13.0).color(if closed {
-                                            Color32::from_gray(100)
-                                        } else {
-                                            theme::DIM
-                                        }));
+                                        kit::table_cell(ui, |ui| {
+                                            ui.add_space(kit::ROW_INDENT * 2.0 + 14.0);
+                                            let remote = c
+                                                .remote
+                                                .map(|r| r.to_string())
+                                                .unwrap_or_else(|| "listening".into());
+                                            let closed = c.state == netcore::engine::CLOSED;
+                                            let t = format!("{} :{} → {}", c.proto.label(), c.local.port(), remote);
+                                            ui.label(rt::num(t).color(if closed { theme::TEXT_3 } else { theme::TEXT_2 }));
+                                        });
                                     });
                                     row.col(|ui| {
-                                        ui.label(
-                                            RichText::new(&c.state).size(12.5).color(theme::DIM),
-                                        );
+                                        kit::table_cell(ui, |ui| {
+                                            ui.label(rt::small(&c.state).color(theme::TEXT_3));
+                                        });
                                     });
                                     for _ in 2..ncols {
                                         row.col(|_| {});
@@ -591,269 +511,82 @@ fn table(
         });
 }
 
-/// Green dot at the row's left edge for apps online now.
-fn dot(ui: &mut egui::Ui, on: bool) {
-    let (rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-    if on {
-        ui.painter()
-            .circle_filled(rect.center(), 3.5, theme::ONLINE);
-    }
-}
-
-fn app_icon(ui: &mut egui::Ui, icon: Option<&egui::TextureHandle>, name: &str) {
-    let size = vec2(20.0, 20.0);
-    match icon {
-        Some(t) => {
-            ui.add(egui::Image::new((t.id(), size)));
-        }
-        None => {
-            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            let c = theme::app_color(name);
-            ui.painter().rect_filled(rect.shrink(1.0), 3.0, c);
-            let letter = name
-                .chars()
-                .next()
-                .map(|c| c.to_ascii_uppercase())
-                .unwrap_or('?');
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                letter,
-                FontId::proportional(12.0),
-                Color32::WHITE,
-            );
-        }
-    }
-}
-
-/// A rate or total: busy values sit on a darker band, idle ones are grey (as in the original).
-/// Without measurements (no administrator rights) it shows a dash.
-fn value_cell(ui: &mut egui::Ui, v: f64, text: String, measured: bool, selected: bool) {
-    let rect = ui.max_rect();
-    let busy = measured && v >= 0.5;
-    if busy && !selected {
-        ui.painter().rect_filled(
-            Rect::from_min_max(rect.min - vec2(4.0, 2.0), rect.max + vec2(4.0, 2.0)),
-            0.0,
-            theme::CELL,
-        );
-    }
-    let text = if measured { text } else { "—".into() };
-    let color = if selected {
-        Color32::WHITE
-    } else if busy {
-        theme::TEXT
-    } else {
-        theme::DIM
-    };
-    ui.label(RichText::new(text).color(color));
-}
-
-/// Seven slots, as in the original's Rule Status column:
-/// priority, limit in, limit out, blocker in, blocker out, quota in, quota out.
-/// Set rules show an icon; the rest are dots, and all icons appear while hovering.
-#[allow(clippy::too_many_arguments)]
-fn status_pill(
+/// Rule Status: five fixed slots (priority, limit in/out, blocker in/out). Set rules are icon chips;
+/// unset slots appear as faint placeholders while the row is hovered so every rule stays reachable.
+fn status_chips(
     ui: &mut egui::Ui,
+    r: &Row,
     bits: bool,
-    limit_in: Option<(u32, bool)>,
-    limit_out: Option<(u32, bool)>,
-    fw_in: Option<(FwAction, bool)>,
-    fw_out: Option<(FwAction, bool)>,
-    priority: Option<Priority>,
-    priority_tip: &str,
     hovered: bool,
-    key: &str,
+    priority_tip: &str,
     actions: &mut Vec<Action>,
 ) {
-    let (rect, _) = ui.allocate_exact_size(vec2(166.0, 24.0), Sense::hover());
-    let p = ui.painter();
-    p.rect_filled(rect, 12.0, theme::CELL);
-    let is_app = key != "computer";
-    let step = rect.width() / 7.0;
-    for i in 0..7 {
-        let c = pos2(rect.left() + step * (i as f32 + 0.5), rect.center().y);
-        let r = Rect::from_center_size(c, vec2(18.0, 18.0));
-        let id = ui.scope_id().with(("slot", key, i));
-        let resp = if is_app {
-            ui.interact(r, id, Sense::click())
+    let key = &r.key;
+    ui.spacing_mut().item_spacing.x = 6.0;
+    // Priority
+    let slot = |ui: &mut egui::Ui, set: bool, w: f32, add: &mut dyn FnMut(&mut egui::Ui) -> egui::Response| {
+        if set || hovered {
+            Some(add(ui))
         } else {
-            ui.interact(r, id, Sense::hover())
-        };
-        let show_all = hovered && is_app;
-        let p = ui.painter();
-        match i {
-            0 if is_app => {
-                if priority.is_some() || show_all {
-                    let fill = match priority {
-                        Some(Priority::Critical) => theme::DENY,
-                        Some(Priority::High) => theme::ACCENT,
-                        Some(_) => Color32::from_gray(120),
-                        None => Color32::from_gray(90),
-                    };
-                    p.rect_filled(r.shrink(1.0), 2.0, fill);
-                    let letter = priority.map_or("N", |l| &l.label()[..1]);
-                    p.text(
-                        c,
-                        Align2::CENTER_CENTER,
-                        letter,
-                        FontId::proportional(10.0),
-                        Color32::WHITE,
-                    );
-                } else {
-                    p.circle_filled(c, 1.6, Color32::from_gray(110));
-                }
-                if resp.on_hover_text(priority_tip).clicked() {
-                    actions.push(Action::SetPriority(
-                        key.to_string(),
-                        super::next_priority(priority),
-                    ));
-                }
-            }
-            1 | 2 => {
-                let (lim, dir) = if i == 1 {
-                    (limit_in, Dir::In)
-                } else {
-                    (limit_out, Dir::Out)
-                };
-                let on = lim.is_some_and(|l| l.1);
-                if on || show_all {
-                    let fill = if on {
-                        theme::ACCENT
-                    } else {
-                        Color32::from_gray(90)
-                    };
-                    p.rect_filled(r.shrink(1.0), 2.0, fill);
-                    p.text(
-                        c,
-                        Align2::CENTER_CENTER,
-                        if i == 1 { "⏷" } else { "⏶" },
-                        FontId::proportional(12.0),
-                        Color32::WHITE,
-                    );
-                } else {
-                    p.circle_filled(c, 1.6, Color32::from_gray(110));
-                }
-                let tip = match lim {
-                    Some((v, en)) => format!(
-                        "{} limit {} {}",
-                        if i == 1 { "Download" } else { "Upload" },
-                        units::format_rate(v as f64, bits),
-                        if en { "(on)" } else { "(off)" }
-                    ),
-                    None => format!("Set a {} limit", if i == 1 { "download" } else { "upload" }),
-                };
-                if resp.on_hover_text(tip).clicked() {
-                    actions.push(Action::EditLimit(key.to_string(), dir));
-                }
-            }
-            3 | 4 => {
-                let (fw, dir) = if i == 3 {
-                    (fw_in, Dir::In)
-                } else {
-                    (fw_out, Dir::Out)
-                };
-                let state = fw.filter(|f| f.1).map(|f| f.0);
-                match state {
-                    Some(FwAction::Deny) => {
-                        p.circle_filled(c, 8.0, theme::DENY);
-                        p.text(
-                            c,
-                            Align2::CENTER_CENTER,
-                            "✖",
-                            FontId::proportional(10.0),
-                            Color32::WHITE,
-                        );
-                    }
-                    Some(FwAction::Allow) => {
-                        p.circle_filled(c, 8.0, theme::IN);
-                        p.text(
-                            c,
-                            Align2::CENTER_CENTER,
-                            "✔",
-                            FontId::proportional(10.0),
-                            Color32::WHITE,
-                        );
-                    }
-                    None if show_all => {
-                        p.circle_filled(c, 8.0, Color32::from_gray(90));
-                        p.text(
-                            c,
-                            Align2::CENTER_CENTER,
-                            "✔",
-                            FontId::proportional(10.0),
-                            Color32::WHITE,
-                        );
-                    }
-                    None => {
-                        p.circle_filled(c, 1.6, Color32::from_gray(110));
-                    }
-                }
-                let next = match state {
-                    None => Some(FwAction::Deny),
-                    Some(FwAction::Deny) => Some(FwAction::Allow),
-                    Some(FwAction::Allow) => None,
-                };
-                let tip = format!(
-                    "{}: {} — click to change",
-                    dir.connection_label(),
-                    match state {
-                        Some(FwAction::Deny) => "blocked",
-                        Some(FwAction::Allow) => "allowed",
-                        None => "not set",
-                    }
-                );
-                if resp.on_hover_text(tip).clicked() {
-                    actions.push(Action::SetFw(key.to_string(), dir, next));
-                }
-            }
-            _ => {
-                // Priority and quotas aren't available in this version.
-                if show_all {
-                    p.circle_filled(c, 8.0, Color32::from_gray(70));
-                } else {
-                    p.circle_filled(c, 1.6, Color32::from_gray(110));
-                }
-            }
+            ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
+            None
         }
-    }
-}
-
-fn bytes_or_blank(b: u64, bits: bool) -> String {
-    if b == 0 {
-        String::new()
-    } else {
-        units::format_bytes(b as f64, bits)
-    }
-}
-
-/// An In/Out Blocker cell: a ring when not set, a red ✖ for blocked, a green ✔ for allowed.
-fn fw_cell(ui: &mut egui::Ui, fw: Option<(FwAction, bool)>, dir: Dir, key: &str, actions: &mut Vec<Action>) {
-    let state = fw.filter(|f| f.1).map(|f| f.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(60.0, 24.0), Sense::click());
-    let c = rect.center();
-    let p = ui.painter();
-    p.rect_filled(rect, 12.0, theme::CELL);
-    let (fill, glyph) = match state {
-        Some(FwAction::Deny) => (Some(theme::DENY), "✖"),
-        Some(FwAction::Allow) => (Some(theme::IN), "✔"),
-        None => (None, ""),
     };
-    match fill {
-        Some(f) => {
-            p.circle_filled(c, 9.0, f);
-            p.text(c, Align2::CENTER_CENTER, glyph, FontId::proportional(11.0), Color32::WHITE);
-        }
-        None => {
-            p.circle_stroke(c, 8.0, Stroke::new(1.5_f32, theme::DIM));
+    let resp = slot(ui, r.priority.is_some(), 20.0, &mut |ui| {
+        let tone = if r.priority == Some(Priority::Critical) { Tone::Danger } else { Tone::Warning };
+        kit::icon_chip(ui, icon::ARROWS_DOWN_UP, tone, None, r.priority.is_none())
+    });
+    if let Some(resp) = resp {
+        if resp.on_hover_text(priority_tip).clicked() {
+            actions.push(Action::SetPriority(key.clone(), next_priority(r.priority)));
         }
     }
-    let next = match state {
+    // Limits
+    for (lim, dir, down) in [(r.limit_in, Dir::In, true), (r.limit_out, Dir::Out, false)] {
+        let on = lim.is_some_and(|l| l.1);
+        let resp = slot(ui, on, 30.0, &mut |ui| kit::icon_chip(ui, icon::GAUGE, Tone::Accent, Some(down), !on));
+        if let Some(resp) = resp {
+            let tip = match lim {
+                Some((v, en)) => format!(
+                    "{} limit {} {}",
+                    if down { "Download" } else { "Upload" },
+                    units::format_rate(v as f64, bits),
+                    if en { "(on)" } else { "(off)" }
+                ),
+                None => format!("Set a {} limit", if down { "download" } else { "upload" }),
+            };
+            if resp.on_hover_text(tip).clicked() {
+                actions.push(Action::EditLimit(key.clone(), dir));
+            }
+        }
+    }
+    // Blocker
+    for (fw, dir, down) in [(r.fw_in, Dir::In, true), (r.fw_out, Dir::Out, false)] {
+        let state = fw.filter(|f| f.1).map(|f| f.0);
+        let resp = slot(ui, state.is_some(), 30.0, &mut |ui| match state {
+            Some(FwAction::Deny) => kit::icon_chip(ui, icon::PROHIBIT, Tone::Danger, Some(down), false),
+            Some(FwAction::Allow) => kit::icon_chip(ui, icon::CHECK, Tone::Success, Some(down), false),
+            None => kit::icon_chip(ui, icon::PROHIBIT, Tone::Danger, Some(down), true),
+        });
+        if let Some(resp) = resp {
+            if resp.on_hover_text(fw_tip(state, dir)).clicked() {
+                actions.push(Action::SetFw(key.clone(), dir, next_fw(state)));
+            }
+        }
+    }
+}
+
+/// Click order of the blocker cells: not set → deny → allow → not set.
+fn next_fw(state: Option<FwAction>) -> Option<FwAction> {
+    match state {
         None => Some(FwAction::Deny),
         Some(FwAction::Deny) => Some(FwAction::Allow),
         Some(FwAction::Allow) => None,
-    };
-    let tip = format!(
+    }
+}
+
+fn fw_tip(state: Option<FwAction>, dir: Dir) -> String {
+    format!(
         "{}: {} — click to change",
         dir.connection_label(),
         match state {
@@ -861,8 +594,101 @@ fn fw_cell(ui: &mut egui::Ui, fw: Option<(FwAction, bool)>, dir: Dir, key: &str,
             Some(FwAction::Allow) => "allowed",
             None => "not set",
         }
-    );
-    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
-        actions.push(Action::SetFw(key.to_string(), dir, next));
+    )
+}
+
+/// DL/UL Limit: unset = dash (ghost "Set" on row hover); set = enable checkbox + value (click edits).
+fn limit_cell(
+    ui: &mut egui::Ui,
+    lim: Option<(u32, bool)>,
+    dir: Dir,
+    key: &str,
+    bits: bool,
+    hovered: bool,
+    actions: &mut Vec<Action>,
+) {
+    match lim {
+        None if hovered => {
+            if ui
+                .add(kit::Button::new("Set", Kind::Ghost).size(Size::Sm))
+                .on_hover_text("Set a limit")
+                .clicked()
+            {
+                actions.push(Action::EditLimit(key.to_string(), dir));
+            }
+        }
+        None => {
+            kit::mono_cell(ui, "", false);
+        }
+        Some((v, on)) => {
+            let mut en = on;
+            if kit::checkbox(ui, &mut en, "")
+                .on_hover_text(if on { "Limit on: click to turn off" } else { "Limit off: click to turn on" })
+                .changed()
+            {
+                actions.push(Action::ToggleLimit(key.to_string(), dir, en));
+            }
+            let color = if on { theme::TEXT } else { theme::TEXT_3 };
+            let resp = ui
+                .add(
+                    egui::Label::new(rt::num(units::format_rate(v as f64, bits)).color(color))
+                        .selectable(false)
+                        .sense(Sense::click()),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Click to edit the limit");
+            if resp.clicked() {
+                actions.push(Action::EditLimit(key.to_string(), dir));
+            }
+        }
+    }
+}
+
+/// Priority column: chip with the level; unset = dash (ghost "Set" chip on row hover). Click cycles.
+fn priority_cell(
+    ui: &mut egui::Ui,
+    priority: Option<Priority>,
+    tip: &str,
+    key: &str,
+    hovered: bool,
+    actions: &mut Vec<Action>,
+) {
+    let resp = match priority {
+        Some(p) => {
+            let tone = match p {
+                Priority::Critical => Tone::Danger,
+                Priority::High => Tone::Warning,
+                _ => Tone::Neutral,
+            };
+            Some(kit::chip_button(ui, Some(icon::ARROWS_DOWN_UP), p.label(), tone))
+        }
+        None if hovered => Some(kit::chip_button(ui, Some(icon::PLUS), "Set", Tone::Neutral)),
+        None => {
+            kit::mono_cell(ui, "", false);
+            None
+        }
+    };
+    if let Some(resp) = resp {
+        if resp.on_hover_text(tip).clicked() {
+            actions.push(Action::SetPriority(key.to_string(), next_priority(priority)));
+        }
+    }
+}
+
+/// An In/Out Blocker cell: a Danger "Deny" or Success "Allow" chip, a dash when not set. Click cycles.
+fn fw_cell(ui: &mut egui::Ui, fw: Option<(FwAction, bool)>, dir: Dir, key: &str, actions: &mut Vec<Action>) {
+    let state = fw.filter(|f| f.1).map(|f| f.0);
+    let resp = match state {
+        Some(FwAction::Deny) => kit::chip_button(ui, None, "Deny", Tone::Danger),
+        Some(FwAction::Allow) => kit::chip_button(ui, None, "Allow", Tone::Success),
+        None => ui.add(
+            egui::Label::new(rt::num("—").color(theme::TEXT_3))
+                .selectable(false)
+                .sense(Sense::click()),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand),
+    };
+    if resp.on_hover_text(fw_tip(state, dir)).clicked() {
+        actions.push(Action::SetFw(key.to_string(), dir, next_fw(state)));
     }
 }

@@ -1,8 +1,10 @@
-//! "Application List" (every app seen, with its totals) and "Blocker" (deny an app's
+//! "Applications" (every app seen, with its totals) and "Blocker" (deny an app's
 //! connections in or out) tabs.
 
-use super::{theme, Action, NetWardenApp};
-use eframe::egui::{self, vec2, Align, Color32, Layout, RichText, Sense};
+use super::kit::{self, Kind, Tone};
+use super::theme::{self, icon};
+use super::{Action, NetWardenApp};
+use eframe::egui::{self, Align, Layout, Sense};
 use egui_extras::{Column, TableBuilder};
 use netcore::{units, AppKey, Dir, FwAction, RuleKind};
 
@@ -37,6 +39,7 @@ fn items(app: &NetWardenApp) -> Vec<Item> {
     v
 }
 
+/// Online dot slot, app icon / avatar, name.
 fn name_cell(
     app: &mut NetWardenApp,
     ui: &mut egui::Ui,
@@ -44,21 +47,23 @@ fn name_cell(
     it: &Item,
     budget: &mut usize,
 ) {
-    let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), Sense::hover());
     if it.online {
-        ui.painter().circle_filled(r.center(), 3.5, theme::ONLINE);
+        ui.painter().circle_filled(r.center(), 3.0, theme::SUCCESS);
     }
-    match app.icon(ctx, &it.key, budget) {
-        Some(t) => {
-            ui.add(egui::Image::new((t.id(), vec2(20.0, 20.0))));
-        }
-        None => {
-            let (rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-            ui.painter()
-                .rect_filled(rect.shrink(1.0), 3.0, theme::app_color(&it.name));
-        }
-    }
-    ui.add(egui::Label::new(&it.name).truncate());
+    let tex = app.icon(ctx, &it.key, budget);
+    kit::app_avatar(ui, tex.as_ref(), &it.name, 18.0);
+    ui.add(egui::Label::new(egui::RichText::new(&it.name).color(theme::TEXT)).truncate());
+}
+
+fn no_results(ui: &mut egui::Ui) {
+    kit::empty_state(
+        ui,
+        icon::MAGNIFYING_GLASS,
+        "No results",
+        "No application matches your search.",
+        None,
+    );
 }
 
 pub fn applications(
@@ -68,51 +73,74 @@ pub fn applications(
     ctx: &egui::Context,
 ) {
     let list = items(app);
+    if list.is_empty() {
+        no_results(ui);
+        return;
+    }
     let mut budget = super::ICONS_PER_FRAME;
-    ui.label(RichText::new(format!("{} applications", list.len())).color(theme::DIM));
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.label(kit::rt::small(format!("{} applications", list.len())).color(theme::TEXT_3));
+    });
+    ui.add_space(4.0);
+    kit::table_style(ui);
+    let xr = ui.clip_rect().x_range();
     TableBuilder::new(ui)
-        .striped(true)
+        .striped(false)
         .sense(Sense::click())
         .cell_layout(Layout::left_to_right(Align::Center))
         .resizable(true)
-        .column(Column::initial(390.0).at_least(140.0).clip(true))
-        .column(Column::initial(280.0).at_least(130.0).clip(true))
+        .column(Column::initial(340.0).at_least(140.0).clip(true))
+        .column(Column::initial(240.0).at_least(130.0).clip(true))
         .column(Column::initial(120.0).clip(true))
         .column(Column::remainder().at_least(100.0).clip(true))
         .min_scrolled_height(0.0)
-        .header(30.0, |mut h| {
+        .header(theme::HEADER_H, |mut h| {
             for t in ["Description", "File Name", "Tags", "Path"] {
-                h.col(|ui| {
-                    ui.label(RichText::new(t).color(theme::DIM));
-                });
+                h.col(|ui| kit::table_header_label(ui, t, None, Align::Min));
             }
         })
         .body(|mut body| {
             for it in &list {
-                body.row(28.0, |mut row| {
-                    row.set_selected(app.selected.as_deref() == Some(it.key.as_str()));
-                    row.col(|ui| name_cell(app, ui, ctx, it, &mut budget));
+                let sel = app.selected.as_deref() == Some(it.key.as_str());
+                body.row(theme::ROW_H, |mut row| {
                     row.col(|ui| {
-                        let file = it
-                            .path
-                            .rsplit(['\\', '/'])
-                            .next()
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or(&it.name);
-                        ui.add(egui::Label::new(file).truncate())
-                            .on_hover_text(&it.path);
+                        kit::table_row_bg(ui, xr, sel, true);
+                        kit::table_cell(ui, |ui| name_cell(app, ui, ctx, it, &mut budget));
                     });
-                    row.col(|_| {});
                     row.col(|ui| {
-                        ui.add(
-                            egui::Label::new(RichText::new(&it.path).size(13.0).color(theme::DIM))
-                                .truncate(),
-                        )
-                        .on_hover_text(format!(
-                            "Received {} · Sent {}",
-                            units::format_bytes(it.total_in as f64, app.bits),
-                            units::format_bytes(it.total_out as f64, app.bits)
-                        ));
+                        kit::table_row_bg(ui, xr, sel, false);
+                        kit::table_cell(ui, |ui| {
+                            let file = it
+                                .path
+                                .rsplit(['\\', '/'])
+                                .next()
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or(&it.name);
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(file).color(theme::TEXT_2))
+                                    .truncate(),
+                            )
+                            .on_hover_text(&it.path);
+                        });
+                    });
+                    row.col(|ui| {
+                        kit::table_row_bg(ui, xr, sel, false);
+                    });
+                    row.col(|ui| {
+                        kit::table_row_bg(ui, xr, sel, false);
+                        kit::table_cell(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(kit::rt::small(&it.path).color(theme::TEXT_3))
+                                    .truncate(),
+                            )
+                            .on_hover_text(format!(
+                                "Received {} · Sent {}",
+                                units::format_bytes(it.total_in as f64, app.bits),
+                                units::format_bytes(it.total_out as f64, app.bits)
+                            ));
+                        });
                     });
                     if row.response().clicked() {
                         actions.push(Action::Select(Some(it.key.clone())));
@@ -130,26 +158,43 @@ pub fn blocker(
 ) {
     let list = items(app);
     let mut budget = super::ICONS_PER_FRAME;
+    ui.add_space(12.0);
     ui.horizontal(|ui| {
+        ui.add_space(8.0);
         let on = app.engine.rules.blocker_on;
         let ready = app.engine.status().firewall.is_ok();
-        let status = match (on, ready) {
-            (true, true) => "Blocker is on: block rules are enforced.",
-            (true, false) => "Blocker is on, but enforcement is unavailable. See Status.",
-            (false, _) => "Blocker is off: block rules are kept but not enforced.",
+        let (tone, status) = match (on, ready) {
+            (true, true) => (Tone::Success, "Blocker is on: block rules are enforced."),
+            (true, false) => (
+                Tone::Warning,
+                "Blocker is on, but enforcement is unavailable. See Status.",
+            ),
+            (false, _) => (
+                Tone::Neutral,
+                "Blocker is off: block rules are kept but not enforced.",
+            ),
         };
-        ui.label(RichText::new(status).color(if on && ready { theme::IN } else { theme::WARN }));
-        if ui.button(if on { "Turn off" } else { "Turn on" }).clicked() {
+        kit::chip(ui, if on { "On" } else { "Off" }, tone);
+        ui.label(kit::rt::body_2(status));
+        let kind = if on { Kind::Secondary } else { Kind::Primary };
+        if kit::button(ui, if on { "Turn off" } else { "Turn on" }, kind).clicked() {
             actions.push(Action::SetBlocker(!on));
         }
     });
-    ui.weak(
-        "This version blocks by application; zone blocking and prompt requests are unavailable.",
-    );
-    ui.separator();
-    ui.strong("List of block rules");
-    ui.weak("Higher rule weights take precedence.");
-    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.label(
+            kit::rt::small(
+                "This version blocks by application; zone blocking and prompt requests are unavailable. Higher rule weights take precedence.",
+            )
+            .color(theme::TEXT_3),
+        );
+    });
+    ui.add_space(12.0);
+    if list.is_empty() {
+        no_results(ui);
+        return;
+    }
     let state = |key: &str, dir: Dir| {
         let rule = app.engine.rules.fw_rule(key, dir);
         let checked = rule.is_some_and(|r| {
@@ -168,51 +213,59 @@ pub fn blocker(
         .iter()
         .map(|it| (state(&it.key, Dir::In), state(&it.key, Dir::Out)))
         .collect();
+    kit::table_style(ui);
+    let xr = ui.clip_rect().x_range();
     TableBuilder::new(ui)
-        .striped(true)
+        .striped(false)
         .cell_layout(Layout::left_to_right(Align::Center))
         .column(Column::remainder().at_least(200.0).clip(true))
-        .column(Column::exact(200.0))
-        .column(Column::exact(200.0))
+        .column(Column::exact(240.0))
+        .column(Column::exact(240.0))
         .min_scrolled_height(0.0)
-        .header(30.0, |mut h| {
+        .header(theme::HEADER_H, |mut h| {
             for t in ["Application", "Block incoming connections", "Block internet access"] {
-                h.col(|ui| {
-                    ui.label(RichText::new(t).color(theme::DIM));
-                });
+                h.col(|ui| kit::table_header_label(ui, t, None, Align::Min));
             }
         })
         .body(|mut body| {
             for (it, (din, dout)) in list.iter().zip(states) {
-                body.row(28.0, |mut row| {
-                    row.col(|ui| name_cell(app, ui, ctx, it, &mut budget));
+                body.row(theme::ROW_H, |mut row| {
+                    row.col(|ui| {
+                        kit::table_row_bg(ui, xr, false, true);
+                        kit::table_cell(ui, |ui| name_cell(app, ui, ctx, it, &mut budget));
+                    });
                     for (d, (on, effective, exact)) in [(Dir::In, din), (Dir::Out, dout)] {
                         row.col(|ui| {
-                            let color = if effective {
-                                theme::DENY
-                            } else {
-                                Color32::from_gray(200)
-                            };
-                            let resp = theme::mark(ui, theme::Mark::Check(on), color, 20.0);
-                            if on && !exact {
-                                resp.on_hover_text("Edit this shared rule in Rule List");
-                                ui.label(if effective { "Both" } else { "Overridden" });
-                            } else {
-                                let label = match (on, effective) {
-                                    (true, true) => "Blocked",
-                                    (true, false) => "Overridden",
-                                    (false, true) => "Other rule",
-                                    (false, false) => "",
-                                };
-                                ui.label(RichText::new(label).color(color));
-                                if resp.clicked() {
+                            kit::table_row_bg(ui, xr, false, false);
+                            kit::table_cell(ui, |ui| {
+                                let shared = on && !exact;
+                                let mut value = on;
+                                let resp = ui
+                                    .add_enabled_ui(!shared, |ui| kit::checkbox(ui, &mut value, ""))
+                                    .inner;
+                                if shared {
+                                    resp.on_disabled_hover_text("Edit this shared rule in Rules");
+                                } else if resp.changed() {
                                     actions.push(Action::SetFw(
                                         it.key.clone(),
                                         d,
                                         if on { None } else { Some(FwAction::Deny) },
                                     ));
                                 }
-                            }
+                                let (label, tone) = match (on, effective) {
+                                    _ if shared => (
+                                        if effective { "Both" } else { "Overridden" },
+                                        if effective { Tone::Danger } else { Tone::Warning },
+                                    ),
+                                    (true, true) => ("Blocked", Tone::Danger),
+                                    (true, false) => ("Overridden", Tone::Warning),
+                                    (false, true) => ("Other rule", Tone::Neutral),
+                                    (false, false) => ("", Tone::Neutral),
+                                };
+                                if !label.is_empty() {
+                                    kit::chip(ui, label, tone);
+                                }
+                            });
                         });
                     }
                 });

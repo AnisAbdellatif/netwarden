@@ -783,7 +783,7 @@ impl<T: PartialEq + Clone, F: Fn(&T) -> String> Widget for Select<'_, T, F> {
             .show(|ui| {
                 ui.set_min_width(w - 8.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                // inspector agent: scroll long option lists (hundreds of apps) like ComboBox did.
+                // long option lists (the app chooser) scroll instead of running off screen.
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                     for o in self.options {
                         let sw = self.swatch.as_ref().and_then(|f| f(o));
@@ -1635,4 +1635,165 @@ pub fn rate_cell(
 /// Option row as shown in a `select` popup (static preview in the gallery): optional swatch, label, check when `checked`.
 pub fn option_item(ui: &mut Ui, swatch: Option<Color32>, text: &str, checked: bool) -> Response {
     list_item(ui, None, swatch, text, None, checked)
+}
+
+// --- tables additions ---
+
+/// Call once on the ui that holds a `TableBuilder`: rows touch, egui_extras' own row fills are
+/// switched off (we paint ours with `table_cell_bg`), and no vertical grid lines.
+pub fn table_style(ui: &mut Ui) {
+    let sp = ui.spacing_mut();
+    sp.item_spacing = Vec2::ZERO;
+    let v = ui.visuals_mut();
+    v.table.hovered_row_fill = Some(Color32::TRANSPARENT);
+    v.table.selected_row_fill = Some(Color32::TRANSPARENT);
+    v.table.header_fill = BG_APP;
+    v.table.stripe_fill = Some(Color32::TRANSPARENT);
+    v.table.resize_stroke = Some(Stroke::NONE);
+    v.table.outer_stroke = Stroke::NONE;
+}
+
+/// Cell content with 8 px horizontal padding, left-to-right, vertically centred.
+/// Use inside `row.col`; numeric cells (`num_cell`) right-align themselves within it.
+pub fn table_cell<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let r = ui.max_rect();
+    let inner = Rect::from_min_max(
+        Pos2::new(r.left() + 8.0, r.top()),
+        Pos2::new((r.right() - 8.0).max(r.left() + 8.0), r.bottom()),
+    );
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(inner)
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            add(ui)
+        },
+    )
+    .inner
+}
+
+/// Is the pointer over the row this cell belongs to? `x` is the table's x range (the cell only knows its column).
+pub fn table_row_hovered(ui: &Ui, x: egui::Rangef) -> bool {
+    let y = ui.max_rect().y_range();
+    let y = egui::Rangef::new(y.min.max(ui.clip_rect().top()), y.max.min(ui.clip_rect().bottom()));
+    ui.is_enabled()
+        && y.min < y.max
+        && ui.ctx().rect_contains_pointer(ui.layer_id(), Rect::from_x_y_ranges(x, y))
+}
+
+/// Background of one cell of a row: HOVER or selected fill; the selected 2 px bar only on the `first` cell.
+/// Paint before the cell's content.
+pub fn table_cell_bg(ui: &Ui, hovered: bool, selected: bool, first: bool) {
+    let r = ui.max_rect();
+    if selected {
+        ui.painter().rect_filled(r, 0.0, tint(ACCENT, 0.14));
+        if first {
+            ui.painter().rect_filled(
+                Rect::from_min_size(r.min, Vec2::new(2.0, r.height())),
+                0.0,
+                ACCENT,
+            );
+        }
+    } else if hovered {
+        ui.painter().rect_filled(r, 0.0, HOVER);
+    }
+}
+
+/// Header cell content: `caption` text, ACCENT sort caret, 1 px bottom border, no interaction
+/// (the caller reads click/drag from the `h.col` response). Use inside `h.col`.
+pub fn table_header_label(ui: &mut Ui, text: &str, sort: Option<bool>, align: Align) {
+    let cell = ui.max_rect();
+    let hovered = ui.rect_contains_pointer(cell);
+    ui.painter().rect_filled(
+        Rect::from_min_size(Pos2::new(cell.left(), cell.bottom() - 1.0), Vec2::new(cell.width(), 1.0)),
+        0.0,
+        BORDER_SUBTLE,
+    );
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        text.to_uppercase(),
+        ts_caption().resolve(ui.style()),
+        Color32::PLACEHOLDER,
+    );
+    job.sections[0].format.extra_letter_spacing = 0.6;
+    let g = ui.painter().layout_job(job);
+    let ag = sort.map(|asc| {
+        galley(ui, if asc { icon::CARET_UP } else { icon::CARET_DOWN }, icon_font(12.0))
+    });
+    let aw = ag.as_ref().map_or(0.0, |a| a.size().x + 2.0);
+    let fg = if sort.is_some() || hovered { TEXT_2 } else { TEXT_3 };
+    let cy = cell.center().y;
+    let tw = g.size().x + aw;
+    let mut x = if align == Align::Max { cell.right() - 8.0 - tw } else { cell.left() + 8.0 };
+    put(ui, &g, x, cy, fg);
+    x += g.size().x + 2.0;
+    if let Some(a) = &ag {
+        put(ui, a, x, cy, ACCENT);
+    }
+}
+
+/// Compact rule-status chip: 18 high, `tone` at 14% with the icon in full colour; `dir` adds a small
+/// down (`Some(true)`) / up arrow. `dim` draws it as a faint, unset placeholder (outline, TEXT_3).
+pub fn icon_chip(ui: &mut Ui, icon: Icon, tone: Tone, dir: Option<bool>, dim: bool) -> Response {
+    let w = if dir.is_some() { 30.0 } else { 20.0 };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 18.0), Sense::click());
+    let resp = clickable(resp);
+    if ui.is_rect_visible(rect) {
+        let s = state(ui, &resp);
+        let (fg, fill) = if dim {
+            (TEXT_3, HOVER.gamma_multiply(0.4 + 0.6 * s.t))
+        } else {
+            (tone.color(), tone.fill(0.06 * s.t))
+        };
+        ui.painter().rect_filled(rect, cr(R_SM), fill);
+        if dim {
+            ui.painter().rect_stroke(rect, cr(R_SM), Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
+        }
+        let cy = rect.center().y;
+        let g = galley(ui, icon, icon_font(12.0));
+        match dir {
+            Some(down) => {
+                put(ui, &g, rect.left() + 6.0, cy, fg);
+                let a = galley(ui, if down { icon::ARROW_DOWN } else { icon::ARROW_UP }, icon_font(10.0));
+                put(ui, &a, rect.right() - 6.0 - a.size().x, cy, fg);
+            }
+            None => put(ui, &g, rect.center().x - g.size().x / 2.0, cy, fg),
+        }
+        if s.focus {
+            focus_ring(ui, rect, R_SM);
+        }
+    }
+    resp
+}
+
+/// App icon (texture) or letter avatar at `size` with R_SM clip; avatar: desaturated `app_color` at 20% + letter in full colour.
+pub fn app_avatar(ui: &mut Ui, tex: Option<&egui::TextureHandle>, name: &str, size: f32) {
+    let sz = Vec2::splat(size);
+    match tex {
+        Some(t) => {
+            ui.add(egui::Image::new((t.id(), sz)).corner_radius(cr(R_SM)));
+        }
+        None => {
+            let (rect, _) = ui.allocate_exact_size(sz, Sense::hover());
+            let c = app_color(name);
+            let hsva = egui::ecolor::Hsva::from(c);
+            let c: Color32 = egui::ecolor::Hsva::new(hsva.h, hsva.s * 0.75, hsva.v, 1.0).into();
+            ui.painter().rect_filled(rect, cr(R_SM), tint(c, 0.20));
+            let letter = name.chars().next().map_or('?', |c| c.to_ascii_uppercase());
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                letter,
+                FontId::proportional(size * 0.55),
+                c,
+            );
+        }
+    }
+}
+
+/// Paints this cell's share of the row background (`table_row_hovered` + `table_cell_bg`); returns hovered.
+pub fn table_row_bg(ui: &Ui, x: egui::Rangef, selected: bool, first: bool) -> bool {
+    let h = table_row_hovered(ui, x);
+    table_cell_bg(ui, h, selected, first);
+    h
 }

@@ -1170,11 +1170,12 @@ impl NetWardenApp {
             self.handle_screenshot(ctx);
             return;
         }
-        if self.screenshot.is_some()
+        // Wait for rates so the busiest (top) row is the one selected.
+        if self.screenshot.as_ref().is_some_and(|s| s.frames >= SCREENSHOT_FRAMES / 2)
             && self.selected.is_none()
             && std::env::var_os("NETWARDEN_SHOT_SELECT").is_some()
         {
-            self.selected = self.engine.apps.keys().next().cloned();
+            self.selected = self.engine.apps.values().max_by(|a, b| (a.rate_in + a.rate_out).total_cmp(&(b.rate_in + b.rate_out))).map(|a| a.key.clone());
         }
         if self.screenshot.is_none() {
             let engine = &self.engine;
