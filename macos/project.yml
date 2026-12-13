@@ -53,8 +53,6 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         NSHighResolutionCapable: true
-        # App Nap would delay the heartbeat pings and the proxy would stop itself.
-        NSAppSleepDisabled: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.anisabdellatif.netwarden

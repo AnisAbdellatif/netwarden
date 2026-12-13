@@ -1,5 +1,5 @@
-// Per-app rules from the NetWarden app, shared by the proxy (speed limits) and the filter
-// (blocking), which run in this one extension process.
+// Per-app rules from the NetWarden app, read by the filter (blocking and speed limits); the
+// proxy provider only receives them, both in this one extension process.
 import Darwin
 import Foundation
 
@@ -13,8 +13,8 @@ final class Rules {
     static let shared = Rules()
     private let lock = NSLock()
     private var rules: [String: AppRule] = [:]
-    /// Held weakly: a pair lives while some flow relays with it, then its entry is pruned.
-    private struct Pair { weak var down: TokenBucket?; weak var up: TokenBucket? }
+    /// Strong: nothing else holds a bucket between a flow's paced slices. One pair per app ever limited: small and bounded.
+    private struct Pair { let down: TokenBucket; let up: TokenBucket }
     private var buckets: [String: Pair] = [:]
 
     /// Lines of "deny_in\tdeny_out\tlimit_in\tlimit_out\tkey" (key = lowercased executable
@@ -29,10 +29,10 @@ final class Rules {
         }
         lock.lock(); defer { lock.unlock() }
         rules = new
-        // Flows already being relayed keep their bucket; a removed limit makes it unlimited.
+        // Waiting flows keep their bucket; a removed limit makes it unlimited.
         for (key, b) in buckets {
-            b.down?.setRate(new[key]?.limitIn ?? 0)
-            b.up?.setRate(new[key]?.limitOut ?? 0)
+            b.down.setRate(new[key]?.limitIn ?? 0)
+            b.up.setRate(new[key]?.limitOut ?? 0)
         }
     }
 
@@ -47,11 +47,10 @@ final class Rules {
     /// The app's shared download and upload buckets: all its flows draw from the same limit.
     func buckets(for key: String) -> (down: TokenBucket, up: TokenBucket) {
         lock.lock(); defer { lock.unlock() }
-        if let p = buckets[key], let down = p.down, let up = p.up { return (down, up) }
+        if let p = buckets[key] { return (p.down, p.up) }
         let b = (down: TokenBucket(), up: TokenBucket())
         b.down.setRate(rules[key]?.limitIn ?? 0)
         b.up.setRate(rules[key]?.limitOut ?? 0)
-        buckets = buckets.filter { $0.value.down != nil }
         buckets[key] = Pair(down: b.down, up: b.up)
         return b
     }
@@ -90,9 +89,12 @@ final class TokenBucket {
 
     /// Takes `n` bytes and runs `work` on `queue` once they are paid for. Waits in short steps
     /// that follow rate changes, so a raised or removed limit releases waiting flows at once.
-    func pace(_ n: Int, on queue: DispatchQueue, _ work: @escaping () -> Void) {
+    /// False (and `work` never runs) when the bytes need no wait.
+    func pace(_ n: Int, on queue: DispatchQueue, _ work: @escaping () -> Void) -> Bool {
         let secs = take(n)
+        guard secs > 0 else { return false }
         wait(secs, at: currentRate, on: queue, work)
+        return true
     }
 
     private var currentRate: Double {
