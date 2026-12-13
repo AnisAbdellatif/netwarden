@@ -10,14 +10,14 @@ const CELL_H: f32 = 28.0;
 
 pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     if app.with_chart {
-        egui::TopBottomPanel::bottom("chart")
-            .exact_height(192.0)
+        egui::Panel::bottom("chart")
+            .exact_size(192.0)
             .frame(egui::Frame::new().fill(theme::PANEL))
-            .show_inside(ui, |ui| traffic_chart(app, ui));
+            .show(ui, |ui| traffic_chart(app, ui));
     }
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(theme::PANEL))
-        .show_inside(ui, |ui| {
+        .show(ui, |ui| {
             title_bar(ui, "Info View");
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -71,7 +71,7 @@ fn section(ui: &mut egui::Ui, title: &str, open: bool) -> bool {
             ui.label(RichText::new(title).size(15.0));
         })
         .response;
-    ui.interact(resp.rect, ui.id().with(title), Sense::click())
+    ui.interact(resp.rect, ui.scope_id().with(title), Sense::click())
         .clicked()
 }
 

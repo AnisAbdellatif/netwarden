@@ -179,7 +179,7 @@ fn fixed_field(ui: &mut egui::Ui, width: f32, value: &str) {
         egui::TextEdit::singleline(&mut text)
             .desired_width(width)
             .min_size(vec2(width, FIELD_H))
-            .vertical_align(egui::Align::Center),
+            .align(egui::Align2::LEFT_CENTER),
     )
     .on_disabled_hover_text(NA);
 }
@@ -506,7 +506,7 @@ fn caption_bar(ui: &mut egui::Ui, rect: Rect) -> bool {
         pos2(rect.right() - 46.0, rect.top()),
         vec2(46.0, rect.height()),
     );
-    let resp = ui.interact(close, ui.id().with("options-close"), Sense::click());
+    let resp = ui.interact(close, ui.scope_id().with("options-close"), Sense::click());
     let fg = if resp.hovered() {
         ui.painter()
             .rect_filled(close, 0.0, Color32::from_rgb(0xc4, 0x2b, 0x1c));
@@ -550,7 +550,7 @@ fn nav(ui: &mut egui::Ui, rect: Rect, draft: &mut SettingsDialog) {
             let index = offset + i;
             let row = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), ROW_H));
             if ui
-                .interact(row, ui.id().with(("options-nav", index)), Sense::click())
+                .interact(row, ui.scope_id().with(("options-nav", index)), Sense::click())
                 .clicked()
             {
                 draft.page = index;
@@ -576,12 +576,12 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
         return;
     };
     let (mut apply, mut close, mut cancel) = (false, false, false);
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let size = vec2(
         (screen.width() - 24.0).clamp(320.0, 672.0),
         (screen.height() - 24.0).clamp(300.0, 742.0),
     );
-    let modal = egui::Modal::new(egui::Id::new("settings-dialog"))
+    let modal = egui::Modal::new(egui::Id::unique("settings-dialog"))
         .frame(
             egui::Frame::new()
                 .fill(theme::BG)

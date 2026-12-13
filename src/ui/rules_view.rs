@@ -55,7 +55,7 @@ impl Default for NewRuleForm {
 }
 
 pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
-    egui::TopBottomPanel::bottom("rule-list-actions").show_inside(ui, |ui| {
+    egui::Panel::bottom("rule-list-actions").show(ui, |ui| {
         ui.horizontal(|ui| {
             if ui.button("Add rule").clicked() {
                 app.new_rule.editor = true;
@@ -77,7 +77,7 @@ pub fn show(app: &mut NetWardenApp, ui: &mut egui::Ui, actions: &mut Vec<Action>
                     start_edit(app, r);
                 }
             }
-            let key_delete = !ui.ctx().wants_keyboard_input()
+            let key_delete = !ui.ctx().egui_wants_keyboard_input()
                 && ui.input(|i| i.key_pressed(egui::Key::Delete) || (i.modifiers.command && i.key_pressed(egui::Key::Backspace)));
             if ui
                 .add_enabled(selected.is_some(), egui::Button::new("Delete rule"))

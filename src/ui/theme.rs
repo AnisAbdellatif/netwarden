@@ -74,8 +74,10 @@ pub fn apply(ctx: &egui::Context) {
         w.corner_radius = CornerRadius::same(2);
     }
     v.window_corner_radius = CornerRadius::same(4);
+    // egui_extras 0.38 tables add a (4, 2) cell margin by default; the layout assumes none.
+    v.table.cell_margin = egui::Margin::ZERO;
     ctx.set_visuals(v);
-    ctx.style_mut(|s| {
+    ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
         s.spacing.button_padding = egui::vec2(8.0, 3.0);
         s.spacing.interact_size.y = 24.0;

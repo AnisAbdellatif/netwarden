@@ -302,7 +302,7 @@ fn table(
                             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
                             if let Some(pos) = ctx.pointer_interact_pos() {
                                 // The dragged header follows the pointer.
-                                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("column-drag")));
+                                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("column-drag")));
                                 let ghost = Rect::from_center_size(pos2(pos.x, rect.center().y), rect.size());
                                 painter.rect_filled(ghost, 4.0, theme::CELL);
                                 painter.rect_stroke(ghost, 4.0, Stroke::new(1.5_f32, theme::ACCENT), egui::StrokeKind::Inside);
@@ -321,7 +321,7 @@ fn table(
                     if let (Some(from), Some(pos)) = (dragging, ctx.pointer_interact_pos()) {
                 // Mark the column the drop would swap into.
                 if let Some((_, r)) = header_rects.iter().find(|(c, r)| *c != from && r.x_range().contains(pos.x)) {
-                    ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("column-drop")))
+                    ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("column-drop")))
                         .rect_stroke(r.shrink(1.0), 2.0, Stroke::new(2.0_f32, theme::ACCENT), egui::StrokeKind::Inside);
                 }
             }
@@ -676,7 +676,7 @@ fn status_pill(
     for i in 0..7 {
         let c = pos2(rect.left() + step * (i as f32 + 0.5), rect.center().y);
         let r = Rect::from_center_size(c, vec2(18.0, 18.0));
-        let id = ui.id().with(("slot", key, i));
+        let id = ui.scope_id().with(("slot", key, i));
         let resp = if is_app {
             ui.interact(r, id, Sense::click())
         } else {

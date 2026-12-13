@@ -53,7 +53,7 @@ impl Views {
 pub(super) fn filters(app: &mut NetWardenApp, ui: &mut egui::Ui) {
     use egui_extras::{Column, TableBuilder};
     let v = &mut app.views;
-    egui::TopBottomPanel::bottom("filter-list-actions").show_inside(ui, |ui| {
+    egui::Panel::bottom("filter-list-actions").show(ui, |ui| {
         ui.horizontal(|ui| {
             if ui.button("Add filter").clicked() {
                 v.filter_selected = None;

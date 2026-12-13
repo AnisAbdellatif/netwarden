@@ -176,10 +176,10 @@ pub fn draw(
         vec2(28.0, 28.0),
     );
     let r1 = ui
-        .interact(b1, ui.id().with("pause"), Sense::click())
+        .interact(b1, ui.scope_id().with("pause"), Sense::click())
         .on_hover_text(if paused { "Resume" } else { "Pause" });
     let r2 = ui
-        .interact(b2, ui.id().with("span"), Sense::click())
+        .interact(b2, ui.scope_id().with("span"), Sense::click())
         .on_hover_text(format!(
             "Showing {} — click for another span",
             time_label(span_secs)

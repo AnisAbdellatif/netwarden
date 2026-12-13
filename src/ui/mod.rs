@@ -180,6 +180,7 @@ struct Screenshot {
     path: PathBuf,
     frames: u32,
     requested: bool,
+    image: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<egui::ColorImage>>>>,
 }
 
 pub struct NetWardenApp {
@@ -279,6 +280,7 @@ impl NetWardenApp {
                 path,
                 frames: 0,
                 requested: false,
+                image: Default::default(),
             }),
             chart_buckets: match ui_settings.chart_buckets {
                 n @ (60 | 300 | 600) => n,
@@ -325,7 +327,7 @@ impl NetWardenApp {
         }
     }
 
-    fn update_banner(&mut self, ctx: &egui::Context) {
+    fn update_banner(&mut self, ui: &mut egui::Ui) {
         use update::State;
         let (text, button, dismiss) = match &self.updater.state {
             State::Idle => return,
@@ -339,13 +341,13 @@ impl NetWardenApp {
             State::Installing => ("Updating NetWarden…".to_string(), None, false),
             State::Failed(e) => (format!("Update: {e}"), None, true),
         };
-        egui::TopBottomPanel::top("update")
+        egui::Panel::top("update")
             .frame(
                 egui::Frame::new()
                     .fill(theme::PANEL)
                     .inner_margin(egui::Margin::symmetric(8, 4)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(text);
                     if button.is_some_and(|b| ui.button(b).clicked()) {
@@ -923,7 +925,7 @@ impl NetWardenApp {
                                 ui.add(
                                     egui::TextEdit::singleline(&mut self.filter)
                                         .hint_text("Search")
-                                        .frame(false)
+                                        .frame(egui::Frame::NONE)
                                         .desired_width(196.0),
                                 );
                                 ui.label(RichText::new("🔍").size(16.0));
@@ -936,10 +938,10 @@ impl NetWardenApp {
 
     fn left_pane(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, ctx: &egui::Context) {
         // Tab strip
-        egui::TopBottomPanel::top("tabs")
+        egui::Panel::top("tabs")
             .frame(egui::Frame::new().fill(theme::STRIP))
-            .exact_height(36.0)
-            .show_inside(ui, |ui| {
+            .exact_size(36.0)
+            .show(ui, |ui| {
                 egui::ScrollArea::horizontal()
                     .id_salt("main-tabs")
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -1003,13 +1005,13 @@ impl NetWardenApp {
                 );
             });
 
-        egui::TopBottomPanel::bottom("filtered-view")
+        egui::Panel::bottom("filtered-view")
             .frame(
                 egui::Frame::new()
                     .fill(theme::STRIP)
                     .inner_margin(egui::Margin::symmetric(10, 5)),
             )
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let st = self.engine.status().clone();
                     if !st.elevated {
@@ -1072,7 +1074,7 @@ impl NetWardenApp {
                     .fill(theme::PANEL)
                     .inner_margin(egui::Margin::symmetric(6, 6)),
             )
-            .show_inside(ui, |ui| match self.tab {
+            .show(ui, |ui| match self.tab {
                 Tab::Activity => activity::show(self, ui, actions, ctx),
                 Tab::Rules => rules_view::show(self, ui, actions),
                 Tab::Status => status_view::show(self, ui, actions),
@@ -1089,16 +1091,11 @@ impl NetWardenApp {
         let Some(shot) = &mut self.screenshot else {
             return;
         };
-        let image = ctx.input(|i| {
-            i.events.iter().find_map(|e| match e {
-                egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                _ => None,
-            })
-        });
+        let image = shot.image.lock().unwrap().take();
         if let Some(img) = image {
-            let [w, h] = img.size;
+            let [w, h] = img.resolution();
             let mut buf = Vec::with_capacity(w * h * 4);
-            for p in &img.pixels {
+            for p in img.pixels() {
                 buf.extend_from_slice(&p.to_srgba_unmultiplied());
             }
             if let Some(dir) = shot.path.parent() {
@@ -1119,14 +1116,16 @@ impl NetWardenApp {
         shot.frames += 1;
         if shot.frames >= SCREENSHOT_FRAMES && !shot.requested {
             shot.requested = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+            let slot = shot.image.clone();
+            ctx.request_screenshot(move |img| *slot.lock().unwrap() = Some(img));
         }
         ctx.request_repaint();
     }
 }
 
 impl NetWardenApp {
-    fn update(&mut self, ctx: &egui::Context) {
+    fn update(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         if self.stopped {
             self.uninstall_window(ctx);
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -1142,13 +1141,13 @@ impl NetWardenApp {
 
         // Other systems keep their native title bar; see the viewport in lib.rs.
         if cfg!(windows) {
-            egui::TopBottomPanel::top("titlebar")
-                .exact_height(TITLE_H)
+            egui::Panel::top("titlebar")
+                .exact_size(TITLE_H)
                 .frame(egui::Frame::new().fill(theme::TITLE_BG))
-                .show(ctx, |ui| title_bar(ui, ctx));
+                .show(ui, |ui| title_bar(ui, ctx));
         }
 
-        egui::TopBottomPanel::top("toolbar")
+        egui::Panel::top("toolbar")
             .frame(
                 egui::Frame::new()
                     .fill(theme::BG)
@@ -1159,23 +1158,23 @@ impl NetWardenApp {
                         bottom: 9,
                     }),
             )
-            .show(ctx, |ui| self.toolbar(ui, &mut actions, ctx));
+            .show(ui, |ui| self.toolbar(ui, &mut actions, ctx));
 
         if self.screenshot.is_none() {
             self.updater.tick();
         }
-        self.update_banner(ctx);
+        self.update_banner(ui);
         if self.updater.restart {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
 
         // The original gives the Info View about 38% of the window.
-        let info_w = (ctx.screen_rect().width() * 0.38).clamp(340.0, 560.0);
+        let info_w = (ctx.content_rect().width() * 0.38).clamp(340.0, 560.0);
         if matches!(self.tab, Tab::Activity | Tab::Status) {
-            egui::SidePanel::right("info")
+            egui::Panel::right("info")
                 .resizable(true)
-                .default_width(info_w)
-                .width_range(320.0..=(ctx.screen_rect().width() * 0.6).max(info_w))
+                .default_size(info_w)
+                .size_range(320.0..=(ctx.content_rect().width() * 0.6).max(info_w))
                 .frame(
                     egui::Frame::new()
                         .fill(theme::PANEL)
@@ -1186,12 +1185,12 @@ impl NetWardenApp {
                             bottom: 0,
                         }),
                 )
-                .show(ctx, |ui| info_view::show(self, ui, &mut actions));
+                .show(ui, |ui| info_view::show(self, ui, &mut actions));
         }
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::PANEL))
-            .show(ctx, |ui| self.left_pane(ui, &mut actions, ctx));
+            .show(ui, |ui| self.left_pane(ui, &mut actions, ctx));
 
         if let Some(n) = self.notice.clone() {
             let mut open = true;
@@ -1279,8 +1278,8 @@ impl Desktop {
 }
 
 impl eframe::App for Desktop {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        self.app.lock().unwrap().update(ctx);
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        self.app.lock().unwrap().update(ui);
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
@@ -1300,7 +1299,7 @@ fn resize_window_at_edge(ctx: &egui::Context) {
     {
         return;
     }
-    let r = ctx.screen_rect();
+    let r = ctx.content_rect();
     // Keep the grip usable even at a small UI zoom.
     let g = 6.0 / ctx.pixels_per_point();
     let (l, t, rgt, b) = (r.left(), r.top(), r.right(), r.bottom());
@@ -1382,7 +1381,7 @@ fn resize_window_at_edge(ctx: &egui::Context) {
         ),
     ];
     for (side, x0, y0, x1, y1, direction, cursor) in grips {
-        let grip = Area::new(Id::new(("window-resize", side)))
+        let grip = Area::new(Id::unique(("window-resize", side)))
             .order(Order::Foreground)
             .fixed_pos(pos2(x0, y0))
             .constrain(false)
@@ -1404,7 +1403,7 @@ fn resize_window_at_edge(ctx: &egui::Context) {
 fn title_bar(ui: &mut egui::Ui, ctx: &egui::Context) {
     use egui::{pos2, vec2, Align2, FontId, Rect, Sense, Stroke, ViewportCommand};
     let full = ui.max_rect();
-    let drag = ui.interact(full, ui.id().with("title-drag"), Sense::click_and_drag());
+    let drag = ui.interact(full, ui.scope_id().with("title-drag"), Sense::click_and_drag());
     if drag.double_clicked() {
         let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
@@ -1441,7 +1440,7 @@ fn title_bar(ui: &mut egui::Ui, ctx: &egui::Context) {
             pos2(full.right() - w * (i as f32 + 1.0), full.top()),
             vec2(w, full.height()),
         );
-        let resp = ui.interact(r, ui.id().with(name), Sense::click());
+        let resp = ui.interact(r, ui.scope_id().with(name), Sense::click());
         let p = ui.painter();
         if resp.hovered() {
             let c = if name == "close" {
