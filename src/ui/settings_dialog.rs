@@ -1,572 +1,258 @@
-//! Options dialog, laid out after the eleven reference screenshots (reference/settings_*.png):
-//! light title strip, tree navigation on the left, accent page title and section rules, and a
-//! footer with Save / Apply / Cancel. Settings NetWarden does not have are shown disabled.
+//! Settings dialog: `kit::Modal` 820 x min(640, window - 80) with a flat nav of four pages (General, Activity,
+//! Priorities, Data) and cards of setting rows. Save/Apply cover everything here; the protection switches
+//! live only in the sidebar.
 use super::{
-    settings::{ChartStream, UiSettings, ZOOMS},
-    theme, NetWardenApp,
+    kit::{self, Badge, Kind},
+    settings::{Col, ChartStream, UiSettings, ZOOMS},
+    theme::{self, icon, Icon},
+    NetWardenApp,
 };
-use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, UiBuilder,
-};
+use eframe::egui::{self, vec2, Align, Layout, RichText};
+use netcore::{CapacityMode, PrioritySettings};
 
-const SERVICE: &[&str] = &["General", "Blocker", "Stats"];
-const CLIENT: &[&str] = &[
-    "General",
-    "Languages",
-    "Theme",
-    "Activity",
-    "Tray Icon",
-    "Updates",
-    "Connection History",
-    "Traffic Chart",
+/// (label, icon) per page. Indices are used elsewhere (`PRIORITIES_PAGE`, `ACTIVITY_PAGE`, `NETWARDEN_SHOT_OPTIONS`).
+const NAV: [(&str, Icon); PAGES] = [
+    ("General", icon::SLIDERS_HORIZONTAL),
+    ("Activity", icon::PULSE),
+    ("Priorities", icon::ARROWS_DOWN_UP),
+    ("Data", icon::DATABASE),
 ];
-const TITLES: &[&str] = &[
-    "Service general Options",
-    "Service Blocker Options",
-    "Traffic stats Options",
-    "Client general options",
-    "Language settings",
-    "Theme Settings",
-    "Activity View",
-    "Tray Icon Options",
-    "Update options",
-    "Connection History options",
-    "Traffic Chart Options",
-];
-const NA: &str = "Not available in NetWarden";
+pub(super) const PAGES: usize = 4;
+pub(super) const ACTIVITY_PAGE: usize = 1;
+pub(super) const PRIORITIES_PAGE: usize = 2;
+const NAV_W: f32 = 200.0;
+const HEIGHT: f32 = 640.0;
+/// Choices for "Keep history", in days; `i32::MAX` is forever.
+const HISTORY: [i32; 5] = [7, 30, 93, 365, i32::MAX];
 
-// Sizes measured on the reference (672 × 742 window with a 38 px caption).
-const TITLE_H: f32 = 37.0;
-const NAV_W: f32 = 194.0;
-const ROW_H: f32 = 27.5;
-const FOOTER_H: f32 = 58.0;
-const FIELD_H: f32 = 30.0;
+/// What Save/Apply compare and write.
+#[derive(Clone, PartialEq)]
+struct Values {
+    ui: UiSettings,
+    speed: PrioritySettings,
+    history_days: i32,
+    /// Start at login, as the OS reports it.
+    autostart: bool,
+}
 
 pub(super) struct SettingsDialog {
     pub(super) page: usize,
-    ui: UiSettings,
-    blocker: bool,
-    limiter: bool,
-    priorities: bool,
+    v: Values,
     /// The values when the dialog opened (or was last applied); Save/Apply are enabled once they differ.
-    saved: (UiSettings, bool, bool, bool),
+    saved: Values,
     error: Option<String>,
+    /// "Reset all totals" waits for a second click.
+    confirm_reset: bool,
 }
 
 impl SettingsDialog {
     pub(super) fn new(app: &NetWardenApp) -> Self {
-        let (ui, blocker, limiter, priorities) = (
-            app.ui_settings(),
-            app.engine.rules.blocker_on,
-            app.engine.rules.limiter_on,
-            app.engine.rules.priorities_on,
-        );
-        Self {
-            page: 0,
-            saved: (ui.clone(), blocker, limiter, priorities),
-            ui,
-            blocker,
-            limiter,
-            priorities,
-            error: None,
-        }
+        let v = Values {
+            ui: app.ui_settings(),
+            speed: app.engine.rules.priority,
+            history_days: app.engine.rules.history_days,
+            autostart: netplatform::autostart::is_enabled(),
+        };
+        Self { page: 0, saved: v.clone(), v, error: None, confirm_reset: false }
     }
 
     fn dirty(&self) -> bool {
-        (&self.saved.0, self.saved.1, self.saved.2, self.saved.3)
-            != (&self.ui, self.blocker, self.limiter, self.priorities)
+        self.saved != self.v
     }
 }
 
-/// Accent section heading with a grey rule under it.
-fn section(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(13.0);
-    let r = ui.label(RichText::new(title).color(theme::ACCENT)).rect;
-    let y = r.bottom() + 1.5;
-    ui.painter().hline(
-        r.left()..=ui.max_rect().right(),
-        y,
-        Stroke::new(1.0_f32, theme::LINE),
-    );
-    ui.add_space(14.0);
+/// Row with a live switch.
+fn row(ui: &mut egui::Ui, label: &str, desc: Option<&str>, value: &mut bool) {
+    kit::setting_row(ui, label, desc, |ui| {
+        kit::switch(ui, value);
+    });
 }
 
-/// The dialog's checkbox: a 19 px box, blue with a white tick when on. Returns the new state when clicked.
-fn toggle(ui: &mut egui::Ui, on: bool, label: &str, enabled: bool, tip: &str) -> Option<bool> {
-    let font = FontId::proportional(15.0);
-    let width = 27.0
-        + ui.painter()
-            .layout_no_wrap(label.into(), font.clone(), theme::TEXT)
-            .size()
-            .x;
-    let (rect, resp) = ui.allocate_exact_size(
-        vec2(width, 23.0),
-        if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-    let resp = if tip.is_empty() {
-        resp
-    } else {
-        resp.on_hover_text(tip)
-    };
-    let b = Rect::from_center_size(pos2(rect.left() + 11.5, rect.center().y), vec2(19.0, 19.0));
-    let p = ui.painter();
-    let dim = |c: Color32| if enabled { c } else { c.gamma_multiply(0.55) };
-    if on {
-        p.rect_filled(b, 2.0, dim(theme::SELECT));
-        let tick = [
-            b.left_top() + vec2(4.5, 9.5),
-            b.left_top() + vec2(8.0, 13.0),
-            b.left_top() + vec2(14.5, 5.5),
-        ];
-        p.line(tick.to_vec(), Stroke::new(2.0_f32, dim(Color32::WHITE)));
-    } else {
-        p.rect_stroke(
-            b.shrink(0.5),
-            1.0,
-            Stroke::new(1.5_f32, dim(Color32::from_gray(200))),
-            egui::StrokeKind::Inside,
-        );
-    }
-    p.text(
-        pos2(rect.left() + 27.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        font,
-        if enabled { theme::TEXT } else { theme::DIM },
-    );
-    (enabled && resp.clicked()).then_some(!on)
-}
-
-fn check(ui: &mut egui::Ui, value: &mut bool, label: &str) {
-    if let Some(v) = toggle(ui, *value, label, true, "") {
-        *value = v;
+fn history_label(d: &i32) -> String {
+    match *d {
+        i32::MAX => "Forever".into(),
+        d => format!("{d} days"),
     }
 }
 
-/// A checkbox for a setting NetWarden doesn't have, fixed at `on`.
-fn off(ui: &mut egui::Ui, on: bool, label: &str) {
-    toggle(ui, on, label, false, NA);
-}
-
-/// A label above the control that follows it.
-fn caption(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(9.0);
-    ui.label(text);
-    ui.add_space(6.0);
-}
-
-/// A disabled drop-down showing a fixed value.
-fn fixed_combo(ui: &mut egui::Ui, id: &str, width: f32, value: &str) -> egui::Response {
-    ui.add_enabled_ui(false, |ui| {
-        egui::ComboBox::from_id_salt(id)
-            .width(width)
-            .selected_text(value)
-            .show_ui(ui, |_| {})
-            .response
-    })
-    .inner
-    .on_disabled_hover_text(NA)
-}
-
-fn fixed_field(ui: &mut egui::Ui, width: f32, value: &str) {
-    let mut text = value.to_owned();
-    ui.add_enabled(
-        false,
-        egui::TextEdit::singleline(&mut text)
-            .desired_width(width)
-            .min_size(vec2(width, FIELD_H))
-            .vertical_align(egui::Align::Center),
-    )
-    .on_disabled_hover_text(NA);
-}
-
-fn fixed_button(ui: &mut egui::Ui, width: f32, label: &str) {
-    ui.add_enabled(
-        false,
-        egui::Button::new(label).min_size(vec2(width, FIELD_H + 2.0)),
-    )
-    .on_disabled_hover_text(NA);
-}
-
-/// Colour swatch drawn inside a drop-down, before its text (padded with spaces).
-fn swatch(ui: &egui::Ui, combo: &egui::Response, color: Color32) {
-    let r = Rect::from_min_size(
-        pos2(combo.rect.left() + 12.0, combo.rect.center().y - 9.0),
-        vec2(44.0, 18.0),
-    );
-    ui.painter().rect_filled(r, 0.0, color);
-    ui.painter().rect_stroke(
-        r,
-        0.0,
-        Stroke::new(1.0_f32, Color32::from_gray(200)),
-        egui::StrokeKind::Inside,
-    );
-}
-
-fn page(
-    ui: &mut egui::Ui,
-    ctx: &egui::Context,
-    draft: &mut SettingsDialog,
-    data_dir: &std::path::Path,
-) {
-    let full = ui.available_width();
-    ui.label(
-        RichText::new(TITLES[draft.page])
-            .color(theme::ACCENT)
-            .size(20.0),
-    );
+fn page(ui: &mut egui::Ui, ctx: &egui::Context, draft: &mut SettingsDialog, data_dir: &std::path::Path, held: usize, limiter: bool, reset: &mut bool) {
+    kit::page_title(ui, NAV[draft.page].0);
+    ui.add_space(8.0);
+    let v = &mut draft.v;
     match draft.page {
         0 => {
-            section(ui, "Features");
-            check(ui, &mut draft.limiter, "Limiter enabled");
-            check(ui, &mut draft.priorities, "Priorities enabled");
-            off(ui, true, "Stats enabled");
-            section(ui, "Remote Connect");
-            off(ui, false, "Listen for remote connections");
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.weak("Tcp Port:");
-                fixed_field(ui, 128.0, "");
-            });
-            section(ui, "Virus Total settings");
-            off(ui, false, "Use VT file checks");
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.weak("VT API key:");
-                fixed_field(ui, 100.0, "");
-            });
-        }
-        1 => {
-            section(ui, "General");
-            check(ui, &mut draft.blocker, "Blocker enabled");
-            off(ui, false, "Start client on pending firewall request");
-            section(ui, "Default Blocker Action");
-            egui::Grid::new("blocker-defaults")
-                .spacing(vec2(6.0, 15.0))
-                .show(ui, |ui| {
-                    ui.label("Default Blocker Action In");
-                    fixed_combo(ui, "blocker-in", 108.0, "Allow");
-                    ui.end_row();
-                    ui.label("Default Blocker Action Out");
-                    fixed_combo(ui, "blocker-out", 108.0, "Allow");
-                    ui.end_row();
-                });
-        }
-        2 => {
-            section(ui, "Features");
-            for text in [
-                "Save Internet traffic",
-                "Save Local network traffic",
-                "Save Loopback/Localhost traffic",
-            ] {
-                off(ui, false, text);
-            }
-            ui.add_space(9.0);
-            caption(ui, "Database location");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                fixed_field(
-                    ui,
-                    (full - 228.0).max(80.0),
-                    &data_dir.display().to_string(),
-                );
-                fixed_button(ui, 82.0, "Change...");
-                off(ui, false, "Move DB files");
-            });
-            caption(ui, "Update Time (seconds)");
-            ui.horizontal(|ui| {
-                fixed_field(ui, (full - 94.0).max(80.0), "30");
-                fixed_button(ui, 78.0, "Set");
-            });
-            ui.add_space(10.0);
-            off(ui, false, "Notify me when database is bigger then (in GB)");
-            ui.add_space(6.0);
-            fixed_field(ui, full - 8.0, "");
-        }
-        3 => {
-            section(ui, "General Options");
-            off(ui, false, "Run the client on system startup");
-            caption(ui, "First day of month");
-            fixed_combo(ui, "first-day", 108.0, "1");
-            caption(ui, "Unit System");
-            fixed_combo(ui, "unit-system", 182.0, "Windows (KB = 1024 B)");
-        }
-        4 => {
-            section(ui, "Language");
-            ui.label("Select language");
-            ui.add_space(6.0);
-            fixed_combo(ui, "language", full - 24.0, "English");
-        }
-        5 => {
-            section(ui, "Accent Colors");
-            for (id, label, value, color) in [
-                ("base", "Base Color", "Dark", theme::BG),
-                ("accent", "Accent Color", "Light Blue", theme::SELECT),
-                ("alt-accent", "Alternate Accent Color", "Lime", theme::LIME),
-            ] {
-                if id != "base" {
-                    ui.add_space(14.0);
+            kit::card_titled(ui, "Interface", |ui| {
+                let native = ctx.native_pixels_per_point().unwrap_or(1.0);
+                let mut opts = ZOOMS.to_vec();
+                if !cfg!(target_os = "macos") && !ZOOMS.contains(&native) {
+                    opts.push(native);
                 }
-                ui.label(label);
-                ui.add_space(6.0);
-                let combo = fixed_combo(ui, id, full - 24.0, &format!("             {value}"));
-                swatch(ui, &combo, color);
-            }
-            section(ui, "Font");
-            ui.label("Font Size");
-            ui.add_space(6.0);
-            egui::ComboBox::from_id_salt("settings-zoom")
-                .width(full - 24.0)
-                .selected_text(format!("{:.0}%", draft.ui.zoom * 100.0))
-                .show_ui(ui, |ui| {
-                    for scale in ZOOMS {
-                        ui.selectable_value(
-                            &mut draft.ui.zoom,
-                            scale,
-                            format!("{:.0}%", scale * 100.0),
-                        );
-                    }
-                    let native = ctx.native_pixels_per_point().unwrap_or(1.0);
-                    if !cfg!(target_os = "macos") {
-                        ui.selectable_value(
-                            &mut draft.ui.zoom,
-                            native,
-                            format!("System scale ({:.0}%)", native * 100.0),
-                        );
-                    }
-                });
-            section(ui, "Other");
-            off(ui, true, "Custom title bar enabled");
-        }
-        6 => {
-            section(ui, "Auto Refresh");
-            check(ui, &mut draft.ui.auto_refresh, "Auto Refresh enabled");
-            section(ui, "Columns to show");
-            egui::Grid::new("activity-columns")
-                .num_columns(2)
-                .min_col_width(110.0)
-                .spacing(vec2(4.0, 5.0))
-                .show(ui, |ui| {
-                    let c = &mut draft.ui.cols;
-                    let flags = [
-                        None,
-                        Some(&mut c.rate_in),
-                        Some(&mut c.rate_out),
-                        Some(&mut c.total_in),
-                        Some(&mut c.total_out),
-                        Some(&mut c.limit_in),
-                        Some(&mut c.limit_out),
-                    ];
-                    for (i, (label, flag)) in [
-                        "Name", "DL Rate", "UL Rate", "DL Total", "UL Total", "DL Limit",
-                        "UL Limit",
-                    ]
-                    .into_iter()
-                    .zip(flags)
-                    .enumerate()
-                    {
-                        match flag {
-                            Some(flag) => check(ui, flag, label),
-                            None => off(ui, true, label),
-                        }
-                        let value = if i == 0 {
-                            "File description"
-                        } else {
-                            "Default units"
-                        };
-                        ui.add_enabled_ui(false, |ui| {
-                            egui::ComboBox::from_id_salt(("column-unit", i))
-                                .width(170.0)
-                                .selected_text(value)
-                                .show_ui(ui, |_| {})
+                kit::setting_row(ui, "Interface size", None, |ui| {
+                    ui.add(
+                        kit::Select::new("settings-zoom", &mut v.ui.zoom, &opts, |z| {
+                            if ZOOMS.contains(z) {
+                                format!("{:.0}%", z * 100.0)
+                            } else {
+                                format!("System scale ({:.0}%)", z * 100.0)
+                            }
                         })
-                        .response
-                        .on_disabled_hover_text("Units follow the toolbar's Units menu");
-                        ui.end_row();
+                        .width(200.0),
+                    );
+                });
+            });
+            kit::card_titled(ui, "Units", |ui| {
+                kit::setting_row(ui, "Units", Some("For rates and totals in Activity."), |ui| {
+                    kit::segmented(ui, &mut v.ui.bits, &[(false, "Bytes"), (true, "Bits")]);
+                });
+                kit::setting_row(ui, "Unit base", Some("1000 matches Finder and what providers advertise; 1024 is what memory and disks count in."), |ui| {
+                    kit::segmented(ui, &mut v.ui.binary_units, &[(false, "1000 (KB)"), (true, "1024 (KiB)")]);
+                });
+            });
+            super::notify::settings_card(ui, &mut v.ui);
+            kit::card_titled(ui, "Startup", |ui| {
+                row(ui, "Start at login", Some("Opens NetWarden when you sign in, without asking for administrator rights."), &mut v.autostart);
+            });
+            super::tray::settings_card(ui, &mut v.ui);
+            kit::card_titled(ui, "Updates", |ui| {
+                kit::setting_row(ui, "Update channel", Some("Beta builds arrive first and may be less stable."), |ui| {
+                    kit::segmented(ui, &mut v.ui.beta, &[(false, "Stable"), (true, "Beta (pre-releases)")]);
+                });
+            });
+        }
+        ACTIVITY_PAGE => {
+            kit::card_titled(ui, "Columns", |ui| {
+                // Right-clicking an Activity column header toggles the same flags.
+                for c in Col::ALL {
+                    if let Some(flag) = v.ui.cols.flag_mut(c) {
+                        row(ui, c.header().0, None, flag);
+                    }
+                }
+            });
+            kit::card(ui, |ui| row(ui, "Update continuously", Some("Off: the list refreshes only when you use the window."), &mut v.ui.auto_refresh));
+            kit::card_titled(ui, "Traffic chart", |ui| {
+                row(ui, "Show", None, &mut v.ui.with_chart);
+                kit::setting_row(ui, "Stream", None, |ui| {
+                    let opts = [ChartStream::Both, ChartStream::Upload, ChartStream::Download];
+                    ui.add(kit::Select::new("chart-stream", &mut v.ui.chart_stream, &opts, |s| s.label().to_string()).width(210.0));
+                });
+                kit::setting_row(ui, "Time span", None, |ui| {
+                    ui.add(kit::Select::new("chart-time", &mut v.ui.chart_buckets, &[60, 300, 600], |b| format!("{} mins", b / 30)).width(170.0));
+                });
+                let both = v.ui.chart_stream == ChartStream::Both;
+                kit::setting_row(ui, "Single Y axis", Some("One scale for download and upload."), |ui| {
+                    ui.add_enabled(both, |ui: &mut egui::Ui| kit::switch(ui, &mut v.ui.chart_shared_axis))
+                        .on_disabled_hover_text("Needs both streams");
+                });
+            });
+        }
+        PRIORITIES_PAGE => priorities_page(ui, draft, held, limiter),
+        _ => {
+            kit::card_titled(ui, "Data folder", |ui| {
+                let reveal = if cfg!(target_os = "macos") {
+                    "Show in Finder"
+                } else if cfg!(windows) {
+                    "Show in Explorer"
+                } else {
+                    "Open folder"
+                };
+                kit::setting_row(ui, "Rules, settings and totals", None, |ui| {
+                    if kit::button_icon(ui, icon::FOLDER_OPEN, reveal, Kind::Secondary).clicked() {
+                        super::update::open_external(&data_dir.to_string_lossy());
                     }
                 });
-            ui.add_space(2.0);
-            let c = &mut draft.ui.cols;
-            check(ui, &mut c.fw_in, "In Blocker");
-            check(ui, &mut c.fw_out, "Out Blocker");
-            check(ui, &mut c.priority, "Priority");
-            check(ui, &mut c.rule_status, "Rule Status");
-            section(ui, "In/Out value highlighters");
-            egui::Grid::new("highlighters")
-                .spacing(vec2(10.0, 10.0))
-                .show(ui, |ui| {
-                    for (id, label) in [("in-hl", "Ingoing value"), ("out-hl", "Outgoing value")] {
-                        ui.label(label);
-                        fixed_combo(ui, id, full - 140.0, "Default");
-                        ui.end_row();
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(RichText::new(data_dir.display().to_string()).monospace().size(12.0).color(theme::TEXT_2)).selectable(true));
+                ui.add_space(10.0);
+            });
+            kit::card_titled(ui, "History", |ui| {
+                let mut opts = HISTORY.to_vec();
+                if !opts.contains(&v.history_days) {
+                    opts.insert(0, v.history_days);
+                }
+                kit::setting_row(ui, "Keep history", Some("How long NetWarden keeps per-day usage and apps it has not seen running. Older entries are deleted."), |ui| {
+                    ui.add(kit::Select::new("keep-history", &mut v.history_days, &opts, history_label).width(140.0));
+                });
+            });
+            kit::card_titled(ui, "Totals", |ui| {
+                kit::setting_row(ui, "Reset all totals", Some("Sets every app's download and upload totals to zero. Daily history is kept."), |ui| {
+                    if draft.confirm_reset {
+                        if kit::button(ui, "Reset", Kind::Danger).clicked() {
+                            *reset = true;
+                            draft.confirm_reset = false;
+                        }
+                        if kit::button(ui, "Keep", Kind::Ghost).clicked() {
+                            draft.confirm_reset = false;
+                        }
+                    } else if kit::button(ui, "Reset all totals", Kind::Danger).clicked() {
+                        draft.confirm_reset = true;
                     }
                 });
+            });
         }
-        7 => {
-            section(ui, "Tray Icon");
-            for label in ["Show Tray icon", "Minimize to Tray", "Close to Tray"] {
-                off(ui, false, label);
-            }
-        }
-        8 => {
-            section(ui, "Update channel");
-            ui.radio_value(&mut draft.ui.beta, false, "Stable");
-            ui.radio_value(&mut draft.ui.beta, true, "Beta (pre-releases)");
-            caption(ui, "Beta builds arrive first and may be less stable.");
-        }
-        9 => {
-            section(ui, "Select columns");
-            for label in [
-                "Application",
-                "IP Address",
-                "Port",
-                "Port description",
-                "Data In",
-                "Data Out",
-                "First transfer time",
-                "Last transfer time",
-                "Location",
-                "Hostname",
-            ] {
-                off(ui, false, label);
-            }
-            section(ui, "Miscellaneous options");
-            off(ui, false, "Autoresize columns");
-        }
-        10 => {
-            section(ui, "General");
-            ui.label("Stream:");
-            ui.add_space(6.0);
-            egui::ComboBox::from_id_salt("chart-stream")
-                .width(170.0)
-                .selected_text(draft.ui.chart_stream.label())
-                .show_ui(ui, |ui| {
-                    for stream in [
-                        ChartStream::Both,
-                        ChartStream::Upload,
-                        ChartStream::Download,
-                    ] {
-                        ui.selectable_value(&mut draft.ui.chart_stream, stream, stream.label());
-                    }
-                });
-            caption(ui, "Time:");
-            egui::ComboBox::from_id_salt("chart-time")
-                .width(108.0)
-                .selected_text(format!("{} mins", draft.ui.chart_buckets / 30))
-                .show_ui(ui, |ui| {
-                    for (span, label) in [(60, "2 mins"), (300, "10 mins"), (600, "20 mins")] {
-                        ui.selectable_value(&mut draft.ui.chart_buckets, span, label);
-                    }
-                });
-            ui.add_space(6.0);
-            let both = draft.ui.chart_stream == ChartStream::Both;
-            if let Some(v) = toggle(
-                ui,
-                draft.ui.chart_shared_axis,
-                "Single Y Axis for both streams",
-                both,
-                if both { "" } else { "Needs both streams" },
-            ) {
-                draft.ui.chart_shared_axis = v;
-            }
-            check(ui, &mut draft.ui.with_chart, "Show traffic chart");
-        }
-        _ => unreachable!(),
     }
 }
 
-/// The light caption strip with the app mark, "Options" and a close button. Returns true when closed.
-fn caption_bar(ui: &mut egui::Ui, rect: Rect) -> bool {
-    let p = ui.painter();
-    p.rect_filled(rect, 0.0, theme::TITLE_BG);
-    let icon = Rect::from_center_size(pos2(rect.left() + 19.0, rect.center().y), vec2(17.0, 17.0));
-    p.rect_filled(icon, 3.0, theme::ACCENT);
-    p.rect_filled(
-        Rect::from_min_size(icon.min + vec2(4.0, 3.5), vec2(3.0, 10.0)),
-        0.0,
-        Color32::WHITE,
-    );
-    p.rect_filled(
-        Rect::from_min_size(icon.min + vec2(4.0, 10.5), vec2(9.0, 3.0)),
-        0.0,
-        Color32::WHITE,
-    );
-    p.text(
-        pos2(rect.left() + 37.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        "Options",
-        FontId::proportional(14.0),
-        Color32::from_gray(20),
-    );
-    let close = Rect::from_min_size(
-        pos2(rect.right() - 46.0, rect.top()),
-        vec2(46.0, rect.height()),
-    );
-    let resp = ui.interact(close, ui.id().with("options-close"), Sense::click());
-    let fg = if resp.hovered() {
-        ui.painter()
-            .rect_filled(close, 0.0, Color32::from_rgb(0xc4, 0x2b, 0x1c));
-        Color32::WHITE
-    } else {
-        Color32::from_gray(20)
-    };
-    let (c, d) = (close.center(), 5.0);
-    let s = Stroke::new(1.0_f32, fg);
-    ui.painter()
-        .line_segment([c + vec2(-d, -d), c + vec2(d, d)], s);
-    ui.painter()
-        .line_segment([c + vec2(-d, d), c + vec2(d, -d)], s);
-    resp.clicked()
+/// Mbit/s text field over a bytes/s value; keeps what is typed until it parses to a different value.
+fn mbit_field(ui: &mut egui::Ui, id: &str, v: &mut u32) {
+    let key = egui::Id::NULL.with(("prio-mbit", id));
+    let fmt = |v: u32| format!("{}", v as f64 / 125_000.0);
+    let parse = |t: &str| t.trim().parse::<f64>().ok().filter(|m| *m >= 0.0).map(|m| (m * 125_000.0) as u32);
+    let mut text: String = ui.data(|d| d.get_temp(key)).unwrap_or_else(|| fmt(*v));
+    let parsed = parse(&text);
+    if parsed.is_some_and(|p| p != *v) && !ui.memory(|m| m.focused().is_some()) {
+        text = fmt(*v);
+    }
+    let changed = ui
+        .add(kit::TextField::new(&mut text).width(150.0).mono(true).suffix("Mbit/s").error(parsed.is_none()).id_salt(("prio-mbit-field", id)))
+        .changed();
+    if let (true, Some(p)) = (changed, parse(&text)) {
+        *v = p;
+    }
+    ui.data_mut(|d| d.insert_temp(key, text));
 }
 
-/// The Service / Client tree. The selected page gets a blue box around its label.
-fn nav(ui: &mut egui::Ui, rect: Rect, draft: &mut SettingsDialog) {
-    let font = FontId::proportional(15.0);
-    let mut y = rect.top() + 7.0;
-    for (section, offset, items) in [("Service", 0, SERVICE), ("Client", SERVICE.len(), CLIENT)] {
-        let c = pos2(rect.left() + 13.0, y + ROW_H / 2.0);
-        ui.painter().add(egui::Shape::convex_polygon(
-            vec![
-                c + vec2(-4.5, -2.5),
-                c + vec2(4.5, -2.5),
-                c + vec2(0.0, 2.5),
-            ],
-            theme::TEXT,
-            Stroke::NONE,
-        ));
-        ui.painter().text(
-            pos2(rect.left() + 28.0, c.y),
-            Align2::LEFT_CENTER,
-            section,
-            font.clone(),
-            theme::TEXT,
-        );
-        y += ROW_H;
-        for (i, label) in items.iter().enumerate() {
-            let index = offset + i;
-            let row = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), ROW_H));
-            if ui
-                .interact(row, ui.id().with(("options-nav", index)), Sense::click())
-                .clicked()
-            {
-                draft.page = index;
-            }
-            let galley = ui
-                .painter()
-                .layout_no_wrap(label.to_string(), font.clone(), theme::TEXT);
-            let text_pos = pos2(rect.left() + 43.0, row.center().y - galley.size().y / 2.0);
-            if draft.page == index {
-                let hi =
-                    Rect::from_min_size(text_pos - vec2(6.0, 0.0), galley.size() + vec2(12.0, 0.0))
-                        .expand2(vec2(0.0, (24.0 - galley.size().y) / 2.0));
-                ui.painter().rect_filled(hi, 0.0, theme::SELECT);
-            }
-            ui.painter().galley(text_pos, galley, theme::TEXT);
-            y += ROW_H;
+/// Connection speed for priority (the rule weights live in the Rules table).
+fn priorities_page(ui: &mut egui::Ui, draft: &mut SettingsDialog, held: usize, limiter: bool) {
+    kit::small(ui, "When your connection is full, apps with a higher priority keep their speed and lower ones are slowed. Set an app's priority in Activity (Rule Status) or with a Priority rule. Apps without one are Normal.");
+    let p = &mut draft.v.speed;
+    let tip = match p.mode {
+        CapacityMode::Peak => "The highest total speed seen in the last minutes. Nothing to set; can lag after your line gets faster or slower.",
+        CapacityMode::Manual => "The speeds you enter below. Most precise when they match your plan.",
+        CapacityMode::Delay => "Slows lower priorities when the delay to the internet rises, a sign your router's queue is filling. Adapts by itself; sends a small DNS query every half second.",
+    };
+    kit::card(ui, |ui| {
+        kit::setting_row(ui, "Connection speed", None, |ui| {
+            kit::segmented(
+                ui,
+                &mut p.mode,
+                &[(CapacityMode::Peak, "Measured peak"), (CapacityMode::Manual, "Entered"), (CapacityMode::Delay, "Delay-based")],
+            );
+        });
+        if p.mode == CapacityMode::Manual {
+            // Line speeds are sold in Mbit/s; stored in bytes/s.
+            kit::setting_row(ui, "Download", None, |ui| mbit_field(ui, "down", &mut p.down));
+            kit::setting_row(ui, "Upload", None, |ui| mbit_field(ui, "up", &mut p.up));
+        }
+    });
+    kit::small(ui, tip);
+    if p.mode == CapacityMode::Manual && (p.down == 0 || p.up == 0) {
+        ui.label(RichText::new("Enter both speeds; priority does nothing in a direction set to 0.").size(12.0).color(theme::DANGER));
+    }
+    if !limiter {
+        kit::chip_icon(ui, icon::WARNING, "Priority works through the Limiter; switch the Limiter on to use it.", kit::Tone::Warning);
+    } else if held > 0 {
+        kit::small(ui, &format!("{held} app(s) slowed right now for higher-priority apps."));
+    }
+}
+
+/// Flat nav.
+fn nav(ui: &mut egui::Ui, draft: &mut SettingsDialog) {
+    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.add_space(8.0);
+    for (i, (label, glyph)) in NAV.into_iter().enumerate() {
+        if kit::nav_item(ui, glyph, label, draft.page == i, Badge::None).clicked() {
+            draft.page = i;
+            draft.confirm_reset = false;
         }
     }
 }
@@ -575,119 +261,89 @@ pub(super) fn show(app: &mut NetWardenApp, ctx: &egui::Context) {
     let Some(mut draft) = app.settings_dialog.take() else {
         return;
     };
-    let (mut apply, mut close, mut cancel) = (false, false, false);
-    let screen = ctx.screen_rect();
-    let size = vec2(
-        (screen.width() - 24.0).clamp(320.0, 672.0),
-        (screen.height() - 24.0).clamp(300.0, 742.0),
-    );
-    let modal = egui::Modal::new(egui::Id::new("settings-dialog"))
-        .frame(
-            egui::Frame::new()
-                .fill(theme::BG)
-                .stroke(Stroke::new(1.0_f32, theme::LINE)),
-        )
-        .show(ctx, |ui| {
-            let (outer, _) = ui.allocate_exact_size(size, Sense::hover());
-            let title = Rect::from_min_size(outer.min, vec2(size.x, TITLE_H));
-            let footer =
-                Rect::from_min_max(pos2(outer.left(), outer.bottom() - FOOTER_H), outer.max);
-            let body = Rect::from_min_max(
-                pos2(outer.left(), title.bottom()),
-                pos2(outer.right(), footer.top()),
-            );
-            cancel |= caption_bar(ui, title);
-
-            let nav_w = NAV_W.min(size.x * 0.34);
-            nav(
-                ui,
-                Rect::from_min_size(body.min, vec2(nav_w, body.height())),
-                &mut draft,
-            );
-            ui.painter().vline(
-                body.left() + nav_w,
-                (body.top() + 7.0)..=(body.bottom() - 21.0),
-                Stroke::new(1.0_f32, theme::LINE),
-            );
-
-            let pane = Rect::from_min_max(
-                pos2(body.left() + nav_w + 18.0, body.top() + 12.0),
-                pos2(body.right() - 12.0, body.bottom() - 21.0),
-            );
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(pane)
-                    .layout(Layout::top_down(egui::Align::Min)),
-            );
-            egui::ScrollArea::vertical()
-                .id_salt(("options-page", draft.page))
-                .auto_shrink([false, false])
-                .show(&mut child, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.spacing_mut().interact_size.y = FIELD_H;
-                    page(ui, ctx, &mut draft, app.engine.config_dir());
-                });
-            if draft.page == 4 {
-                child.painter().text(
-                    pos2(pane.left(), pane.bottom() - 2.0),
-                    Align2::LEFT_BOTTOM,
-                    "Open NetWarden in lang debug mode",
-                    FontId::proportional(15.0),
-                    theme::DIM,
-                );
-            }
-
-            ui.painter().rect_filled(footer, 0.0, theme::PANEL2);
-            let mut bar = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(footer.shrink2(vec2(15.0, 12.5)))
-                    .layout(Layout::left_to_right(egui::Align::Center)),
-            );
-            bar.spacing_mut().item_spacing.x = 14.0;
-            let dirty = draft.dirty();
-            let button = |text: &str| {
-                egui::Button::new(text)
-                    .min_size(vec2(82.0, 33.0))
-                    .fill(Color32::from_gray(0x3c))
-            };
-            if bar.add_enabled(dirty, button("Save")).clicked() {
+    let (mut apply, mut close, mut open, mut reset) = (false, false, true, false);
+    let height = HEIGHT.min(ctx.content_rect().height() - 80.0);
+    let body_h = height - 52.0 - 1.0 - 65.0;
+    let dirty = draft.dirty();
+    let error = draft.error.clone();
+    let data_dir = app.engine.config_dir().to_path_buf();
+    let held = app.engine.priority_caps.len();
+    let limiter = app.engine.rules.limiter_on;
+    kit::Modal::new("settings-dialog", "Settings")
+        .width(820.0)
+        .height(height)
+        .padding(0.0)
+        .footer(|ui| {
+            // Right-to-left: rightmost first.
+            if ui.add_enabled(dirty, kit::Button::new("Save", Kind::Primary).size(kit::Size::Lg)).clicked() {
                 apply = true;
                 close = true;
             }
-            if bar.add_enabled(dirty, button("Apply")).clicked() {
+            if ui.add_enabled(dirty, kit::Button::new("Apply", Kind::Secondary).size(kit::Size::Lg)).clicked() {
                 apply = true;
             }
-            if bar.add(button("Cancel")).clicked() {
-                cancel = true;
+            if ui.add(kit::Button::new("Cancel", Kind::Ghost).size(kit::Size::Lg)).clicked() {
+                close = true;
             }
-            if let Some(error) = &draft.error {
-                bar.label(RichText::new(error).color(theme::DENY));
+            if let Some(error) = &error {
+                ui.label(RichText::new(error).size(12.0).color(theme::DANGER));
             }
+        })
+        .show(ctx, &mut open, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            ui.horizontal_top(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(NAV_W, body_h), egui::Sense::hover());
+                ui.painter().rect_filled(rect, 0.0, theme::BG_SURFACE);
+                ui.painter().vline(rect.right(), rect.y_range(), egui::Stroke::new(1.0, theme::BORDER_SUBTLE));
+                let mut left = ui.new_child(
+                    egui::UiBuilder::new().max_rect(rect.shrink2(vec2(8.0, 0.0))).layout(Layout::top_down(Align::Min)),
+                );
+                egui::ScrollArea::vertical().id_salt("settings-nav").auto_shrink([false, false]).show(&mut left, |ui| {
+                    nav(ui, &mut draft);
+                });
+                let pane = egui::Rect::from_min_size(rect.right_top() + vec2(1.0, 0.0), vec2(820.0 - NAV_W - 1.0, body_h));
+                let mut right = ui.new_child(egui::UiBuilder::new().max_rect(pane).layout(Layout::top_down(Align::Min)));
+                egui::ScrollArea::vertical().id_salt(("settings-page", draft.page)).auto_shrink([false, false]).show(&mut right, |ui| {
+                    egui::Frame::new().inner_margin(egui::Margin::same(24)).show(ui, |ui| {
+                        ui.set_width(pane.width() - 48.0);
+                        ui.spacing_mut().item_spacing = vec2(8.0, 16.0);
+                        page(ui, ctx, &mut draft, &data_dir, held, limiter, &mut reset);
+                    });
+                });
+            });
         });
-    if cancel || modal.should_close() {
+    if reset {
+        app.engine.reset_totals(None);
+    }
+    if close && !apply || !open {
         return;
     }
     if apply {
-        if let Err(error) = draft.ui.try_save(app.engine.config_dir()) {
+        let v = draft.v.clone();
+        let autostart = (v.autostart != draft.saved.autostart).then(|| netplatform::autostart::set_enabled(v.autostart));
+        if let Some(Err(error)) = autostart {
+            draft.error = Some(format!("Could not change start at login: {error}"));
+        } else if let Err(error) = v.ui.try_save(app.engine.config_dir()) {
             draft.error = Some(format!("Could not save settings: {error}"));
         } else {
             draft.error = None;
-            draft.saved = (draft.ui.clone(), draft.blocker, draft.limiter, draft.priorities);
-            app.zoom = draft.ui.zoom;
-            app.updater.set_beta(draft.ui.beta);
-            app.bits = draft.ui.bits;
-            app.with_chart = draft.ui.with_chart;
-            app.cols = draft.ui.cols;
-            app.auto_refresh = draft.ui.auto_refresh;
-            app.chart_buckets = draft.ui.chart_buckets;
-            app.chart_stream = draft.ui.chart_stream;
-            app.chart_shared_axis = draft.ui.chart_shared_axis;
-            if (app.engine.rules.blocker_on, app.engine.rules.limiter_on, app.engine.rules.priorities_on)
-                != (draft.blocker, draft.limiter, draft.priorities)
-            {
-                app.engine.rules.blocker_on = draft.blocker;
-                app.engine.rules.limiter_on = draft.limiter;
-                app.engine.rules.priorities_on = draft.priorities;
+            draft.saved = v.clone();
+            app.zoom = v.ui.zoom;
+            app.updater.set_beta(v.ui.beta);
+            app.bits = v.ui.bits;
+            app.binary_units = v.ui.binary_units;
+            super::apply_unit_base(v.ui.binary_units);
+            app.with_chart = v.ui.with_chart;
+            app.cols = v.ui.cols;
+            app.auto_refresh = v.ui.auto_refresh;
+            app.chart_buckets = v.ui.chart_buckets;
+            app.chart_stream = v.ui.chart_stream;
+            app.chart_shared_axis = v.ui.chart_shared_axis;
+            (app.notifier.new_apps, app.notifier.quotas) = (v.ui.notify_new_apps, v.ui.notify_quotas);
+            app.tray = super::tray::Prefs::of(&v.ui);
+            if (app.engine.rules.priority, app.engine.rules.history_days) != (v.speed, v.history_days) {
+                app.engine.rules.priority = v.speed;
+                app.engine.rules.history_days = v.history_days;
                 app.engine.rules_changed();
             }
             if close {

@@ -2,7 +2,7 @@
 //! and pushes the policy to the backend. The UI reads and edits it; it never calls the OS.
 
 use crate::backend::{BackendStatus, ConnInfo, NetBackend};
-use crate::ledger::{local_day, DailyLedger, RETENTION_DAYS};
+use crate::ledger::{local_day, DailyLedger};
 use crate::meter::{History, RateMeter};
 use crate::rules::{app_key, AppKey, Dir, FwAction, Policy, RuleSet};
 use serde::{Deserialize, Serialize};
@@ -307,7 +307,7 @@ impl Engine {
         }
         let today = local_day(clock_seconds() as i64, self.utc_offset_secs);
         let rules = &self.rules;
-        self.apps.retain(|k, a| a.running || today - a.last_day <= RETENTION_DAYS || rules.rules.iter().any(|r| r.key() == *k));
+        self.apps.retain(|k, a| a.running || today - a.last_day <= self.rules.history_days || rules.rules.iter().any(|r| r.key() == *k));
         let saved = SavedTotals {
             apps: self
                 .apps
@@ -469,7 +469,7 @@ impl Engine {
         }
         let clock = clock_seconds();
         let day = local_day(clock as i64, self.utc_offset_secs);
-        self.ledger.prune_at(day, RETENTION_DAYS);
+        self.ledger.prune_at(day, self.rules.history_days);
         let (mut all_in, mut all_out) = (0u64, 0u64);
         for (k, a) in self.apps.iter_mut() {
             let (din, dout) = delta.get(k).copied().unwrap_or((0, 0));

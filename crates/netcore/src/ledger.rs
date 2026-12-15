@@ -2,6 +2,7 @@ use crate::AppKey;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Default days of history kept; the user's choice is `RuleSet::history_days`.
 pub const RETENTION_DAYS: i32 = 93;
 
 pub fn local_day(unix_secs: i64, utc_offset_secs: i64) -> i32 {
@@ -100,6 +101,10 @@ mod tests {
         }
         ledger.prune(RETENTION_DAYS);
         assert_eq!(ledger.days.keys().copied().collect::<Vec<_>>(), [1, 93]);
+        ledger.prune(i32::MAX);
+        assert_eq!(ledger.days.len(), 2);
+        ledger.prune(30);
+        assert_eq!(ledger.days.keys().copied().collect::<Vec<_>>(), [93]);
         assert_eq!(local_day(0, -60), -1);
         assert_eq!(local_day(86_399, 60), 1);
     }

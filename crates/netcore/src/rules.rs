@@ -237,6 +237,13 @@ pub struct RuleSet {
     /// Toolbar "Priorities": app priorities hold lower ones back when the line is full.
     #[serde(default = "yes")]
     pub priorities_on: bool,
+    /// Days of per-day traffic history (and of idle apps) to keep; `i32::MAX` = forever.
+    #[serde(default = "default_history_days")]
+    pub history_days: i32,
+}
+
+fn default_history_days() -> i32 {
+    crate::ledger::RETENTION_DAYS
 }
 
 fn yes() -> bool {
@@ -253,6 +260,7 @@ impl Default for RuleSet {
             limiter_on: true,
             priority: PrioritySettings::default(),
             priorities_on: true,
+            history_days: default_history_days(),
         }
     }
 }

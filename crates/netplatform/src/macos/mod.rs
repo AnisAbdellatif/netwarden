@@ -95,6 +95,38 @@ fn policy_text(policy: &Policy) -> String {
     out
 }
 
+// Use the owning app for nested helpers, plug-ins and XPC services.
+fn icon_bundle(path: &str) -> Option<&str> {
+    Some(&path[..path.find(".app/Contents/")? + 4])
+}
+
+// Standalone builds have no Swift shim. Draw at thumbnail size, not full resolution.
+fn workspace_icon(bundle: &str) -> Option<AppIcon> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+    use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo};
+    let icon = NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(bundle));
+    let n = ICON_SIZE as usize;
+    let rect = NSRect::new(NSPoint::new(0., 0.), NSSize::new(n as f64, n as f64));
+    let mut proposed = rect;
+    // SAFETY: AppKit may adjust the stack-local rectangle; no hints or context supplied.
+    let image = unsafe { icon.CGImageForProposedRect_context_hints(&mut proposed, None, None) }?;
+    let space = CGColorSpace::new_device_rgb()?;
+    let mut rgba = vec![0u8; n * n * 4];
+    // SAFETY: n rows of 4*n bytes, exclusively borrowed until the context is dropped.
+    let ctx = unsafe { CGBitmapContextCreate(rgba.as_mut_ptr().cast(), n, n, 8, 4*n,
+        Some(&space), CGImageAlphaInfo::PremultipliedLast.0) }?;
+    CGContext::draw_image(Some(&ctx), rect, Some(&image));
+    drop(ctx);
+    for px in rgba.chunks_exact_mut(4) {
+        let a = px[3] as u16;
+        if a != 0 && a != 255 {
+            for c in &mut px[..3] { *c = ((*c as u16 * 255) / a).min(255) as u8; }
+        }
+    }
+    Some(AppIcon { width: ICON_SIZE, height: ICON_SIZE, rgba })
+}
+
 /// "Google Chrome" for ".../Google Chrome.app/Contents/MacOS/Google Chrome": the innermost
 /// app bundle holding the executable, so helpers keep their own names.
 fn bundle_name(path: &str) -> Option<String> {
@@ -451,7 +483,11 @@ impl NetBackend for MacBackend {
     }
 
     fn app_icon(&mut self, path: &str) -> Option<AppIcon> {
-        let shim = SHIM.get()?;
+        let bundle = icon_bundle(path)?;
+        if !std::path::Path::new(bundle).is_dir() { return None; }
+        let Some(shim) = SHIM.get().filter(|_| path[bundle.len()..].starts_with("/Contents/MacOS/")) else {
+            return workspace_icon(bundle);
+        };
         let cpath = CString::new(path).ok()?;
         let mut rgba = vec![0u8; (ICON_SIZE * ICON_SIZE * 4) as usize];
         ((shim.icon)(cpath.as_ptr(), ICON_SIZE, rgba.as_mut_ptr()) == 1).then_some(AppIcon {
@@ -535,6 +571,12 @@ mod tests {
             ],
         };
         assert_eq!(policy_text(&p), "0\t1\t0\t0\t/a b/x\n0\t0\t5000\t0\t/y\n");
+    }
+
+    #[test]
+    fn helper_uses_parent_icon() {
+        assert_eq!(super::icon_bundle("/A/X.app/Contents/Frameworks/H.app/Contents/MacOS/H"), Some("/A/X.app"));
+        assert_eq!(super::icon_bundle("/usr/bin/curl"), None);
     }
 
     #[test]

@@ -14,6 +14,8 @@ pub struct UiSettings {
     pub zoom: f32,
     /// Toolbar "Units": autoByte (false) or autoBit (true) for Activity rates and totals.
     pub bits: bool,
+    /// Unit base: 1024 (KiB) when true, 1000 (KB) when false.
+    pub binary_units: bool,
     pub with_chart: bool,
     pub cols: Columns,
     /// Activity View: keep repainting every 250 ms (off: only on input).
@@ -23,6 +25,17 @@ pub struct UiSettings {
     pub chart_shared_axis: bool,
     /// Update channel: also offer beta (pre-release) versions.
     pub beta: bool,
+    /// Sidebar shown as a 60 px icon rail.
+    pub sidebar_collapsed: bool,
+    /// Right-hand inspector panel shown.
+    pub inspector_open: bool,
+    // notifications
+    pub notify_new_apps: bool,
+    pub notify_quotas: bool,
+    // tray
+    pub tray_icon: bool,
+    pub tray_rates: bool,
+    pub tray_keep_running: bool,
 }
 
 /// Which Activity columns, and which Rule Status slots, are shown.
@@ -40,10 +53,11 @@ pub enum Col {
     Priority,
     FwIn,
     FwOut,
+    Path,
 }
 
 impl Col {
-    pub const ALL: [Col; 11] = [
+    pub const ALL: [Col; 12] = [
         Col::RateIn,
         Col::RateOut,
         Col::RuleStatus,
@@ -55,6 +69,7 @@ impl Col {
         Col::Priority,
         Col::FwIn,
         Col::FwOut,
+        Col::Path,
     ];
 
     pub fn header(self) -> (&'static str, super::SortCol) {
@@ -71,6 +86,7 @@ impl Col {
             Col::Priority => ("Priority", S::Priority),
             Col::FwIn => ("In Blocker", S::FwIn),
             Col::FwOut => ("Out Blocker", S::FwOut),
+            Col::Path => ("Path", S::Path),
         }
     }
 }
@@ -79,7 +95,8 @@ impl Col {
 #[serde(default)]
 pub struct Columns {
     /// Left-to-right order of the movable columns (repaired if a file repeats or drops one).
-    pub order: [Col; 11],
+    #[serde(deserialize_with = "de_order")]
+    pub order: [Col; 12],
     pub rate_in: bool,
     pub rate_out: bool,
     pub total_in: bool,
@@ -90,6 +107,18 @@ pub struct Columns {
     pub limit_out: bool,
     pub fw_in: bool,
     pub fw_out: bool,
+    pub path: bool,
+}
+
+/// Older files list 11 columns (no Path); repair them to the full order.
+fn de_order<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Col; 12], D::Error> {
+    let mut v: Vec<Col> = Vec::new();
+    for c in Vec::<Col>::deserialize(d)?.into_iter().chain(Col::ALL) {
+        if !v.contains(&c) {
+            v.push(c);
+        }
+    }
+    v.try_into().map_err(|_| serde::de::Error::custom("column order"))
 }
 
 impl Columns {
@@ -101,6 +130,24 @@ impl Columns {
             }
         }
         v
+    }
+
+    /// The on/off flag of a column; None for Conns, which follows the totals.
+    pub fn flag_mut(&mut self, c: Col) -> Option<&mut bool> {
+        Some(match c {
+            Col::RateIn => &mut self.rate_in,
+            Col::RateOut => &mut self.rate_out,
+            Col::RuleStatus => &mut self.rule_status,
+            Col::TotalIn => &mut self.total_in,
+            Col::TotalOut => &mut self.total_out,
+            Col::Conns => return None,
+            Col::LimitIn => &mut self.limit_in,
+            Col::LimitOut => &mut self.limit_out,
+            Col::Priority => &mut self.priority,
+            Col::FwIn => &mut self.fw_in,
+            Col::FwOut => &mut self.fw_out,
+            Col::Path => &mut self.path,
+        })
     }
 
     /// The shown columns in order; Conns follows the two totals.
@@ -119,6 +166,7 @@ impl Columns {
                 Col::Priority => self.priority,
                 Col::FwIn => self.fw_in,
                 Col::FwOut => self.fw_out,
+                Col::Path => self.path,
             })
             .collect()
     }
@@ -158,6 +206,7 @@ impl Default for Columns {
             limit_out: false,
             fw_in: false,
             fw_out: false,
+            path: false,
         }
     }
 }
@@ -185,6 +234,7 @@ impl Default for UiSettings {
         UiSettings {
             zoom: 1.0,
             bits: false,
+            binary_units: false,
             with_chart: true,
             cols: Columns::default(),
             auto_refresh: true,
@@ -192,6 +242,15 @@ impl Default for UiSettings {
             chart_stream: ChartStream::Both,
             chart_shared_axis: false,
             beta: false,
+            sidebar_collapsed: false,
+            inspector_open: true,
+            // notifications
+            notify_new_apps: true,
+            notify_quotas: true,
+            // tray
+            tray_icon: true,
+            tray_rates: false,
+            tray_keep_running: false,
         }
     }
 }
@@ -271,10 +330,16 @@ mod tests {
         c.move_col(Col::Conns, Col::RateOut);
         assert_eq!(c.order[0], Col::Conns);
         let broken = Columns {
-            order: [Col::Conns; 11],
+            order: [Col::Conns; 12],
             ..Columns::default()
         };
-        assert_eq!(broken.full_order().len(), 11);
+        assert_eq!(broken.full_order().len(), 12);
+    }
+
+    #[test]
+    fn eleven_column_order_from_older_files_gains_path() {
+        let c: Columns = serde_json::from_str(r#"{"order":["Conns","RateIn","RateOut","RuleStatus","TotalIn","TotalOut","LimitIn","LimitOut","Priority","FwIn","FwOut"]}"#).unwrap();
+        assert_eq!((c.order[0], c.order[11], c.path), (Col::Conns, Col::Path, false));
     }
 
     #[test]
@@ -288,6 +353,7 @@ mod tests {
         assert!(!settings.with_chart);
         assert!(!settings.cols.total_in && settings.auto_refresh);
         assert_eq!(settings.chart_buckets, 300);
+        assert!(settings.tray_icon && !settings.tray_rates && !settings.tray_keep_running);
     }
 
     #[test]
@@ -298,6 +364,8 @@ mod tests {
                 rate_out: false,
                 ..Columns::default()
             },
+            tray_rates: true,
+            tray_keep_running: true,
             auto_refresh: false,
             chart_buckets: 600,
             chart_stream: ChartStream::Download,
@@ -310,5 +378,6 @@ mod tests {
         assert_eq!(restored.chart_buckets, 600);
         assert_eq!(restored.chart_stream, ChartStream::Download);
         assert!(restored.chart_shared_axis);
+        assert!(restored.tray_rates && restored.tray_keep_running);
     }
 }

@@ -1,6 +1,7 @@
 //! OS-specific backends. Everything that touches the operating system lives here, behind
 //! [`netcore::NetBackend`]. Add a module per OS and pick it in [`create_backend`].
 
+pub mod autostart;
 #[cfg(any(target_os = "android", test))]
 mod android;
 #[cfg(target_os = "linux")]

@@ -1,19 +1,22 @@
 //! The window. Talks only to `netcore::Engine`; nothing here is OS-specific.
 //!
-//! Layout follows the original: a toolbar (computer name, menus, units, Blocker/Limiter
-//! switches, layout, search), a left pane with tabs (Activity, Rule List, Status), and a right
-//! pane with the Info View and the Traffic chart.
+//! App shell (docs/design/ui-redesign.md): title bar, collapsible sidebar (host, pages,
+//! protection switches, Status / Settings / More), page header, content, inspector, status bar.
 
 mod about;
+mod gallery;
+mod kit;
 mod activity;
 mod chart;
 mod doctor;
 mod extra_views;
+mod notify;
 mod info_view;
-mod lists;
 mod rules_view;
 pub(crate) mod settings;
 mod settings_dialog;
+mod traffic_stats;
+mod tray;
 mod status_view;
 mod theme;
 mod update;
@@ -36,31 +39,21 @@ const ICONS_PER_FRAME: usize = 12;
 pub enum Tab {
     Activity,
     Rules,
-    Apps,
-    Blocker,
-    Filters,
     Networks,
-    Priorities,
-    Quotas,
     Status,
 }
 
-/// The original's tab strip. Tabs without a `Tab` are features this version doesn't have.
-const TABS: [(Option<Tab>, &str); 8] = [
-    (Some(Tab::Activity), "Activity"),
-    (Some(Tab::Rules), "Rule List"),
-    (Some(Tab::Filters), "Filter List"),
-    (Some(Tab::Apps), "Application List"),
-    (Some(Tab::Networks), "Network List"),
-    (Some(Tab::Blocker), "Blocker"),
-    (Some(Tab::Priorities), "Priorities"),
-    (Some(Tab::Quotas), "Quotas"),
+/// The sidebar's pages, in order. Status sits in the sidebar footer.
+const TABS: [(Tab, theme::Icon, &str); 3] = [
+    (Tab::Activity, theme::icon::PULSE, "Activity"),
+    (Tab::Rules, theme::icon::LIST_CHECKS, "Rules"),
+    (Tab::Networks, theme::icon::GLOBE, "Networks"),
 ];
 
 /// Window size at zoom 1.0 (with its title bar), like the reference picture.
 const WINDOW_SIZE: [f32; 2] = [1422.0, 1012.0];
 /// Height of the drawn title bar.
-const TITLE_H: f32 = 37.0;
+const TITLE_H: f32 = 38.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SortCol {
@@ -77,6 +70,7 @@ pub enum SortCol {
     Priority,
     FwIn,
     FwOut,
+    Path,
 }
 
 /// Which apps the activity list shows (the original's All / Online / Offline).
@@ -102,7 +96,6 @@ pub enum Action {
     EditLimit(AppKey, Dir),
     SetFw(AppKey, Dir, Option<FwAction>),
     SetPriority(AppKey, Option<netcore::Priority>),
-    SetPrioritySettings(netcore::PrioritySettings),
     RemoveRule(u64),
     EnableRule(u64, bool),
     SetRuleWeight(u64, i32),
@@ -117,17 +110,21 @@ pub enum Action {
         dir: Dir,
         kind: RuleKind,
     },
-    /// Open the Rule List with this app chosen.
+    /// Open the Rules page with this app chosen.
     NewRuleFor(AppKey),
     DeleteRules(AppKey),
     SetBlocker(bool),
     SetLimiter(bool),
     SetPriorities(bool),
     Elevate,
+    TrafficStats(Option<AppKey>),
     ResetTotals(Option<AppKey>),
     Sort(SortCol),
     OpenFilters,
+    /// Open the quota editor on this app's budget.
+    EditQuota(AppKey),
     MoveCol(settings::Col, settings::Col),
+    ToggleCol(settings::Col),
 }
 
 /// Click order of the priority cells: not set (Normal) → High → Critical → Low → not set.
@@ -163,6 +160,20 @@ fn priority_tip(app: &NetWardenApp, key: &str) -> String {
     tip + "\nClick to change"
 }
 
+/// The one-line health summary shown in the status bar and as the sidebar's Status badge.
+struct StatusLine {
+    color: Color32,
+    text: String,
+    tip: String,
+    click: StatusClick,
+    attention: bool,
+}
+
+enum StatusClick {
+    Status,
+    Elevate,
+}
+
 pub struct LimitEditor {
     key: AppKey,
     name: String,
@@ -180,6 +191,7 @@ struct Screenshot {
     path: PathBuf,
     frames: u32,
     requested: bool,
+    image: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<egui::ColorImage>>>>,
 }
 
 pub struct NetWardenApp {
@@ -196,20 +208,31 @@ pub struct NetWardenApp {
     filter: String,
     visibility: Visibility,
     bits: bool,
+    binary_units: bool,
     /// "Default with Chart" layout (chart under the Info View).
     with_chart: bool,
     /// Extra columns (totals, connections) in the activity list.
     cols: settings::Columns,
     auto_refresh: bool,
     settings_dialog: Option<settings_dialog::SettingsDialog>,
-    info_rules_open: bool,
-    info_tools_open: bool,
     chart_paused: Option<netcore::meter::History>,
     limit_editor: Option<LimitEditor>,
     new_rule: rules_view::NewRuleForm,
     notice: Option<String>,
     uninstall: Option<Uninstall>,
+    traffic_stats: Option<traffic_stats::Stats>,
     about: bool,
+    /// Sidebar shown as a 60 px icon rail (persisted).
+    sidebar_collapsed: bool,
+    /// Inspector panel shown (persisted).
+    inspector_open: bool,
+    // tray
+    tray: tray::Prefs,
+    more_open: bool,
+    /// Draw the custom title bar (always on Windows; a dev aid elsewhere).
+    custom_title_bar: bool,
+    /// Dev aid: `NETWARDEN_SHOT_GALLERY=<page>` draws the kit gallery instead of the app.
+    gallery: Option<u8>,
     screenshot: Option<Screenshot>,
     /// 2-second history buckets shown across the chart.
     chart_buckets: usize,
@@ -226,6 +249,12 @@ pub struct NetWardenApp {
     views: extra_views::Views,
     updater: update::Updater,
     doctor: doctor::Doctor,
+    notifier: notify::Notifier,
+}
+
+/// Makes every byte/bit formatter and parser use the chosen base (1000 KB or 1024 KiB).
+fn apply_unit_base(binary: bool) {
+    units::set_base(if binary { units::UnitBase::Binary } else { units::UnitBase::Decimal });
 }
 
 impl NetWardenApp {
@@ -249,6 +278,8 @@ impl NetWardenApp {
             None
         };
         let views = extra_views::Views::load(engine.config_dir());
+        let config_dir = engine.config_dir().to_path_buf();
+        apply_unit_base(ui_settings.binary_units);
         let mut app = NetWardenApp {
             engine,
             claim: claim.map(std::sync::Arc::new),
@@ -262,23 +293,31 @@ impl NetWardenApp {
             filter: String::new(),
             visibility: Visibility::All,
             bits: ui_settings.bits,
+            binary_units: ui_settings.binary_units,
             with_chart: ui_settings.with_chart,
             cols: ui_settings.cols,
             auto_refresh: ui_settings.auto_refresh,
             settings_dialog: None,
-            info_rules_open: true,
-            info_tools_open: true,
             chart_paused: None,
             limit_editor: None,
             new_rule: Default::default(),
             uninstall: None,
+            traffic_stats: None,
             about: false,
+            sidebar_collapsed: ui_settings.sidebar_collapsed,
+            inspector_open: ui_settings.inspector_open,
+            // tray
+            tray: tray::Prefs::of(&ui_settings),
+            more_open: false,
+            custom_title_bar: cfg!(windows),
+            gallery: None,
             notice: watch_only
                 .map(|m| format!("{m}.\nThis window only watches; rule changes are disabled.")),
             screenshot: screenshot.map(|path| Screenshot {
                 path,
                 frames: 0,
                 requested: false,
+                image: Default::default(),
             }),
             chart_buckets: match ui_settings.chart_buckets {
                 n @ (60 | 300 | 600) => n,
@@ -294,15 +333,70 @@ impl NetWardenApp {
             views,
             updater: update::Updater::new(ui_settings.beta),
             doctor: doctor::Doctor::default(),
+            notifier: notify::Notifier::new(&config_dir, &ui_settings),
         };
         app.about = app.screenshot.is_some() && std::env::var_os("NETWARDEN_SHOT_ABOUT").is_some();
+        if app.screenshot.is_some() {
+            app.gallery = std::env::var("NETWARDEN_SHOT_GALLERY")
+                .ok()
+                .map(|p| p.parse().unwrap_or(1));
+            // Shell dev aids: _MORE opens the More menu, _LIMIT the limit editor, _COLLAPSED the icon rail,
+            // _TITLEBAR draws the custom title bar, _UNINSTALL the uninstall dialog.
+            let flag = |n: &str| std::env::var_os(n).is_some();
+            app.more_open = flag("NETWARDEN_SHOT_MORE");
+            app.custom_title_bar |= flag("NETWARDEN_SHOT_TITLEBAR");
+            if flag("NETWARDEN_SHOT_COLLAPSED") {
+                app.sidebar_collapsed = true;
+            }
+            if flag("NETWARDEN_SHOT_UNINSTALL") {
+                app.uninstall = Some(Uninstall::Confirm);
+            }
+            if flag("NETWARDEN_SHOT_LIMIT") {
+                if let Some(k) = app.engine.apps.keys().next().cloned() {
+                    app.open_limit_editor(&k, Dir::In);
+                }
+            }
+            // `NETWARDEN_SHOT_TAB=<name>` opens that tab; removed pages map to their new home
+            // (blocker/priorities/quotas -> Rules with that filter, filters/apps -> Activity).
+            // _FILTERS opens Manage filters, _QUOTA the quota editor, `NETWARDEN_SHOT_SELECT=1` selects an app row.
+            let tab = std::env::var("NETWARDEN_SHOT_TAB").unwrap_or_default();
+            use rules_view::RuleFilter as F;
+            if let Some((_, t, f)) = [
+                ("activity", Tab::Activity, F::All),
+                ("rules", Tab::Rules, F::All),
+                ("filters", Tab::Activity, F::All),
+                ("apps", Tab::Activity, F::All),
+                ("networks", Tab::Networks, F::All),
+                ("blocker", Tab::Rules, F::Block),
+                ("priorities", Tab::Rules, F::Priority),
+                ("quotas", Tab::Rules, F::Quota),
+                ("status", Tab::Status, F::All),
+            ]
+            .into_iter()
+            .find(|(n, ..)| *n == tab)
+            {
+                app.tab = t;
+                app.new_rule.filter = f;
+            }
+            if flag("NETWARDEN_SHOT_PATH") {
+                app.cols.path = true;
+                app.cols.move_col(settings::Col::Path, settings::Col::RateIn);
+            }
+            if flag("NETWARDEN_SHOT_FILTERS") {
+                app.views.open_filters();
+            }
+            if flag("NETWARDEN_SHOT_QUOTA") {
+                let key = app.engine.apps.keys().next().cloned();
+                app.views.open_quota(key);
+            }
+        }
         // Dev aid: `NETWARDEN_SHOT_OPTIONS=<page>` with --screenshot captures the Options dialog on that page.
         if let Some(page) = app
             .screenshot
             .as_ref()
             .and(std::env::var("NETWARDEN_SHOT_OPTIONS").ok())
             .and_then(|p| p.parse().ok())
-            .filter(|&p: &usize| p < 11)
+            .filter(|&p: &usize| p < settings_dialog::PAGES)
         {
             let mut dialog = settings_dialog::SettingsDialog::new(&app);
             dialog.page = page;
@@ -311,10 +405,18 @@ impl NetWardenApp {
         app
     }
 
+    /// Desktop notifications, after each engine tick; never in screenshot mode.
+    fn notify(&mut self) {
+        if self.screenshot.is_none() {
+            self.notifier.poll(&self.engine, self.views.quotas(), self.bits);
+        }
+    }
+
     fn ui_settings(&self) -> settings::UiSettings {
         settings::UiSettings {
             zoom: self.zoom,
             bits: self.bits,
+            binary_units: self.binary_units,
             with_chart: self.with_chart,
             cols: self.cols,
             auto_refresh: self.auto_refresh,
@@ -322,38 +424,54 @@ impl NetWardenApp {
             chart_stream: self.chart_stream,
             chart_shared_axis: self.chart_shared_axis,
             beta: self.updater.beta(),
+            sidebar_collapsed: self.sidebar_collapsed,
+            inspector_open: self.inspector_open,
+            // notifications
+            notify_new_apps: self.notifier.new_apps,
+            notify_quotas: self.notifier.quotas,
+            // tray
+            tray_icon: self.tray.icon,
+            tray_rates: self.tray.rates,
+            tray_keep_running: self.tray.keep,
         }
     }
 
-    fn update_banner(&mut self, ctx: &egui::Context) {
+    fn update_banner(&mut self, ui: &mut egui::Ui) {
         use update::State;
         let (text, button, dismiss) = match &self.updater.state {
             State::Idle => return,
-            State::Available(v) => (format!("NetWarden {v} is available."), Some("Update"), true),
-            State::Downloading(v) => (format!("Downloading NetWarden {v}…"), None, false),
+            State::Available(v) => (format!("NetWarden {v} is available."), Some("Update"), "Later"),
+            State::Downloading(v) => (format!("Downloading NetWarden {v}…"), None, ""),
             State::Ready(v) => (
                 format!("NetWarden {v} is ready."),
                 Some("Restart to update"),
-                true,
+                "Later",
             ),
-            State::Installing => ("Updating NetWarden…".to_string(), None, false),
-            State::Failed(e) => (format!("Update: {e}"), None, true),
+            State::Installing => ("Updating NetWarden…".to_string(), None, ""),
+            State::Failed(e) => (format!("Update: {e}"), None, "Dismiss"),
         };
-        egui::TopBottomPanel::top("update")
+        egui::Panel::top("update")
             .frame(
                 egui::Frame::new()
-                    .fill(theme::PANEL)
-                    .inner_margin(egui::Margin::symmetric(8, 4)),
+                    .fill(Color32::from_rgba_unmultiplied(0x7c, 0x8c, 0xff, 36))
+                    .inner_margin(egui::Margin::symmetric(20, 6)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(text);
-                    if button.is_some_and(|b| ui.button(b).clicked()) {
-                        self.updater.install();
-                    }
-                    if dismiss && ui.button("Dismiss").clicked() {
-                        self.updater.dismiss();
-                    }
+                    ui.label(theme::icon_text(theme::icon::ARROW_CIRCLE_UP, 16.0).color(theme::ACCENT));
+                    kit::small(ui, &text);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if !dismiss.is_empty()
+                            && ui.add(kit::Button::new(dismiss, kit::Kind::Ghost).size(kit::Size::Sm)).clicked()
+                        {
+                            self.updater.dismiss();
+                        }
+                        if let Some(b) = button {
+                            if ui.add(kit::Button::new(b, kit::Kind::Primary).size(kit::Size::Sm)).clicked() {
+                                self.updater.install();
+                            }
+                        }
+                    });
                 });
             });
     }
@@ -460,10 +578,6 @@ impl NetWardenApp {
                 Action::EditLimit(k, dir) => self.open_limit_editor(&k, dir),
                 Action::SetFw(k, dir, act) => self.engine.set_fw(&k, dir, act),
                 Action::SetPriority(k, level) => self.engine.set_priority(&k, level),
-                Action::SetPrioritySettings(p) => {
-                    self.engine.rules.priority = p;
-                    self.engine.rules_changed();
-                }
                 Action::RemoveRule(id) => {
                     self.engine.rules.remove(id);
                     self.engine.rules_changed();
@@ -513,14 +627,22 @@ impl NetWardenApp {
                     self.engine.rules_changed();
                 }
                 Action::Elevate => match self.engine.request_elevation() {
-                    Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                    Ok(()) => tray::quit(ctx),
                     Err(e) => self.notice = Some(e),
                 },
+                Action::TrafficStats(key) => self.traffic_stats = Some(traffic_stats::Stats::new(key)),
                 Action::ResetTotals(k) => self.engine.reset_totals(k.as_deref()),
-                Action::OpenFilters => self.tab = Tab::Filters,
+                Action::OpenFilters => self.views.open_filters(),
+                Action::EditQuota(k) => self.views.open_quota(Some(k)),
                 Action::MoveCol(a, b) => {
                     self.cols.move_col(a, b);
                     self.ui_settings().save(self.engine.config_dir());
+                }
+                Action::ToggleCol(c) => {
+                    if let Some(flag) = self.cols.flag_mut(c) {
+                        *flag = !*flag;
+                        self.ui_settings().save(self.engine.config_dir());
+                    }
                 }
                 Action::Sort(c) => {
                     if self.sort == c {
@@ -580,143 +702,179 @@ impl NetWardenApp {
         });
     }
 
-    /// File > Uninstall…: confirm, remove the system components and settings on a worker
+    /// More ▸ Uninstall…: confirm, remove the system components and settings on a worker
     /// thread, then close without saving (a normal exit would write the settings back).
     fn uninstall_window(&mut self, ctx: &egui::Context) {
-        let Some(state) = self.uninstall.take() else {
+        use std::cell::Cell;
+        let Some(mut state) = self.uninstall.take() else {
             return;
         };
-        let dir = self.engine.config_dir().to_path_buf();
-        let mut next = Some(state);
-        egui::Window::new("Uninstall NetWarden").collapsible(false).resizable(false).show(ctx, |ui| {
-            match next.take().unwrap() {
+        if let Uninstall::Running(rx) = &state {
+            if let Ok(r) = rx.try_recv() {
+                state = Uninstall::Done(r);
+            }
+        }
+        let stopped = self.stopped;
+        // Only the confirmation and a failure that left the app running can be dismissed.
+        let busy = match &state {
+            Uninstall::Confirm => false,
+            Uninstall::Done(Err(_)) => stopped,
+            _ => true,
+        };
+        let (start, dismiss) = (Cell::new(false), Cell::new(false));
+        let mut open = true;
+        kit::Modal::new("uninstall", "Uninstall NetWarden")
+            .width(460.0)
+            .busy(busy)
+            .footer(|ui| match &state {
                 Uninstall::Confirm => {
-                    ui.label("Remove NetWarden's system components (driver, network extension,\nfirewall rules) and its settings?");
-                    ui.horizontal(|ui| {
-                        if ui.button("Uninstall").clicked() {
-                            let (tx, rx) = std::sync::mpsc::channel();
-                            // Only an enforcing instance has to stop; a watch-only one stays usable if this fails.
-                            if self.claim.is_some() { self.engine.shutdown(); self.stopped = true; }
-                            let claim = self.claim.clone();
-                            let dir = dir.clone();
-                            std::thread::spawn(move || {
-                                let result = match claim {
-                                    Some(lock) => netplatform::uninstall_locked(&dir, false, &lock),
-                                    None => netplatform::uninstall(&dir, false),
-                                };
-                                let _ = tx.send(result);
-                            });
-                            next = Some(Uninstall::Running(rx));
-                        } else if ui.button("Cancel").clicked() {
-                            next = None;
-                        } else {
-                            next = Some(Uninstall::Confirm);
-                        }
-                    });
+                    if kit::button(ui, "Uninstall", kit::Kind::Danger).clicked() {
+                        start.set(true);
+                    }
+                    if kit::button(ui, "Cancel", kit::Kind::Secondary).clicked() {
+                        dismiss.set(true);
+                    }
                 }
-                Uninstall::Running(rx) => {
+                Uninstall::Running(_) => {}
+                Uninstall::Done(Ok(_)) => {
+                    if kit::button(ui, "Close NetWarden", kit::Kind::Primary).clicked() {
+                        std::process::exit(0);
+                    }
+                }
+                Uninstall::Done(Err(_)) if stopped => {
+                    if kit::button(ui, "Close NetWarden", kit::Kind::Primary).clicked() {
+                        tray::quit(ctx);
+                    }
+                }
+                Uninstall::Done(Err(_)) => {
+                    if kit::button(ui, "OK", kit::Kind::Primary).clicked() {
+                        dismiss.set(true);
+                    }
+                }
+            })
+            .show(ctx, &mut open, |ui| match &state {
+                Uninstall::Confirm => {
+                    kit::body_2(ui, "Remove NetWarden's system components (driver, network extension, firewall rules) and its settings?");
+                }
+                Uninstall::Running(_) => {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Removing… (macOS may ask you to approve)");
-                    });
-                    next = Some(match rx.try_recv() {
-                        Ok(r) => Uninstall::Done(r),
-                        Err(_) => Uninstall::Running(rx),
+                        kit::body_2(ui, "Removing… (macOS may ask you to approve)");
                     });
                 }
                 Uninstall::Done(Ok(removed)) => {
+                    kit::card_titled(ui, "Removed", |ui| {
+                        if removed.is_empty() {
+                            kit::small(ui, "Nothing to remove");
+                        }
+                        for r in removed {
+                            ui.label(r);
+                        }
+                    });
                     let exe = std::env::current_exe().map(|e| e.display().to_string()).unwrap_or_default();
-                    ui.label(format!("Removed: {}.\nNow delete the program: {exe}", if removed.is_empty() { "nothing to remove".into() } else { removed.join(", ") }));
-                    if ui.button("Close NetWarden").clicked() {
-                        std::process::exit(0);
-                    }
-                    next = Some(Uninstall::Done(Ok(removed)));
+                    kit::small(ui, &format!("Now delete the program: {exe}"));
                 }
                 Uninstall::Done(Err(e)) => {
-                    ui.label(format!("Couldn't uninstall: {e}"));
-                    if self.stopped {
-                        if ui.button("Close NetWarden").clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
-                        next = Some(Uninstall::Done(Err(e)));
-                    } else if !ui.button("OK").clicked() {
-                        next = Some(Uninstall::Done(Err(e)));
-                    }
+                    ui.label(RichText::new(format!("Couldn't uninstall: {e}")).color(theme::DANGER));
                 }
+            });
+        if start.get() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            // Only an enforcing instance has to stop; a watch-only one stays usable if this fails.
+            if self.claim.is_some() {
+                self.engine.shutdown();
+                self.stopped = true;
             }
-        });
-        self.uninstall = next;
+            let claim = self.claim.clone();
+            let dir = self.engine.config_dir().to_path_buf();
+            std::thread::spawn(move || {
+                let result = match claim {
+                    Some(lock) => netplatform::uninstall_locked(&dir, false, &lock),
+                    None => netplatform::uninstall(&dir, false),
+                };
+                let _ = tx.send(result);
+            });
+            state = Uninstall::Running(rx);
+        } else if dismiss.get() || (!open && !busy) {
+            return;
+        }
+        self.uninstall = Some(state);
     }
 
     fn limit_editor_window(&mut self, ctx: &egui::Context) {
+        use std::cell::Cell;
         let Some(ed) = &mut self.limit_editor else {
             return;
         };
+        let bits = self.bits;
+        let (save, delete, cancel): (Cell<Option<u32>>, Cell<Option<u64>>, Cell<bool>) =
+            (Cell::new(None), Cell::new(None), Cell::new(false));
         let mut open = true;
-        let mut save: Option<u32> = None;
-        let mut delete: Option<u64> = None;
-        let mut cancel = false;
-        let title = format!(
-            "{} limit",
-            if ed.dir == Dir::In {
-                "Download (In)"
-            } else {
-                "Upload (Out)"
-            }
-        );
-        egui::Window::new(title)
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
-                ui.set_min_width(330.0);
-                ui.label(RichText::new(&ed.name).strong().size(16.0));
-                ui.label(
-                    RichText::new(if ed.dir == Dir::In {
-                        "Caps how fast this app can receive data."
-                    } else {
-                        "Caps how fast this app can send data."
-                    })
-                    .color(theme::DIM),
-                );
-                ui.add_space(8.0);
-                let parsed = units::parse_limit(&ed.text, ed.unit);
+        let (word, blurb) = if ed.dir == Dir::In {
+            ("Download", "Caps how fast this app can receive data.")
+        } else {
+            ("Upload", "Caps how fast this app can send data.")
+        };
+        let title = format!("{word} limit · {}", ed.name);
+        let parsed = units::parse_limit(&ed.text, ed.unit);
+        let valid = parsed.as_ref().ok().copied();
+        let existing = ed.existing;
+        let bad_text = parsed.is_err() && !ed.text.trim().is_empty();
+        kit::Modal::new("limit-editor", &title)
+            .width(420.0)
+            .footer(|ui| {
+                if ui.add_enabled(valid.is_some(), kit::Button::new("Save", kit::Kind::Primary)).clicked() {
+                    save.set(valid);
+                }
+                if kit::button(ui, "Cancel", kit::Kind::Secondary).clicked() {
+                    cancel.set(true);
+                }
+                if let Some(id) = existing {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        if kit::button(ui, "Delete", kit::Kind::DangerGhost).clicked() {
+                            delete.set(Some(id));
+                        }
+                    });
+                }
+            })
+            .show(ctx, &mut open, |ui| {
+                kit::small(ui, blurb);
                 ui.horizontal(|ui| {
-                    let r = ui.add(egui::TextEdit::singleline(&mut ed.text).desired_width(110.0));
+                    let r = ui.add(
+                        kit::TextField::new(&mut ed.text)
+                            .width(260.0)
+                            .mono(true)
+                            .error(bad_text),
+                    );
                     if !r.has_focus() && ed.error.is_none() && !r.lost_focus() {
                         r.request_focus();
                     }
                     if r.changed() {
                         ed.error = None;
                     }
-                    egui::ComboBox::from_id_salt("limit-unit")
-                        .width(76.0)
-                        .selected_text(format!("{}/s", ed.unit.label()))
-                        .show_ui(ui, |ui| {
-                            for u in ByteUnit::ALL {
-                                ui.selectable_value(&mut ed.unit, u, format!("{}/s", u.label()));
-                            }
-                        });
+                    let unit_options = ByteUnit::ALL;
+                    ui.add(
+                        kit::Select::new("limit-unit", &mut ed.unit, &unit_options, |u| format!("{}/s", u.label()))
+                            .width(100.0),
+                    );
                     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         match &parsed {
-                            Ok(v) => save = Some(*v),
+                            Ok(v) => save.set(Some(*v)),
                             Err(e) => ed.error = Some(e.to_string()),
                         }
                     }
                 });
                 match &parsed {
-                    Ok(v) => ui.label(
-                        RichText::new(format!("= {}", units::format_rate(*v as f64, !self.bits)))
-                            .color(theme::DIM),
-                    ),
-                    Err(e) => ui.colored_label(theme::DENY, e.to_string()),
+                    Ok(v) => kit::small(ui, &format!("= {}", units::format_rate(*v as f64, !bits))),
+                    Err(e) => ui.label(RichText::new(e.to_string()).size(12.0).color(theme::DANGER)),
                 };
-                ui.add_space(6.0);
-                ui.label(RichText::new("Quick picks").color(theme::DIM));
+                ui.add_space(4.0);
+                kit::caption(ui, "Quick picks");
                 ui.horizontal_wrapped(|ui| {
                     for v in ed.suggestions.clone() {
-                        let u = units::auto_unit(v as f64, self.bits);
+                        let u = units::auto_unit(v as f64, bits);
                         let label = format!("{} {}/s", units::limit_in_unit(v, u), u.label());
-                        if ui.small_button(label).clicked() {
+                        if kit::chip_button(ui, None, &label, kit::Tone::Neutral).clicked() {
                             ed.unit = u;
                             ed.text = units::limit_in_unit(v, u);
                             ed.error = None;
@@ -724,364 +882,406 @@ impl NetWardenApp {
                     }
                 });
                 if let Some(e) = &ed.error {
-                    ui.colored_label(theme::DENY, e);
+                    ui.label(RichText::new(e).size(12.0).color(theme::DANGER));
                 }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            parsed.is_ok(),
-                            egui::Button::new(RichText::new("Set limit").color(Color32::WHITE)),
-                        )
-                        .clicked()
-                    {
-                        if let Ok(v) = parsed {
-                            save = Some(v);
-                        }
-                    }
-                    if ui.button("Cancel").clicked() {
-                        cancel = true;
-                    }
-                    if let Some(id) = ed.existing {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(RichText::new("Delete limit").color(theme::DENY)).clicked() {
-                                delete = Some(id);
-                            }
-                        });
-                    }
-                });
             });
-        if let Some(id) = delete {
+        let (k, d) = (ed.key.clone(), ed.dir);
+        if let Some(id) = delete.get() {
             self.engine.rules.remove(id);
             self.engine.rules_changed();
             self.limit_editor = None;
-        } else if let Some(v) = save {
-            let (k, d) = (ed.key.clone(), ed.dir);
+        } else if let Some(v) = save.get() {
             self.engine.set_limit(&k, d, v);
             self.limit_editor = None;
-        } else if cancel || !open {
+        } else if cancel.get() || !open {
             self.limit_editor = None;
         }
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, ctx: &egui::Context) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 9.0;
-            ui.spacing_mut().button_padding.x = 5.0;
-            ui.label(
-                RichText::new(&self.host)
-                    .size(19.0)
-                    .strong()
-                    .color(theme::LIME),
-            );
-            ui.add_space(6.0);
-            // Plain-text menu titles, as in the original (no button frames).
-            let saved = ui.visuals().widgets.clone();
-            {
-                let w = &mut ui.visuals_mut().widgets;
-                w.inactive.weak_bg_fill = Color32::TRANSPARENT;
-                w.inactive.bg_stroke = egui::Stroke::NONE;
-                w.hovered.bg_stroke = egui::Stroke::NONE;
+    /// What the status bar and the sidebar's Status badge say about the backend right now.
+    fn status_line(&mut self) -> StatusLine {
+        let st = self.engine.status().clone();
+        if !st.elevated {
+            return StatusLine {
+                color: theme::WARNING,
+                text: "Limited mode — restart as administrator".into(),
+                tip: "Speeds, blocking and limits need administrator rights".into(),
+                click: StatusClick::Elevate,
+                attention: true,
+            };
+        }
+        let failing = [st.monitor.is_ok(), st.firewall.is_ok(), st.limiter.is_ok()]
+            .iter()
+            .filter(|ok| !**ok)
+            .count();
+        if failing > 0 {
+            let s = if failing == 1 { "feature needs" } else { "features need" };
+            return StatusLine {
+                color: theme::WARNING,
+                text: format!("{failing} {s} attention"),
+                tip: "Open Status".into(),
+                click: StatusClick::Status,
+                attention: true,
+            };
+        }
+        if let Some(c) = self.doctor.failure(self.engine.backend_checks()) {
+            return StatusLine {
+                color: theme::DANGER,
+                text: format!("{}: problem", c.name),
+                tip: c.detail,
+                click: StatusClick::Status,
+                attention: true,
+            };
+        }
+        StatusLine {
+            color: theme::SUCCESS,
+            text: "All features working".into(),
+            tip: "Open Status".into(),
+            click: StatusClick::Status,
+            attention: false,
+        }
+    }
+
+    fn page_name(&self) -> &'static str {
+        TABS.iter()
+            .find(|(t, ..)| *t == self.tab)
+            .map_or("Status", |(_, _, l)| l)
+    }
+
+    /// A Blocker / Limiter / Priorities switch; returns the new state when flipped.
+    fn protection_row(ui: &mut egui::Ui, collapsed: bool, name: &str, on: bool, tip: &str) -> Option<bool> {
+        let mut v = on;
+        let resp = if collapsed {
+            let r = ui.vertical_centered(|ui| kit::switch(ui, &mut v)).inner;
+            r.on_hover_text(format!("{name}: {tip}"))
+        } else {
+            ui.horizontal(|ui| {
+                ui.set_height(theme::H_MD);
+                ui.add_space(10.0);
+                kit::body_2(ui, name).on_hover_text(tip);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(10.0);
+                    kit::switch(ui, &mut v).on_hover_text(tip)
+                })
+                .inner
+            })
+            .inner
+        };
+        resp.changed().then_some(v)
+    }
+
+    fn sidebar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, ctx: &egui::Context, status: &StatusLine) {
+        use theme::icon;
+        let collapsed = self.sidebar_collapsed;
+        let margin = if collapsed { 8 } else { 12 };
+        let r = egui::Panel::left("sidebar")
+            .exact_size(if collapsed { 60.0 } else { 216.0 })
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BG_SIDEBAR)
+                    .inner_margin(egui::Margin::same(margin)),
+            )
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    // Footer, bottom-most first.
+                    let more = if collapsed {
+                        kit::nav_item_collapsed(ui, icon::DOTS_THREE, "More", self.more_open, kit::Badge::None)
+                    } else {
+                        kit::nav_item(ui, icon::DOTS_THREE, "More", self.more_open, kit::Badge::None)
+                    };
+                    if more.clicked() {
+                        self.more_open = !self.more_open;
+                    }
+                    self.more_menu(&more, actions, ctx);
+                    let settings = if collapsed {
+                        kit::nav_item_collapsed(ui, icon::GEAR, "Settings", false, kit::Badge::None)
+                    } else {
+                        kit::nav_item(ui, icon::GEAR, "Settings", false, kit::Badge::None)
+                    };
+                    if settings.clicked() {
+                        self.settings_dialog = Some(settings_dialog::SettingsDialog::new(self));
+                    }
+                    let badge = if status.attention { kit::Badge::Dot(status.color) } else { kit::Badge::None };
+                    let sel = self.tab == Tab::Status;
+                    let st = if collapsed {
+                        kit::nav_item_collapsed(ui, icon::WARNING, "Status", sel, badge)
+                    } else {
+                        kit::nav_item(ui, icon::WARNING, "Status", sel, badge)
+                    };
+                    if st.clicked() {
+                        self.tab = Tab::Status;
+                    }
+                    kit::hline(ui, 6.0);
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| self.sidebar_top(ui, actions, collapsed));
+                });
+            });
+        let rect = r.response.rect;
+        ui.painter().vline(
+            rect.right() - 0.5,
+            rect.y_range(),
+            egui::Stroke::new(1.0_f32, theme::BORDER_SUBTLE),
+        );
+    }
+
+    fn sidebar_top(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, collapsed: bool) {
+        use theme::icon;
+        // Host header.
+        let toggle_tip = if collapsed { "Expand sidebar" } else { "Collapse sidebar" };
+        let mut toggle = false;
+        if collapsed {
+            ui.vertical_centered(|ui| {
+                toggle = kit::icon_button(ui, icon::SIDEBAR_SIMPLE).on_hover_text(toggle_tip).clicked();
+            });
+        } else {
+            let row = ui.horizontal(|ui| {
+                let host = ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        kit::dot(ui, theme::SUCCESS);
+                        ui.add(egui::Label::new(kit::rt::title(&self.host)).truncate().selectable(false));
+                    });
+                    kit::small(ui, "This computer");
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    toggle = kit::icon_button(ui, icon::SIDEBAR_SIMPLE).on_hover_text(toggle_tip).clicked();
+                });
+                host.response.rect
+            });
+            // Clicking the host selects its row, as clicking the name in the old toolbar did.
+            let host_rect = row.inner.with_max_x(ui.min_rect().right() - 36.0);
+            let r = ui
+                .interact(host_rect, ui.scope_id().with("host-header"), egui::Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Show this computer");
+            if r.clicked() {
+                actions.push(Action::Select(None));
             }
-            ui.menu_button("File", |ui| {
-                if !self.engine.status().elevated && ui.button("Restart as administrator").clicked()
+        }
+        if toggle {
+            self.sidebar_collapsed = !self.sidebar_collapsed;
+            self.ui_settings().save(self.engine.config_dir());
+        }
+        ui.add_space(8.0);
+        for (t, ic, label) in TABS {
+            let sel = self.tab == t;
+            let r = if collapsed {
+                kit::nav_item_collapsed(ui, ic, label, sel, kit::Badge::None)
+            } else {
+                kit::nav_item(ui, ic, label, sel, kit::Badge::None)
+            };
+            if r.clicked() {
+                self.tab = t;
+            }
+        }
+        if !collapsed {
+            kit::section_label(ui, "Protection");
+        } else {
+            kit::hline(ui, 6.0);
+        }
+        if let Some(on) = Self::protection_row(ui, collapsed, "Blocker", self.engine.rules.blocker_on, "Enforce Deny rules") {
+            actions.push(Action::SetBlocker(on));
+        }
+        if let Some(on) = Self::protection_row(ui, collapsed, "Limiter", self.engine.rules.limiter_on, "Enforce speed limits") {
+            actions.push(Action::SetLimiter(on));
+        }
+        if let Some(on) = Self::protection_row(
+            ui,
+            collapsed,
+            "Priorities",
+            self.engine.rules.priorities_on,
+            "Slow lower-priority apps when the connection is full",
+        ) {
+            actions.push(Action::SetPriorities(on));
+        }
+    }
+
+    /// The More menu: what the File, Tools, Window, Zoom and Help menus held (the page list
+    /// and Settings / Status live in the sidebar).
+    fn more_menu(&mut self, anchor: &egui::Response, actions: &mut Vec<Action>, ctx: &egui::Context) {
+        use theme::icon;
+        let mut open = self.more_open;
+        egui::Popup::menu(anchor)
+            .align(egui::RectAlign::RIGHT_END)
+            .gap(16.0)
+            .frame(kit::popup_frame())
+            .width(230.0)
+            .open_bool(&mut open)
+            .show(|ui| {
+                ui.set_min_width(222.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                if !self.engine.status().elevated
+                    && kit::menu_item(ui, Some(icon::SHIELD_WARNING), "Restart as administrator", None).clicked()
                 {
                     actions.push(Action::Elevate);
-                    ui.close();
                 }
-                if ui.button("Uninstall…").clicked() {
-                    self.uninstall = Some(Uninstall::Confirm);
-                    ui.close();
+                if kit::menu_item(ui, Some(icon::FUNNEL), "Filters…", None).clicked() {
+                    self.views.open_filters();
                 }
-                if ui.button("Exit").clicked() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                if kit::menu_item(ui, Some(icon::CHART_LINE), "Traffic stats…", None).clicked() {
+                    actions.push(Action::TrafficStats(None));
                 }
-            });
-            ui.menu_button("Tools", |ui| {
-                if ui.button("Settings…").clicked() {
-                    self.settings_dialog = Some(settings_dialog::SettingsDialog::new(self));
-                    ui.close();
-                }
-                if ui.button("Reset all totals").clicked() {
+                if kit::menu_item(ui, Some(icon::ARROW_COUNTER_CLOCKWISE), "Reset all totals", None).clicked() {
                     actions.push(Action::ResetTotals(None));
-                    ui.close();
                 }
-                if ui.button("Status").clicked() {
-                    self.tab = Tab::Status;
-                    ui.close();
-                }
-            });
-            ui.menu_button("Window", |ui| {
-                for (t, label) in TABS
-                    .iter()
-                    .filter_map(|(t, l)| t.map(|t| (t, *l)))
-                    .chain([(Tab::Status, "Status")])
-                {
-                    if ui.button(label).clicked() {
-                        self.tab = t;
-                        ui.close();
-                    }
-                }
-                ui.separator();
-                if ui.checkbox(&mut self.with_chart, "Traffic chart").changed() {
+                if kit::menu_item_checked(ui, Some(icon::CHART_LINE), "Traffic chart", self.with_chart).clicked() {
+                    self.with_chart = !self.with_chart;
                     self.ui_settings().save(self.engine.config_dir());
                 }
-                ui.separator();
-                ui.menu_button(format!("Zoom ({:.0}%)", self.zoom * 100.0), |ui| {
+                kit::hline(ui, 4.0);
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    kit::caption(ui, &format!("Zoom ({:.0}%)", self.zoom * 100.0));
+                });
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                    ui.add_space(4.0);
                     for z in settings::ZOOMS {
-                        let label = if z == 1.0 {
-                            "100%".to_string()
-                        } else {
-                            format!("{:.0}%", z * 100.0)
-                        };
-                        if ui
-                            .selectable_label((self.zoom - z).abs() < 0.001, label)
-                            .clicked()
-                        {
+                        let tone = if (self.zoom - z).abs() < 0.001 { kit::Tone::Accent } else { kit::Tone::Neutral };
+                        if kit::chip_button(ui, None, &format!("{:.0}%", z * 100.0), tone).clicked() {
                             self.set_zoom(z);
-                            ui.close();
                         }
                     }
                     let native = ctx.native_pixels_per_point().unwrap_or(1.0);
                     // On macOS 100% already follows the display's scale.
-                    if !cfg!(target_os = "macos")
-                        && ui
-                            .selectable_label(
-                                (self.zoom - native).abs() < 0.001,
-                                format!("Windows scaling ({:.0}%)", native * 100.0),
-                            )
-                            .clicked()
-                    {
-                        self.set_zoom(native);
-                        ui.close();
+                    if !cfg!(target_os = "macos") {
+                        let tone = if (self.zoom - native).abs() < 0.001 { kit::Tone::Accent } else { kit::Tone::Neutral };
+                        if kit::chip_button(ui, None, &format!("Windows scaling ({:.0}%)", native * 100.0), tone).clicked() {
+                            self.set_zoom(native);
+                        }
                     }
                 });
-            });
-            ui.menu_button("Help", |ui| {
-                if ui.button("About NetWarden").clicked() {
+                ui.add_space(4.0);
+                kit::hline(ui, 4.0);
+                if kit::menu_item(ui, Some(icon::INFO), "About NetWarden", None).clicked() {
                     self.about = true;
-                    ui.close();
+                }
+                if kit::menu_item(ui, Some(icon::TRASH), "Uninstall…", None).clicked() {
+                    self.uninstall = Some(Uninstall::Confirm);
+                }
+                if kit::menu_item(ui, Some(icon::SIGN_OUT), "Exit", None).clicked() {
+                    tray::quit(ctx);
                 }
             });
-            ui.visuals_mut().widgets = saved;
-            ui.add_space(8.0);
-            ui.label("Units");
-            let before = self.bits;
-            egui::ComboBox::from_id_salt("units")
-                .width(104.0)
-                .selected_text(if self.bits { "autoBit" } else { "autoByte" })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.bits, false, "autoByte");
-                    ui.selectable_value(&mut self.bits, true, "autoBit");
-                });
-            ui.add_space(4.0);
-            if let Some(on) = toolbar_check(
-                ui,
-                self.engine.rules.blocker_on,
-                "Blocker On",
-                true,
-                "Enforce Deny rules",
-            ) {
-                actions.push(Action::SetBlocker(on));
-            }
-            if let Some(on) = toolbar_check(
-                ui,
-                self.engine.rules.limiter_on,
-                "Limiter On",
-                true,
-                "Enforce speed limits",
-            ) {
-                actions.push(Action::SetLimiter(on));
-            }
-            if let Some(on) = toolbar_check(
-                ui,
-                self.engine.rules.priorities_on,
-                "Priorities On",
-                true,
-                "Slow lower-priority apps when the connection is full",
-            ) {
-                actions.push(Action::SetPriorities(on));
-            }
-            if before != self.bits {
-                self.ui_settings().save(self.engine.config_dir());
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(4.0);
-                egui::Frame::new()
-                    .stroke(egui::Stroke::new(
-                        1.0_f32,
-                        Color32::from_rgb(0x55, 0x55, 0x55),
-                    ))
-                    .corner_radius(2.0)
-                    .inner_margin(egui::Margin::symmetric(8, 3))
-                    .show(ui, |ui| {
-                        // Text first, magnifier on the right, as in the original (about 245 px wide).
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(226.0, 26.0),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.filter)
-                                        .hint_text("Search")
-                                        .frame(false)
-                                        .desired_width(196.0),
-                                );
-                                ui.label(RichText::new("🔍").size(16.0));
-                            },
-                        );
-                    });
-            });
-        });
+        self.more_open = open;
     }
 
-    fn left_pane(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, ctx: &egui::Context) {
-        // Tab strip
-        egui::TopBottomPanel::top("tabs")
-            .frame(egui::Frame::new().fill(theme::STRIP))
-            .exact_height(36.0)
-            .show_inside(ui, |ui| {
-                egui::ScrollArea::horizontal()
-                    .id_salt("main-tabs")
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| {
-                        ui.horizontal_centered(|ui| {
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            for (t, label) in TABS {
-                                let sel = t == Some(self.tab);
-                                let galley = ui.painter().layout_no_wrap(
-                                    label.into(),
-                                    egui::FontId::proportional(14.5),
-                                    Color32::WHITE,
-                                );
-                                let size = egui::vec2(galley.size().x + 17.0, 36.0);
-                                let sense = if t.is_some() {
-                                    egui::Sense::click()
-                                } else {
-                                    egui::Sense::hover()
-                                };
-                                let (rect, resp) = ui.allocate_exact_size(size, sense);
-                                let p = ui.painter();
-                                if sel {
-                                    p.rect_filled(
-                                        rect.shrink2(egui::vec2(2.0, 4.0)),
-                                        0.0,
-                                        theme::LIME,
-                                    );
-                                } else if t.is_some() && resp.hovered() {
-                                    p.rect_filled(
-                                        rect.shrink2(egui::vec2(2.0, 4.0)),
-                                        0.0,
-                                        theme::CELL_HI,
-                                    );
-                                }
-                                let color = if sel { Color32::BLACK } else { theme::TEXT };
-                                p.text(
-                                    rect.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    label,
-                                    egui::FontId::proportional(14.5),
-                                    color,
-                                );
-                                match t {
-                                    Some(t) => {
-                                        if resp.clicked() {
-                                            self.tab = t;
-                                        }
-                                    }
-                                    None => {
-                                        resp.on_hover_text("Not available in this version");
-                                    }
-                                }
-                            }
-                        })
-                    });
-                // The lime line under the strip.
-                let r = ui.max_rect();
-                ui.painter().line_segment(
-                    [r.left_bottom(), r.right_bottom()],
-                    egui::Stroke::new(2.0_f32, theme::LIME),
-                );
-            });
-
-        egui::TopBottomPanel::bottom("filtered-view")
+    fn page_header(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let activity = self.tab == Tab::Activity;
+        let inspector = matches!(self.tab, Tab::Activity | Tab::Status);
+        let r = egui::Panel::top("page-header")
+            .exact_size(56.0)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::STRIP)
-                    .inner_margin(egui::Margin::symmetric(10, 5)),
+                    .fill(theme::BG_APP)
+                    .inner_margin(egui::Margin::symmetric(20, 0)),
             )
-            .show_inside(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let st = self.engine.status().clone();
-                    if !st.elevated {
-                        ui.label(RichText::new("•").color(theme::WARN));
-                        if ui
-                            .link(
-                                RichText::new("Limited mode — restart as administrator")
-                                    .size(13.0)
-                                    .color(theme::WARN),
-                            )
-                            .on_hover_text("Speeds, blocking and limits need administrator rights")
-                            .clicked()
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let right_w = 240.0 + if inspector { 36.0 } else { 0.0 } + if activity { 112.0 } else { 0.0 };
+                    let left_w = (ui.available_width() - right_w - 16.0).max(0.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(left_w, 56.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                            kit::page_title(ui, self.page_name());
+                            if activity {
+                                ui.add_space(8.0);
+                                activity::header_controls(self, ui, actions);
+                            }
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if inspector
+                            && kit::inspector_toggle(ui, self.inspector_open)
+                                .on_hover_text(if self.inspector_open { "Hide inspector" } else { "Show inspector" })
+                                .clicked()
                         {
-                            actions.push(Action::Elevate);
+                            self.inspector_open = !self.inspector_open;
+                            self.ui_settings().save(self.engine.config_dir());
                         }
-                    } else if !(st.monitor.is_ok() && st.firewall.is_ok() && st.limiter.is_ok()) {
-                        if ui
-                            .link(
-                                RichText::new("• Some features aren't working — see Status")
-                                    .size(13.0)
-                                    .color(theme::WARN),
-                            )
-                            .clicked()
-                        {
-                            self.tab = Tab::Status;
+                        kit::search_field(ui, &mut self.filter);
+                        if activity {
+                            let mut bits = self.bits;
+                            let r = ui.add(
+                                kit::Select::new("units", &mut bits, &[false, true], |b| {
+                                    if *b { "autoBit" } else { "autoByte" }.to_string()
+                                })
+                                .width(104.0),
+                            );
+                            if r.changed() {
+                                self.bits = bits;
+                                self.ui_settings().save(self.engine.config_dir());
+                            }
+                            r.on_hover_text("Units for rates and totals");
                         }
-                    } else if let Some(c) = self.doctor.failure(self.engine.backend_checks()) {
-                        if ui
-                            .link(
-                                RichText::new(format!("• {}: problem — see Status", c.name))
-                                    .size(13.0)
-                                    .color(theme::DENY),
-                            )
-                            .on_hover_text(&c.detail)
-                            .clicked()
-                        {
-                            self.tab = Tab::Status;
+                    });
+                });
+            });
+        let rect = r.response.rect;
+        ui.painter().hline(
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            egui::Stroke::new(1.0_f32, theme::BORDER_SUBTLE),
+        );
+    }
+
+    fn status_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, status: &StatusLine) {
+        let r = egui::Panel::bottom("statusbar")
+            .exact_size(26.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BG_SIDEBAR)
+                    .inner_margin(egui::Margin::symmetric(12, 0)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    kit::dot(ui, status.color);
+                    let r = ui
+                        .add(egui::Label::new(kit::rt::small(&status.text)).sense(egui::Sense::click()).selectable(false))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(&status.tip);
+                    if r.clicked() {
+                        match status.click {
+                            StatusClick::Status => self.tab = Tab::Status,
+                            StatusClick::Elevate => actions.push(Action::Elevate),
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = if self.visibility == Visibility::All {
-                            "› Filtered view"
-                        } else {
-                            "› Full view"
-                        };
-                        if ui.link(RichText::new(label).color(theme::LINK)).clicked() {
-                            self.visibility = if self.visibility == Visibility::All {
-                                Visibility::Online
-                            } else {
-                                Visibility::All
-                            };
+                        if (self.visibility != Visibility::All || !self.filter.is_empty())
+                            && kit::chip_button(ui, Some(theme::icon::FUNNEL), "Filtered view", kit::Tone::Accent)
+                                .on_hover_text("Click to show everything again")
+                                .clicked()
+                        {
+                            self.visibility = Visibility::All;
+                            self.filter.clear();
                         }
                     });
                 });
             });
+        let rect = r.response.rect;
+        ui.painter().hline(
+            rect.x_range(),
+            rect.top() + 0.5,
+            egui::Stroke::new(1.0_f32, theme::BORDER_SUBTLE),
+        );
+    }
 
+    fn content(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(theme::PANEL)
-                    .inner_margin(egui::Margin::symmetric(6, 6)),
-            )
-            .show_inside(ui, |ui| match self.tab {
+            .frame(egui::Frame::new().fill(theme::BG_APP))
+            .show(ui, |ui| match self.tab {
                 Tab::Activity => activity::show(self, ui, actions, ctx),
                 Tab::Rules => rules_view::show(self, ui, actions),
                 Tab::Status => status_view::show(self, ui, actions),
-                Tab::Apps => lists::applications(self, ui, actions, ctx),
-                Tab::Blocker => lists::blocker(self, ui, actions, ctx),
-                Tab::Filters => extra_views::filters(self, ui),
                 Tab::Networks => extra_views::networks(self, ui),
-                Tab::Priorities => extra_views::priorities(self, ui, actions),
-                Tab::Quotas => extra_views::quotas(self, ui),
             });
     }
 
@@ -1089,16 +1289,11 @@ impl NetWardenApp {
         let Some(shot) = &mut self.screenshot else {
             return;
         };
-        let image = ctx.input(|i| {
-            i.events.iter().find_map(|e| match e {
-                egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                _ => None,
-            })
-        });
+        let image = shot.image.lock().unwrap().take();
         if let Some(img) = image {
-            let [w, h] = img.size;
+            let [w, h] = img.resolution();
             let mut buf = Vec::with_capacity(w * h * 4);
-            for p in &img.pixels {
+            for p in img.pixels() {
                 buf.extend_from_slice(&p.to_srgba_unmultiplied());
             }
             if let Some(dir) = shot.path.parent() {
@@ -1119,20 +1314,39 @@ impl NetWardenApp {
         shot.frames += 1;
         if shot.frames >= SCREENSHOT_FRAMES && !shot.requested {
             shot.requested = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+            let slot = shot.image.clone();
+            ctx.request_screenshot(move |img| *slot.lock().unwrap() = Some(img));
         }
         ctx.request_repaint();
     }
 }
 
 impl NetWardenApp {
-    fn update(&mut self, ctx: &egui::Context) {
+    fn update(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         if self.stopped {
             self.uninstall_window(ctx);
             ctx.request_repaint_after(Duration::from_millis(250));
             return;
         }
         self.apply_zoom(ctx);
+        if let Some(page) = self.gallery {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(theme::BG_APP))
+                .show(ui, |ui| gallery::show(ui, page));
+            self.handle_screenshot(ctx);
+            return;
+        }
+        if self.frame == 10 && self.screenshot.is_some() && std::env::var_os("NETWARDEN_SHOT_SEED").is_some() {
+            self.shot_seed();
+        }
+        // Wait for rates so the busiest (top) row is the one selected.
+        if self.screenshot.as_ref().is_some_and(|s| s.frames >= SCREENSHOT_FRAMES / 2)
+            && self.selected.is_none()
+            && std::env::var_os("NETWARDEN_SHOT_SELECT").is_some()
+        {
+            self.selected = self.engine.apps.values().max_by(|a, b| (a.rate_in + a.rate_out).total_cmp(&(b.rate_in + b.rate_out))).map(|a| a.key.clone());
+        }
         if self.screenshot.is_none() {
             let engine = &self.engine;
             self.doctor
@@ -1141,77 +1355,61 @@ impl NetWardenApp {
         let mut actions = Vec::new();
 
         // Other systems keep their native title bar; see the viewport in lib.rs.
-        if cfg!(windows) {
-            egui::TopBottomPanel::top("titlebar")
-                .exact_height(TITLE_H)
-                .frame(egui::Frame::new().fill(theme::TITLE_BG))
-                .show(ctx, |ui| title_bar(ui, ctx));
+        if self.custom_title_bar {
+            egui::Panel::top("titlebar")
+                .exact_size(TITLE_H)
+                .frame(egui::Frame::new().fill(theme::BG_SIDEBAR))
+                .show(ui, |ui| title_bar(ui, ctx));
         }
-
-        egui::TopBottomPanel::top("toolbar")
-            .frame(
-                egui::Frame::new()
-                    .fill(theme::BG)
-                    .inner_margin(egui::Margin {
-                        left: 8,
-                        right: 8,
-                        top: 9,
-                        bottom: 9,
-                    }),
-            )
-            .show(ctx, |ui| self.toolbar(ui, &mut actions, ctx));
 
         if self.screenshot.is_none() {
             self.updater.tick();
         }
-        self.update_banner(ctx);
         if self.updater.restart {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            tray::quit(ctx);
         }
 
-        // The original gives the Info View about 38% of the window.
-        let info_w = (ctx.screen_rect().width() * 0.38).clamp(340.0, 560.0);
-        if matches!(self.tab, Tab::Activity | Tab::Status) {
-            egui::SidePanel::right("info")
-                .resizable(true)
-                .default_width(info_w)
-                .width_range(320.0..=(ctx.screen_rect().width() * 0.6).max(info_w))
-                .frame(
-                    egui::Frame::new()
-                        .fill(theme::PANEL)
-                        .inner_margin(egui::Margin {
-                            left: 6,
-                            right: 0,
-                            top: 0,
-                            bottom: 0,
-                        }),
-                )
-                .show(ctx, |ui| info_view::show(self, ui, &mut actions));
+        let status = self.status_line();
+        self.status_bar(ui, &mut actions, &status);
+        self.sidebar(ui, &mut actions, ctx, &status);
+        if self.inspector_open && matches!(self.tab, Tab::Activity | Tab::Status) {
+            let r = egui::Panel::right("info")
+                .resizable(false)
+                .exact_size(340.0)
+                .frame(egui::Frame::new().fill(theme::BG_SURFACE))
+                .show(ui, |ui| info_view::show(self, ui, &mut actions));
+            let rect = r.response.rect;
+            ui.painter().vline(rect.left() + 0.5, rect.y_range(), egui::Stroke::new(1.0_f32, theme::BORDER_SUBTLE));
         }
-
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::PANEL))
-            .show(ctx, |ui| self.left_pane(ui, &mut actions, ctx));
+        self.page_header(ui, &mut actions);
+        self.update_banner(ui);
+        self.content(ui, &mut actions, ctx);
 
         if let Some(n) = self.notice.clone() {
             let mut open = true;
-            egui::Window::new("Notice")
-                .open(&mut open)
-                .collapsible(false)
-                .show(ctx, |ui| {
+            let ok = std::cell::Cell::new(false);
+            kit::Modal::new("notice", "Notice")
+                .footer(|ui| ok.set(kit::button(ui, "OK", kit::Kind::Primary).clicked()))
+                .show(ctx, &mut open, |ui| {
                     ui.label(n);
                 });
-            if !open {
+            if !open || ok.get() {
                 self.notice = None;
             }
         }
         self.uninstall_window(ctx);
+        if self.screenshot.as_ref().is_some_and(|s| s.frames == SCREENSHOT_FRAMES / 2) && std::env::var_os("NETWARDEN_SHOT_STATS").is_some() {
+            self.traffic_stats = Some(traffic_stats::Stats::new(self.selected.clone()));
+        }
+        traffic_stats::show(self, ctx);
         about::show(self, ctx);
         if self.stopped {
             ctx.request_repaint();
             return;
         }
         self.limit_editor_window(ctx);
+        extra_views::filters_modal(self, ctx);
+        extra_views::quota_modal(self, ctx);
         settings_dialog::show(self, ctx);
         if self.screenshot.is_none() && self.settings_dialog.is_none() {
             resize_window_at_edge(ctx);
@@ -1220,6 +1418,37 @@ impl NetWardenApp {
         self.handle_screenshot(ctx);
         if self.auto_refresh || !matches!(self.tab, Tab::Activity) {
             ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
+    /// Dev aid: `NETWARDEN_SHOT_SEED=1` adds demo rules and quotas in memory (nothing is saved or applied).
+    fn shot_seed(&mut self) {
+        let mut apps: Vec<_> = self.engine.apps.values().collect();
+        apps.sort_by(|a, b| (b.rate_in + b.rate_out).total_cmp(&(a.rate_in + a.rate_out)));
+        let keys: Vec<AppKey> = apps.iter().take(4).map(|a| a.key.clone()).collect();
+        for (i, key) in keys.iter().enumerate() {
+            let (path, name) = self.engine.path_name(key);
+            let r = &mut self.engine.rules;
+            match i {
+                0 => {
+                    r.add(&path, &name, Dir::In, RuleKind::Limit { bytes_per_sec: 512 << 10 });
+                    r.add(&path, &name, Dir::Out, RuleKind::Firewall { action: FwAction::Deny });
+                    let id = r.add(&path, &name, Dir::Both, RuleKind::Firewall { action: FwAction::Allow });
+                    if let Some(rule) = r.get_mut(id) {
+                        rule.weight = -1;
+                    }
+                }
+                1 => {
+                    r.add(&path, &name, Dir::Both, RuleKind::Priority { level: netcore::Priority::High });
+                }
+                2 => {
+                    r.add(&path, &name, Dir::Out, RuleKind::Limit { bytes_per_sec: 64 << 10 });
+                }
+                _ => {}
+            }
+            if i >= 2 {
+                self.views.set_quota_in_memory(key.clone(), if i == 2 { 1 << 30 } else { 1 << 20 });
+            }
         }
     }
 
@@ -1241,6 +1470,10 @@ pub struct Desktop {
     app: std::sync::Arc<std::sync::Mutex<NetWardenApp>>,
     stop: std::sync::mpsc::Sender<()>,
     worker: Option<std::thread::JoinHandle<()>>,
+    /// The tray icon (main thread only); none in screenshot mode.
+    tray: Option<tray::Tray>,
+    tray_requested: bool,
+    login: bool,
 }
 
 impl Desktop {
@@ -1250,6 +1483,7 @@ impl Desktop {
         screenshot: Option<PathBuf>,
         notice: Option<String>,
         claim: Option<netcore::engine::EnforcerLock>,
+        at_login: bool,
     ) -> Self {
         let app = std::sync::Arc::new(std::sync::Mutex::new(NetWardenApp::new(
             cc, backend, screenshot, notice, claim,
@@ -1263,6 +1497,7 @@ impl Desktop {
                     break;
                 }
                 app.engine.tick();
+                app.notify();
             }
             if rx.recv_timeout(netcore::engine::TICK)
                 != Err(std::sync::mpsc::RecvTimeoutError::Timeout)
@@ -1274,13 +1509,45 @@ impl Desktop {
             app,
             stop,
             worker: Some(worker),
+            tray: None,
+            tray_requested: false,
+            login: at_login,
         }
     }
 }
 
 impl eframe::App for Desktop {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        self.app.lock().unwrap().update(ctx);
+    // eframe skips ui() while the window is hidden, but still runs logic().
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let prefs = {
+            let app = self.app.lock().unwrap();
+            if app.screenshot.is_some() || app.stopped {
+                return;
+            }
+            app.tray
+        };
+        if prefs.icon != self.tray_requested {
+            self.tray_requested = prefs.icon;
+            self.tray = if prefs.icon { tray::Tray::new(&self.app, ctx) } else { None };
+            if prefs.icon && self.tray.is_none() {
+                self.app.lock().unwrap().notice = Some(
+                    "System tray unavailable. Closing the window will exit NetWarden.".into(),
+                );
+            }
+        }
+        let login = std::mem::take(&mut self.login);
+        if let Some(tray) = &mut self.tray {
+            tray.handle_close(ctx, prefs.keep, login);
+            let rates = prefs.rates || !cfg!(target_os = "macos");
+            tray.sync(&self.app.lock().unwrap(), rates);
+            if rates {
+                ctx.request_repaint_after(netcore::engine::TICK);
+            }
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        self.app.lock().unwrap().update(ui);
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
@@ -1300,7 +1567,7 @@ fn resize_window_at_edge(ctx: &egui::Context) {
     {
         return;
     }
-    let r = ctx.screen_rect();
+    let r = ctx.content_rect();
     // Keep the grip usable even at a small UI zoom.
     let g = 6.0 / ctx.pixels_per_point();
     let (l, t, rgt, b) = (r.left(), r.top(), r.right(), r.bottom());
@@ -1382,7 +1649,7 @@ fn resize_window_at_edge(ctx: &egui::Context) {
         ),
     ];
     for (side, x0, y0, x1, y1, direction, cursor) in grips {
-        let grip = Area::new(Id::new(("window-resize", side)))
+        let grip = Area::new(Id::unique(("window-resize", side)))
             .order(Order::Foreground)
             .fixed_pos(pos2(x0, y0))
             .constrain(false)
@@ -1399,144 +1666,44 @@ fn resize_window_at_edge(ctx: &egui::Context) {
     }
 }
 
-/// The window's own title bar: icon and name, drag to move, double-click to maximise,
-/// and minimise / maximise / close buttons.
+/// The window's own title bar: drag to move, double-click to maximise, window buttons on the right.
 fn title_bar(ui: &mut egui::Ui, ctx: &egui::Context) {
-    use egui::{pos2, vec2, Align2, FontId, Rect, Sense, Stroke, ViewportCommand};
+    use egui::{Align2, FontId, Sense, ViewportCommand};
+    use theme::icon;
     let full = ui.max_rect();
-    let drag = ui.interact(full, ui.id().with("title-drag"), Sense::click_and_drag());
+    let drag = ui.interact(full, ui.scope_id().with("title-drag"), Sense::click_and_drag());
     if drag.double_clicked() {
         let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
     } else if drag.drag_started() {
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
     }
-    let p = ui.painter();
-    // App icon: a blue rounded square with a white mark.
-    let icon = Rect::from_center_size(pos2(full.left() + 19.0, full.center().y), vec2(17.0, 17.0));
-    p.rect_filled(icon, 3.0, theme::ACCENT);
-    p.rect_filled(
-        Rect::from_min_size(icon.min + vec2(4.0, 3.5), vec2(3.0, 10.0)),
-        0.0,
-        Color32::WHITE,
-    );
-    p.rect_filled(
-        Rect::from_min_size(icon.min + vec2(4.0, 10.5), vec2(9.0, 3.0)),
-        0.0,
-        Color32::WHITE,
-    );
-    p.text(
-        pos2(full.left() + 36.0, full.center().y),
-        Align2::LEFT_CENTER,
+    ui.painter().text(
+        full.center(),
+        Align2::CENTER_CENTER,
         "NetWarden",
-        FontId::proportional(14.0),
-        Color32::from_gray(20),
+        FontId::proportional(13.0),
+        theme::TEXT_2,
     );
-
-    // Caption buttons, 46 px wide each like Windows'.
-    let w = 46.0;
-    let buttons = [("min", 2), ("max", 1), ("close", 0)];
-    for (name, i) in buttons {
-        let r = Rect::from_min_size(
-            pos2(full.right() - w * (i as f32 + 1.0), full.top()),
-            vec2(w, full.height()),
-        );
-        let resp = ui.interact(r, ui.id().with(name), Sense::click());
-        let p = ui.painter();
-        if resp.hovered() {
-            let c = if name == "close" {
-                Color32::from_rgb(0xc4, 0x2b, 0x1c)
-            } else {
-                Color32::from_gray(225)
-            };
-            p.rect_filled(r, 0.0, c);
-        }
-        let fg = if name == "close" && resp.hovered() {
-            Color32::WHITE
-        } else {
-            Color32::from_gray(20)
-        };
-        let s = Stroke::new(1.0_f32, fg);
-        let c = r.center();
-        match name {
-            "min" => {
-                p.line_segment([pos2(c.x - 5.0, c.y), pos2(c.x + 5.0, c.y)], s);
+    ui.painter().hline(full.x_range(), full.bottom() - 0.5, egui::Stroke::new(1.0_f32, theme::BORDER_SUBTLE));
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(full.shrink2(egui::vec2(8.0, 0.0)))
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if ui.add(kit::IconButton::new(icon::X).danger()).on_hover_text("Close").clicked() {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            "max" => {
-                p.rect_stroke(
-                    Rect::from_center_size(c, vec2(10.0, 10.0)),
-                    1.0,
-                    s,
-                    egui::StrokeKind::Inside,
-                );
+            let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+            if kit::icon_button(ui, icon::SQUARE).on_hover_text(if max { "Restore" } else { "Maximize" }).clicked() {
+                ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
             }
-            _ => {
-                p.line_segment([pos2(c.x - 5.0, c.y - 5.0), pos2(c.x + 5.0, c.y + 5.0)], s);
-                p.line_segment([pos2(c.x - 5.0, c.y + 5.0), pos2(c.x + 5.0, c.y - 5.0)], s);
+            if kit::icon_button(ui, icon::MINUS).on_hover_text("Minimize").clicked() {
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
             }
-        }
-        if resp.clicked() {
-            match name {
-                "min" => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
-                "max" => {
-                    let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                    ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
-                }
-                _ => ctx.send_viewport_cmd(ViewportCommand::Close),
-            }
-        }
-    }
-}
-
-/// A toolbar checkbox drawn like the original's (blue box with a white tick when on).
-/// Returns the new state when clicked.
-fn toolbar_check(
-    ui: &mut egui::Ui,
-    on: bool,
-    label: &str,
-    enabled: bool,
-    tip: &str,
-) -> Option<bool> {
-    let galley = ui.painter().layout_no_wrap(
-        label.into(),
-        egui::FontId::proportional(15.0),
-        Color32::WHITE,
+        },
     );
-    let size = egui::vec2(24.0 + galley.size().x, 24.0);
-    let sense = if enabled {
-        egui::Sense::click()
-    } else {
-        egui::Sense::hover()
-    };
-    let (rect, resp) = ui.allocate_exact_size(size, sense);
-    let box_c = egui::pos2(rect.left() + 9.0, rect.center().y);
-    let p = ui.painter();
-    if on {
-        theme::draw_mark(p, box_c, theme::Mark::Check(true), Color32::WHITE);
-    } else {
-        let r = egui::Rect::from_center_size(box_c, egui::vec2(17.0, 17.0));
-        let c = if enabled {
-            Color32::from_gray(200)
-        } else {
-            Color32::from_gray(110)
-        };
-        p.rect_stroke(
-            r,
-            1.0,
-            egui::Stroke::new(1.0_f32, c),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let text_c = if enabled { theme::TEXT } else { theme::DIM };
-    p.text(
-        egui::pos2(rect.left() + 24.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(15.0),
-        text_c,
-    );
-    let resp = resp.on_hover_text(tip);
-    (enabled && resp.clicked()).then_some(!on)
 }
 
 /// "18.58 kbit/s" — zero shows as "0 bit/s" / "0 B/s" like the original.
@@ -1557,7 +1724,7 @@ pub fn feature_badge(s: &FeatureState) -> (Color32, String) {
     match s {
         FeatureState::Active => (theme::IN, "on".into()),
         FeatureState::Idle => (theme::ACCENT, "ready".into()),
-        FeatureState::NeedsAdmin => (theme::WARN, "needs administrator".into()),
-        FeatureState::Unavailable(r) => (theme::DENY, r.clone()),
+        FeatureState::NeedsAdmin => (theme::WARNING, "needs administrator".into()),
+        FeatureState::Unavailable(r) => (theme::DANGER, r.clone()),
     }
 }
